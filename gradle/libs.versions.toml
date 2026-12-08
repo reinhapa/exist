@@ -151,7 +151,7 @@ org-xmlunit-xmlunit-core = "2.14.0"
 org-xmlunit-xmlunit-legacy = "2.14.0"
 org-xmlunit-xmlunit-matchers = "2.14.0"
 org-xqdoc-xqdoc-conversion = "1.6"
-org-z3950-zing-cql-java = "1.13"
+org-z3950-zing-cql-java = "1.14.0"
 se-softhouse-jargo = "0.4.14"
 xml-resolver-xml-resolver = "1.2"
 
