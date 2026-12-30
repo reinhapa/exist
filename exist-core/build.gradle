@@ -148,7 +148,7 @@ tasks.register('generateSchemaVersions', JavaExec) {
     classpath = configurations.schemaVersionCodegen
     mainClass = 'net.sf.saxon.Transform'
     doFirst {
-        mkdir("${generatedSchemaVersionsDir.get()}/org/exist/util")
+        generatedSchemaVersionsDir.get().dir('org/exist/util').asFile.mkdirs()
     }
     args = [
         "-s:${schemaDir.file('GeneratedSchemaVersions.xml').asFile}",
@@ -255,15 +255,11 @@ def confFixtureTasks = confFixtures.collect { spec ->
         classpath = configurations.confFixtureCodegen
         mainClass = 'net.sf.saxon.Transform'
         doFirst {
-            mkdir(outputDir.get())
-            project.copy {
-                from(rawStylesheetFile)
-                into(filteredStylesheetFile.get().asFile.parentFile)
-                rename { filteredStylesheetFile.get().asFile.name }
-                filter {
-                    line -> line.replace('${project.build.testOutputDirectory}', testOutputDirString)
-                }
-            }
+            def outputDirFile = outputDir.get().asFile
+            outputDirFile.mkdirs()
+            def filteredStylesheetFileFile = filteredStylesheetFile.get().asFile
+            filteredStylesheetFileFile.parentFile.mkdirs()
+            filteredStylesheetFileFile.text = rawStylesheetFile.asFile.text.replace('${project.build.testOutputDirectory}', testOutputDirString)
         }
         args = [
             "-catalog:${catalogFile.asFile}",
@@ -287,7 +283,7 @@ tasks.register('generateControllerConfigFixture', JavaExec) {
     classpath = configurations.confFixtureCodegen
     mainClass = 'net.sf.saxon.Transform'
     doFirst {
-        mkdir(outputDir.get())
+        outputDir.get().asFile.mkdirs()
     }
     args = [
         "-catalog:${catalogFile.asFile}",

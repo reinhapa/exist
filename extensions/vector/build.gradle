@@ -19,7 +19,18 @@ dependencies {
     testImplementation testFixtures(project(':exist-core'))
     testImplementation libs.org.easymock.easymock
     testImplementation libs.ch.qos.logback.logback.core
-    testImplementation libs.io.github.hakky54.logcaptor
 }
 
 description = 'eXist-db Vector Embedding Extension (ONNX local models)'
+
+// Maven's surefire for this module sets exist.home to exist-core's test-classes output so the
+// embedded test server finds the shared conf.xml test fixture (see this module's pom.xml); mirror
+// that with Gradle's equivalent exist-core test resources output directory.
+tasks.named('test', Test) {
+    dependsOn project(':exist-core').tasks.named('processTestResources')
+    systemProperty 'exist.home', project(':exist-core').layout.buildDirectory.dir('resources/test').get().asFile
+    // This module has no src/test/resources of its own, so the shared log4j2.xml copied there by
+    // other modules doesn't exist here; fall back to the repo-wide test logging config (mirrors
+    // Maven's exist.log4j.testConfigurationFile property, see this module's pom.xml).
+    systemProperty 'log4j.configurationFile', rootProject.layout.projectDirectory.file('exist-parent/log4j2-test.xml').asFile
+}

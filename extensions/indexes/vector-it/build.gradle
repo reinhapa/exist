@@ -25,3 +25,11 @@ dependencies {
 }
 
 description = 'eXist-db Vector Integration Tests'
+
+// logcaptor pulls in log4j-to-slf4j transitively, which competes with this module's own explicit
+// log4j-core dependency as the Log4j2 provider; VectorRebuildIT needs LogManager to resolve to
+// log4j-core's LoggerContext to attach a test appender. Maven's dependency-nearest-wins resolution
+// keeps log4j-core in charge; replicate that here by dropping log4j-to-slf4j from the test classpath.
+tasks.named('test', Test) {
+    classpath = classpath.filter { !it.name.startsWith('log4j-to-slf4j') }
+}

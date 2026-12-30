@@ -23,3 +23,15 @@ dependencies {
 }
 
 description = 'eXist-db Persistent Login Module'
+
+// LoginModuleIT imports this module's own login.xql via a 'resource:' location hint, as an
+// ordinary (non-dba) user. ExternalAccess.classifyClassPath() only treats such a module as
+// readable by anyone when the class loader resolves it inside a jar (as Maven's failsafe does,
+// running ITs against the packaged artifact); a plain 'file:' classpath entry — Gradle's default,
+// using this project's exploded build/classes & build/resources directories — is instead treated
+// as dba-only, so the test fails with a permission error. Swap this project's own exploded main
+// output for its packaged jar on the test runtime classpath to match.
+tasks.named('test', Test) {
+    dependsOn tasks.named('jar')
+    classpath = classpath - sourceSets.main.output + files(tasks.named('jar'))
+}

@@ -31,3 +31,11 @@ dependencies {
 }
 
 description = 'eXist-db Lucene Range Index'
+
+// logcaptor (testImplementation) pulls in log4j-to-slf4j transitively, which cannot coexist on
+// the classpath with log4j-slf4j2-impl (brought in by exist-core): both would try to bind the
+// logging frameworks to each other. Maven's surefire excludes the slf4j2/slf4j log4j bindings
+// from the test classpath for the same reason (see this module's pom.xml); do the same here.
+tasks.named('test', Test) {
+    classpath = classpath.filter { !(it.name.startsWith('log4j-slf4j-impl') || it.name.startsWith('log4j-slf4j2-impl')) }
+}

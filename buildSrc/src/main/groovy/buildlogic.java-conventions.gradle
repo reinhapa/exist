@@ -90,7 +90,7 @@ if (project.name != 'exist-core' && confFixtureXsl.asFile.exists()) {
         classpath = configurations.confFixtureCodegen
         mainClass = 'net.sf.saxon.Transform'
         doFirst {
-            mkdir(confFixtureOutputDir.get())
+            confFixtureOutputDir.get().asFile.mkdirs()
         }
         args = [
             "-catalog:${catalog.asFile}",
@@ -119,7 +119,7 @@ if (project.name != 'exist-core' && controllerConfigFixtureXsl.asFile.exists()) 
         classpath = configurations.confFixtureCodegen
         mainClass = 'net.sf.saxon.Transform'
         doFirst {
-            mkdir(controllerConfigOutputDir.get())
+            controllerConfigOutputDir.get().asFile.mkdirs()
         }
         args = [
             "-catalog:${catalog.asFile}",
