@@ -28,7 +28,7 @@ jobs:
   # They run one after the other, because both push to gh-pages.
   core:
     name: Run exist-core-jmh benchmarks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Report-only weekly/manual job that blocks no PR, so a long timeout only costs CI minutes on a schedule.
     timeout-minutes: 180
     permissions:
@@ -74,7 +74,7 @@ jobs:
     needs: core
     # Also after a failed or timed out core job: the two result series are independent.
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:
       contents: write
