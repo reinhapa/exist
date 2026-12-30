@@ -12,9 +12,12 @@ dependencies {
     api libs.net.sf.xmldb.org.xmldb.api
     api libs.org.apache.ant.ant
     testImplementation libs.com.google.code.findbugs.jsr305
-    testImplementation libs.junit.junit
+    testImplementation testFixtures(project(':exist-core'))
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testImplementation libs.org.junit.jupiter.junit.jupiter.params
     testImplementation libs.org.apache.ant.ant.testutil
     testImplementation libs.org.hamcrest.hamcrest
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
 }
 
 description = 'eXist-db Ant Tasks'

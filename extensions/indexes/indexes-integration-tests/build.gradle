@@ -10,7 +10,15 @@ dependencies {
     runtimeOnly project(':exist-index-lucene')
     runtimeOnly project(':exist-index-ngram')
     testImplementation project(':exist-core')
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testImplementation libs.org.junit.jupiter.junit.jupiter.params
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
+    testImplementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
 }
 
 description = 'eXist-db Index Integration Tests'

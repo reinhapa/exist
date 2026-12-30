@@ -15,9 +15,12 @@ dependencies {
     api libs.org.apache.lucene.lucene.analysis.icu
     api libs.org.apache.lucene.lucene.facet
     api libs.org.apache.lucene.lucene.queryparser
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
     testImplementation libs.org.easymock.easymock
     testImplementation libs.ch.qos.logback.logback.core
+    testImplementation libs.org.apache.logging.log4j.log4j.core
     testImplementation libs.io.github.hakky54.logcaptor
 }
 

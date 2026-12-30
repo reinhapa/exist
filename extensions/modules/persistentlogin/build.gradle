@@ -14,7 +14,9 @@ dependencies {
     testImplementation libs.com.google.code.findbugs.jsr305
     testImplementation libs.org.eclipse.jetty.jetty.deploy
     testImplementation libs.org.eclipse.jetty.jetty.jmx
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
     testImplementation project(':exist-jetty-config')
     testImplementation libs.org.apache.httpcomponents.httpcore
     testImplementation libs.org.apache.httpcomponents.httpclient

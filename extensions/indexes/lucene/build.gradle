@@ -15,6 +15,7 @@ dependencies {
     api libs.org.apache.lucene.lucene.analysis.common
     api libs.org.apache.lucene.lucene.analysis.icu
     api libs.org.apache.lucene.lucene.facet
+    api libs.org.apache.lucene.lucene.memory
     api libs.org.apache.lucene.lucene.queryparser
     api libs.com.evolvedbinary.j8fu.j8fu
     api libs.io.lacuna.bifurcan
@@ -22,9 +23,17 @@ dependencies {
     api libs.net.sf.xmldb.org.xmldb.api
     api libs.com.google.code.findbugs.jsr305
     runtimeOnly libs.org.apache.lucene.lucene.queries
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testImplementation libs.org.junit.jupiter.junit.jupiter.params
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
+    testImplementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
     testImplementation libs.org.xmlunit.xmlunit.legacy
-    testImplementation libs.com.googlecode.junit.toolbox.junit.toolbox
+    testImplementation libs.org.xmlunit.xmlunit.matchers
     testImplementation project(':exist-samples')
 }
 

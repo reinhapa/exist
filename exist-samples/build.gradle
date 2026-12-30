@@ -8,6 +8,7 @@ plugins {
 
 dependencies {
     api libs.com.google.code.findbugs.jsr305
+    api libs.org.jspecify.jspecify
 }
 
 description = 'eXist-db Data Samples'

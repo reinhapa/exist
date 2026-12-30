@@ -4,6 +4,7 @@
 
 rootProject.name = 'exist'
 include(':exist-restxq')
+include(':exist-http-client')
 include(':exist-webdav')
 include(':exist-exquery')
 include(':exist-persistentlogin')
@@ -61,6 +62,7 @@ include(':exist-indexes')
 include(':exist-vector')
 include(':exist-vector-it')
 project(":exist-restxq").projectDir = file('extensions/exquery/restxq')
+project(":exist-http-client").projectDir = file('extensions/modules/http-client')
 project(":exist-webdav").projectDir = file('extensions/webdav')
 project(":exist-exquery").projectDir = file('extensions/exquery')
 project(":exist-persistentlogin").projectDir = file('extensions/modules/persistentlogin')

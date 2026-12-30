@@ -12,8 +12,9 @@ dependencies {
     api libs.org.apache.tika.tika.core
     api libs.com.google.code.findbugs.jsr305
     runtimeOnly libs.org.apache.tika.tika.parsers.standard.package
-    testImplementation libs.org.junit.vintage.junit.vintage.engine
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
     testImplementation libs.com.evolvedbinary.j8fu.j8fu
 }
 

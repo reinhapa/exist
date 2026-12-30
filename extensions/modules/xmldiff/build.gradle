@@ -11,7 +11,14 @@ dependencies {
     api libs.org.xmlunit.xmlunit.core
     api libs.com.google.code.findbugs.jsr305
     api libs.io.lacuna.bifurcan
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
+    testImplementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
 }
 
 description = 'eXist-db XML Diff Module'

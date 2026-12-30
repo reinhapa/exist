@@ -16,7 +16,15 @@ dependencies {
     api libs.com.ibm.icu.icu4j
     api libs.org.apache.lucene.lucene.facet
     api libs.com.google.code.findbugs.jsr305
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testImplementation libs.org.junit.jupiter.junit.jupiter.params
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
+    testImplementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
     testImplementation libs.org.easymock.easymock
     testImplementation libs.ch.qos.logback.logback.core
     testImplementation libs.io.github.hakky54.logcaptor

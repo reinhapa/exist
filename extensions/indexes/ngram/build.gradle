@@ -9,8 +9,16 @@ plugins {
 dependencies {
     api project(':exist-core')
     api libs.org.apache.logging.log4j.log4j.api
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
+    testImplementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
     testImplementation libs.org.xmlunit.xmlunit.legacy
+    testImplementation libs.org.xmlunit.xmlunit.matchers
 }
 
 description = 'eXist-db NGram Index'

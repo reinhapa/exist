@@ -24,16 +24,23 @@ dependencies {
     api libs.com.github.ben.manes.caffeine.caffeine
     api libs.com.google.code.findbugs.jsr305
     api libs.org.jctools.jctools.core
-    testImplementation libs.org.junit.vintage.junit.vintage.engine
-    testImplementation libs.junit.junit
-    testImplementation libs.com.googlecode.junit.toolbox.junit.toolbox
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testImplementation libs.org.junit.jupiter.junit.jupiter.params
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
     testImplementation libs.org.xmlunit.xmlunit.core
     testImplementation libs.org.apache.httpcomponents.httpcore
     testImplementation libs.org.apache.httpcomponents.fluent.hc
     testImplementation project(':exist-expath')
+    // needed for XQSuite tests that depend on the EXPath HTTP client
+    testImplementation project(':exist-http-client')
     testImplementation libs.org.eclipse.jetty.jetty.deploy
     testImplementation libs.org.eclipse.jetty.jetty.jmx
     testImplementation testFixtures(project(':exist-core'))
+    testImplementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
     compileOnly libs.jakarta.servlet.jakarta.servlet.api
 }
 

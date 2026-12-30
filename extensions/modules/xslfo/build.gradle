@@ -16,7 +16,9 @@ dependencies {
     api libs.org.apache.xmlgraphics.fop.events
     api libs.org.apache.xmlgraphics.xmlgraphics.commons
     api libs.commons.io.commons.io
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
 }
 
 description = 'eXist-db XSL:FO Module'

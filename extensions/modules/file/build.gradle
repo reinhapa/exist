@@ -18,9 +18,16 @@ dependencies {
     testImplementation libs.jakarta.xml.bind.jakarta.xml.bind.api
     testImplementation libs.org.eclipse.jetty.jetty.deploy
     testImplementation libs.org.eclipse.jetty.jetty.jmx
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testImplementation libs.org.junit.jupiter.junit.jupiter.params
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
     testImplementation project(':exist-jetty-config')
     testImplementation testFixtures(project(':exist-core'))
+    testImplementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
     testImplementation libs.org.apache.httpcomponents.httpcore
     testImplementation libs.org.apache.httpcomponents.fluent.hc
     testImplementation libs.commons.codec.commons.codec

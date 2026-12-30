@@ -9,6 +9,9 @@ plugins {
 dependencies {
     api project(':exist-core')
     api libs.org.apache.logging.log4j.log4j.api
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
 }
 
 description = 'eXist-db JNDI Module'

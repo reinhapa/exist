@@ -10,7 +10,9 @@ dependencies {
     api project(':exist-core')
     api libs.org.apache.logging.log4j.log4j.api
     api libs.net.sf.xmldb.org.xmldb.api
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
 }
 
 description = 'eXist-db Counter Module'

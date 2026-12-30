@@ -7,8 +7,7 @@ plugins {
 }
 
 dependencies {
-    testImplementation libs.junit.junit
-    testImplementation libs.org.hamcrest.hamcrest
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
 }
 
 description = 'eXist-db Startup'
