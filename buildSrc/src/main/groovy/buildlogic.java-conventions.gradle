@@ -21,6 +21,17 @@ repositories {
     mavenLocal()
     mavenCentral()
 
+    // Maven Central publishes only the POMs of the javax.media (JAI) artifacts, not their JARs.
+    // Unlike Maven, Gradle does not look for the JAR elsewhere once a repository served the POM.
+    exclusiveContent {
+        forRepository {
+            maven { url = uri('https://repo.osgeo.org/repository/release/') }
+        }
+        filter {
+            includeGroup 'javax.media'
+        }
+    }
+
     maven {
         url = uri('https://maven.pkg.github.com/eXist-db/exist')
         credentials {
@@ -58,6 +69,78 @@ publishing {
     }
 }
 
+dependencies {
+    // Required at runtime by Gradle's test worker to discover and execute JUnit
+    // Jupiter tests via the JUnit Platform (Maven's surefire bundles this itself).
+    testRuntimeOnly libs.org.junit.platform.junit.platform.launcher
+}
+
+configurations {
+    confFixtureCodegen
+}
+
+dependencies {
+    confFixtureCodegen libs.net.sf.saxon.saxon.he
+    confFixtureCodegen libs.org.xmlresolver.xmlresolver
+}
+
+// Generates this module's test conf.xml from the canonical exist-distribution conf.xml via
+// src/test/resources-filtered/conf-fixture.xsl (which imports schema/generate-conf-fixture.xsl),
+// mirroring Maven's xml-maven-plugin conf-fixture-codegen profile (see exist-parent/pom.xml).
+// Skipped for exist-core, which has multiple conf fixtures and defines its own codegen tasks.
+def confFixtureXsl = layout.projectDirectory.file('src/test/resources-filtered/conf-fixture.xsl')
+if (project.name != 'exist-core' && confFixtureXsl.asFile.exists()) {
+    def confFixtureOutputDir = layout.buildDirectory.dir('generated-test-resources')
+    tasks.register('generateConfFixture', JavaExec) {
+        def canonicalConf = rootProject.layout.projectDirectory.file('exist-distribution/src/main/config/conf.xml')
+        def catalog = rootProject.layout.projectDirectory.file('schema/catalog.xml')
+        inputs.file(canonicalConf)
+        inputs.file(confFixtureXsl)
+        inputs.file(catalog)
+        outputs.dir(confFixtureOutputDir)
+        classpath = configurations.confFixtureCodegen
+        mainClass = 'net.sf.saxon.Transform'
+        doFirst {
+            confFixtureOutputDir.get().asFile.mkdirs()
+        }
+        args = [
+            "-catalog:${catalog.asFile}",
+            "-s:${canonicalConf.asFile}",
+            "-xsl:${confFixtureXsl.asFile}",
+            "-o:${confFixtureOutputDir.get().file('conf.xml').asFile}"
+        ]
+    }
+}
+
+// Generates this module's test controller-config.xml from the canonical
+// exist-jetty-config standalone-webapp template via
+// src/test/resources/standalone-webapp/WEB-INF/controller-config-fixture.xsl, mirroring
+// Maven's xml-maven-plugin controller-config-fixture-codegen execution (see e.g.
+// extensions/modules/file/pom.xml). Skipped for exist-core, which defines its own codegen tasks.
+def controllerConfigFixtureXsl = layout.projectDirectory.file('src/test/resources/standalone-webapp/WEB-INF/controller-config-fixture.xsl')
+if (project.name != 'exist-core' && controllerConfigFixtureXsl.asFile.exists()) {
+    def controllerConfigOutputDir = layout.buildDirectory.dir('generated-test-resources/standalone-webapp/WEB-INF')
+    tasks.register('generateControllerConfigFixture', JavaExec) {
+        def sourceFile = rootProject.layout.projectDirectory.file('exist-jetty-config/src/main/resources/standalone-webapp/WEB-INF/controller-config.xml')
+        def catalog = rootProject.layout.projectDirectory.file('schema/catalog.xml')
+        inputs.file(sourceFile)
+        inputs.file(controllerConfigFixtureXsl)
+        inputs.file(catalog)
+        outputs.dir(controllerConfigOutputDir)
+        classpath = configurations.confFixtureCodegen
+        mainClass = 'net.sf.saxon.Transform'
+        doFirst {
+            controllerConfigOutputDir.get().asFile.mkdirs()
+        }
+        args = [
+            "-catalog:${catalog.asFile}",
+            "-s:${sourceFile.asFile}",
+            "-xsl:${controllerConfigFixtureXsl.asFile}",
+            "-o:${controllerConfigOutputDir.get().file('controller-config.xml').asFile}"
+        ]
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
@@ -66,13 +149,55 @@ tasks.withType(Javadoc).configureEach {
     options.encoding = 'UTF-8'
 }
 
+if (project.path != ':exist-jetty-config') {
+    // Ensures the exist-jetty-config project is evaluated (and its 'processResources' task
+    // registered) before it is referenced below, regardless of multi-project evaluation order.
+    evaluationDependsOn(':exist-jetty-config')
+}
+
 tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // The exist-jetty-config resources (org/exist/jetty/etc/**) must be built before tests run,
+    // since 'jetty.home' below points at its Gradle output dir, not its Maven 'target/classes'.
+    dependsOn rootProject.project(':exist-jetty-config').tasks.named('processResources')
+    // Maven surefire has no <forkCount> configured for these modules, so it defaults to
+    // forkCount=1 (a single, sequential test JVM). Test classes here additionally opt in to
+    // JUnit 5's own thread-based parallelism via @Execution(ExecutionMode.CONCURRENT) (see
+    // exist-core/src/test/resources/junit-platform.properties), which already uses up to
+    // Runtime.availableProcessors() threads within that one JVM. Running multiple Gradle test
+    // worker JVMs in parallel on top of that multiplies concurrency against the single shared
+    // embedded-database BrokerPool, exhausting it and causing cascading
+    // "BrokerPool is not operational (state: SHUTDOWN)" failures that do not occur under Maven.
+    maxParallelForks = 1
+    jvmArgs += [
+        '--add-opens=java.base/java.lang=ALL-UNNAMED',
+        '--add-opens=java.base/java.lang.ref=ALL-UNNAMED',
+        '--add-opens=java.base/java.lang.reflect=ALL-UNNAMED',
+        '--add-modules', 'jdk.incubator.vector',
+        '--enable-native-access=ALL-UNNAMED',
+        // Mirrors Maven surefire/failsafe's 'test.locale.args': the locale/timezone must be
+        // fixed JVM arguments (not just systemProperty 'user.language'/'user.country' below),
+        // since Locale.getDefault()/TimeZone.getDefault() are only honoured when set this way.
+        // Without this, tests run under the host's actual locale/timezone, causing
+        // locale-sensitive failures (e.g. serialization, schema validation messages).
+        '-Duser.language=en',
+        '-Duser.country=GB',
+        '-Duser.timezone=Europe/Berlin'
+    ]
     systemProperty 'exist.configurationFile', project.layout.buildDirectory.file('resources/test/conf.xml').get().asFile.toString()
-    systemProperty 'exist.jetty.standalone.webapp.dir', project.layout.buildDirectory.dir('esources/test/standalone-webapp').get().asFile.toString()
+    systemProperty 'exist.jetty.standalone.webapp.dir', project.layout.buildDirectory.dir('resources/test/standalone-webapp').get().asFile.toString()
     systemProperty 'exist.recovery.progressbar.hide', 'true'
     systemProperty 'file.encoding', 'UTF-8'
-    systemProperty 'jetty.home', rootProject.layout.projectDirectory.dir('exist-jetty-config/target/classes/org/exist/jetty').asFile.toString()
+    systemProperty 'java.locale.providers', 'CLDR,SPI'
+    systemProperty 'log4j2.disableJmx', 'false'
+    systemProperty 'xml.catalog.alwaysResolve', 'false'
+    systemProperty 'jetty.home', rootProject.project(':exist-jetty-config').layout.buildDirectory.dir('resources/main/org/exist/jetty').get().asFile.toString()
     systemProperty 'log4j.configurationFile', project.layout.buildDirectory.file('resources/test/log4j2.xml').get().asFile.toString()
+    // Mirrors exist-core/pom.xml's 'exist.jetty.portal.dir' surefire system property, used by
+    // tests that start the embedded Jetty server in distribution mode (e.g. PortalRedirectTest).
+    if (project.name == 'exist-core') {
+        systemProperty 'exist.jetty.portal.dir', rootProject.layout.projectDirectory.dir('exist-jetty-config/src/main/resources/org/exist/jetty/etc/webapps/portal').asFile.toString()
+    }
 }
 
 tasks.processTestResources {
@@ -87,5 +212,22 @@ tasks.processTestResources {
     // Include default test resources additionally
     from ("src/test/resources") {
         include '**/*'
+    }
+    if (tasks.findByName('generateConfFixture') != null) {
+        dependsOn tasks.named('generateConfFixture')
+        from (project.layout.buildDirectory.dir('generated-test-resources')) {
+            filter {
+                line -> line.replaceAll(/\$\{basedir\}\/target\/test-data/, buildSourceDir)
+            }
+        }
+    }
+    if (tasks.findByName('generateControllerConfigFixture') != null) {
+        dependsOn tasks.named('generateControllerConfigFixture')
+        from (project.layout.buildDirectory.dir('generated-test-resources/standalone-webapp/WEB-INF')) {
+            into 'standalone-webapp/WEB-INF'
+            filter {
+                line -> line.replaceAll(/\$\{basedir\}\/target\/test-data/, buildSourceDir)
+            }
+        }
     }
 }

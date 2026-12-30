@@ -12,7 +12,9 @@ dependencies {
     api libs.commons.io.commons.io
     api libs.com.google.code.findbugs.jsr305
     api libs.com.zaxxer.hikaricp
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
     testImplementation libs.org.easymock.easymock
     testImplementation libs.com.h2database.h2
     testImplementation libs.com.evolvedbinary.j8fu.j8fu

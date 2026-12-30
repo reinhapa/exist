@@ -12,6 +12,12 @@ dependencies {
     api project(':exist-index-range')
     api project(':exist-index-lucene')
     api libs.org.openjdk.jmh.jmh.core
+    implementation testFixtures(project(':exist-core'))
+    implementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
     compileOnly libs.org.openjdk.jmh.jmh.generator.annprocess
 }
 

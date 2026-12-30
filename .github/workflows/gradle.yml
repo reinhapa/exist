@@ -9,9 +9,12 @@ jobs:
   build:
     name: ${{ matrix.os }} / OpenJDK ${{ matrix.jdk }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      checks: write
+      contents: read
     strategy:
       matrix:
-        jdk: ['21']
+        jdk: ['25']
         os: [ubuntu-latest, windows-latest, macOS-latest]
     steps:
     - uses: actions/checkout@v7
@@ -27,7 +30,15 @@ jobs:
       env:
         GITHUB_USERNAME: ${{ github.actor }}
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to access github maven style repo
-      run: ./gradlew cTJ
+      run: ./gradlew build
+    - name: Publish JUnit Test Results
+      uses: dorny/test-reporter@v2
+      if: always()
+      with:
+        name: JUnit Results (${{ matrix.os }})
+        path: '**/build/test-results/test/*.xml'
+        reporter: java-junit
+        fail-on-error: 'false'
   code_quality:
     runs-on: ubuntu-latest
     if: false

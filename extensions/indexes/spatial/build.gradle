@@ -20,7 +20,64 @@ dependencies {
     runtimeOnly libs.org.geotools.gt.epsg.wkt
     runtimeOnly libs.java3d.vecmath
     runtimeOnly libs.javax.media.jai.core
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
 }
 
 description = 'eXist-db Spatial Index'
+
+// Maven's download-maven-plugin 'os-mastermap-samples' execution (generate-test-resources
+// phase, see this module's pom.xml) downloads an OS MasterMap GML sample file used by
+// GMLIndexTest and unpacks it into ${project.build.testOutputDirectory}. Gradle has no
+// equivalent plugin wired up, so replicate the download + sha1 verification + gunzip here.
+def osMastermapSampleGzName = '15385-SS7886-5i1.gml.gzip'
+def osMastermapSampleName = '15385-SS7886-5i1.gml'
+def osMastermapSampleSha1 = 'ca14a6dafcdec4cbe9bbadcf65fa1e245665c0e5'
+def osMastermapSampleDownloadDir = layout.buildDirectory.dir('downloads')
+def osMastermapSampleOutputDir = layout.buildDirectory.dir('generated-test-resources')
+
+tasks.register('downloadOsMastermapSample') {
+    def downloadDir = osMastermapSampleDownloadDir
+    def outputFile = downloadDir.map { it.file(osMastermapSampleGzName) }
+    outputs.file(outputFile)
+    doLast {
+        def dest = outputFile.get().asFile
+        dest.parentFile.mkdirs()
+        new URL('http://data.exist-db.org/spatial/os-mastermap-topography-layer-sample-data.gz').withInputStream { input ->
+            dest.withOutputStream { output -> output << input }
+        }
+        def digest = java.security.MessageDigest.getInstance('SHA-1')
+        dest.withInputStream { input ->
+            def buffer = new byte[8192]
+            def read
+            while ((read = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, read)
+            }
+        }
+        def actualSha1 = digest.digest().collect { String.format('%02x', it) }.join()
+        if (actualSha1 != osMastermapSampleSha1) {
+            throw new GradleException("SHA1 mismatch for ${dest}: expected ${osMastermapSampleSha1} but was ${actualSha1}")
+        }
+    }
+}
+
+tasks.register('unpackOsMastermapSample') {
+    dependsOn tasks.named('downloadOsMastermapSample')
+    def gzFile = osMastermapSampleDownloadDir.map { it.file(osMastermapSampleGzName) }
+    def outputFile = osMastermapSampleOutputDir.map { it.file(osMastermapSampleName) }
+    inputs.file(gzFile)
+    outputs.file(outputFile)
+    doLast {
+        def dest = outputFile.get().asFile
+        dest.parentFile.mkdirs()
+        new java.util.zip.GZIPInputStream(new FileInputStream(gzFile.get().asFile)).withStream { input ->
+            dest.withOutputStream { output -> output << input }
+        }
+    }
+}
+
+tasks.processTestResources {
+    dependsOn tasks.named('unpackOsMastermapSample')
+    from(osMastermapSampleOutputDir)
+}

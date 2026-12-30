@@ -11,7 +11,14 @@ dependencies {
     api libs.org.apache.logging.log4j.log4j.api
     api libs.commons.io.commons.io
     api libs.com.google.code.findbugs.jsr305
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
+    testImplementation(project(':exist-core')) {
+        capabilities {
+            requireCapability('org.exist-db:exist-core-test-artifacts')
+        }
+    }
     testImplementation project(':exist-file')
 }
 

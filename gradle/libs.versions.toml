@@ -25,6 +25,7 @@ com-h2database-h2 = "2.5.252"
 com-ibm-icu-icu4j = "79.1"
 com-icegreen-greenmail = "2.1.17"
 com-icegreen-greenmail-junit4 = "2.1.17"
+com-icegreen-greenmail-junit5 = "2.1.17"
 com-microsoft-onnxruntime-onnxruntime = "1.32.0"
 com-oracle-database-jdbc-ojdbc11 = "23.26.4.0.0"
 com-siemens-ct-exi-exificient = "1.0.7"
@@ -73,6 +74,7 @@ org-apache-lucene-lucene-analysis-common = "10.6.1"
 org-apache-lucene-lucene-analysis-icu = "10.6.0"
 org-apache-lucene-lucene-core = "10.6.1"
 org-apache-lucene-lucene-facet = "10.6.1"
+org-apache-lucene-lucene-memory = "10.6.1"
 org-apache-lucene-lucene-queries = "10.6.1"
 org-apache-lucene-lucene-queryparser = "10.6.0"
 org-apache-mina-mina-core = "2.2.10"
@@ -90,9 +92,12 @@ org-codelibs-nekohtml = "3.0.4"
 org-easymock-easymock = "5.7.0"
 org-eclipse-angus-angus-activation = "2.0.3"
 org-eclipse-angus-angus-mail = "2.0.5"
+org-eclipse-jetty-jetty-alpn-java-server = "12.1.16"
+org-eclipse-jetty-jetty-alpn-server = "12.1.16"
 org-eclipse-jetty-jetty-annotations = "12.1.16"
 org-eclipse-jetty-jetty-deploy = "12.1.16"
 org-eclipse-jetty-jetty-http = "12.1.16"
+org-eclipse-jetty-jetty-http2-server = "12.1.16"
 org-eclipse-jetty-jetty-jaas = "12.0.35"
 org-eclipse-jetty-jetty-jndi = "12.1.16"
 org-eclipse-jetty-jetty-jmx = "12.1.16"
@@ -137,15 +142,23 @@ org-jdom-jdom = "2.0.2"
 org-jgrapht-jgrapht-core = "1.5.3"
 org-jgrapht-jgrapht-opt = "1.5.3"
 org-jline-jline = "4.7.1"
+org-jspecify-jspecify = "1.0.1"
 org-junit-jupiter-junit-jupiter-api = "6.1.3"
+org-junit-jupiter-junit-jupiter-engine = "6.1.3"
 org-junit-jupiter-junit-jupiter-params = "6.1.3"
+org-junit-platform-junit-platform-commons = "6.1.3"
+org-junit-platform-junit-platform-engine = "6.1.3"
+org-junit-platform-junit-platform-launcher = "6.1.3"
+org-junit-platform-junit-platform-testkit = "6.1.3"
 org-junit-vintage-junit-vintage-engine = "6.1.3"
 org-locationtech-jts-jts-core = "1.20.0"
 org-openjdk-jcstress-jcstress-core = "0.16"
 org-openjdk-jmh-jmh-core = "1.37"
 org-openjdk-jmh-jmh-generator-annprocess = "1.37"
+org-opentest4j-opentest4j = "1.3.0"
 org-quartz-scheduler-quartz = "2.5.2"
 org-relaxng-jing = "20241231"
+org-wiremock-wiremock-standalone = "3.13.3"
 org-xmlresolver-xmlresolver = "6.1.1"
 org-xmlunit-xmlunit-core = "2.14.0"
 org-xmlunit-xmlunit-legacy = "2.14.0"
@@ -179,6 +192,7 @@ com-h2database-h2 = { module = "com.h2database:h2", version.ref = "com-h2databas
 com-ibm-icu-icu4j = { module = "com.ibm.icu:icu4j", version.ref = "com-ibm-icu-icu4j" }
 com-icegreen-greenmail = { module = "com.icegreen:greenmail", version.ref = "com-icegreen-greenmail" }
 com-icegreen-greenmail-junit4 = { module = "com.icegreen:greenmail-junit4", version.ref = "com-icegreen-greenmail-junit4" }
+com-icegreen-greenmail-junit5 = { module = "com.icegreen:greenmail-junit5", version.ref = "com-icegreen-greenmail-junit5" }
 com-microsoft-onnxruntime-onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "com-microsoft-onnxruntime-onnxruntime" }
 com-oracle-database-jdbc-ojdbc11 = { module = "com.oracle.database.jdbc:ojdbc11", version.ref = "com-oracle-database-jdbc-ojdbc11" }
 com-siemens-ct-exi-exificient = { module = "com.siemens.ct.exi:exificient", version.ref = "com-siemens-ct-exi-exificient" }
@@ -227,6 +241,7 @@ org-apache-lucene-lucene-analysis-common = { module = "org.apache.lucene:lucene-
 org-apache-lucene-lucene-analysis-icu = { module = "org.apache.lucene:lucene-analysis-icu", version.ref = "org-apache-lucene-lucene-analysis-icu" }
 org-apache-lucene-lucene-core = { module = "org.apache.lucene:lucene-core", version.ref = "org-apache-lucene-lucene-core" }
 org-apache-lucene-lucene-facet = { module = "org.apache.lucene:lucene-facet", version.ref = "org-apache-lucene-lucene-facet" }
+org-apache-lucene-lucene-memory = { module = "org.apache.lucene:lucene-memory", version.ref = "org-apache-lucene-lucene-memory" }
 org-apache-lucene-lucene-queries = { module = "org.apache.lucene:lucene-queries", version.ref = "org-apache-lucene-lucene-queries" }
 org-apache-lucene-lucene-queryparser = { module = "org.apache.lucene:lucene-queryparser", version.ref = "org-apache-lucene-lucene-queryparser" }
 org-apache-mina-mina-core = { module = "org.apache.mina:mina-core", version.ref = "org-apache-mina-mina-core" }
@@ -244,9 +259,12 @@ org-codelibs-nekohtml = { module = "org.codelibs:nekohtml", version.ref = "org-c
 org-easymock-easymock = { module = "org.easymock:easymock", version.ref = "org-easymock-easymock" }
 org-eclipse-angus-angus-activation = { module = "org.eclipse.angus:angus-activation", version.ref = "org-eclipse-angus-angus-activation" }
 org-eclipse-angus-angus-mail = { module = "org.eclipse.angus:angus-mail", version.ref = "org-eclipse-angus-angus-mail" }
+org-eclipse-jetty-jetty-alpn-java-server = { module = "org.eclipse.jetty:jetty-alpn-java-server", version.ref = "org-eclipse-jetty-jetty-alpn-java-server" }
+org-eclipse-jetty-jetty-alpn-server = { module = "org.eclipse.jetty:jetty-alpn-server", version.ref = "org-eclipse-jetty-jetty-alpn-server" }
 org-eclipse-jetty-jetty-annotations = { module = "org.eclipse.jetty.ee10:jetty-ee10-annotations", version.ref = "org-eclipse-jetty-jetty-annotations" }
 org-eclipse-jetty-jetty-deploy = { module = "org.eclipse.jetty:jetty-deploy", version.ref = "org-eclipse-jetty-jetty-deploy" }
 org-eclipse-jetty-jetty-http = { module = "org.eclipse.jetty:jetty-http", version.ref = "org-eclipse-jetty-jetty-http" }
+org-eclipse-jetty-jetty-http2-server = { module = "org.eclipse.jetty.http2:jetty-http2-server", version.ref = "org-eclipse-jetty-jetty-http2-server" }
 org-eclipse-jetty-jetty-jaas = { module = "org.eclipse.jetty:jetty-jaas", version.ref = "org-eclipse-jetty-jetty-jaas" }
 org-eclipse-jetty-jetty-jndi = { module = "org.eclipse.jetty.ee10:jetty-ee10-jndi", version.ref = "org-eclipse-jetty-jetty-jndi" }
 org-eclipse-jetty-jetty-jmx = { module = "org.eclipse.jetty:jetty-jmx", version.ref = "org-eclipse-jetty-jetty-jmx" }
@@ -291,15 +309,23 @@ org-jdom-jdom = { module = "org.jdom:jdom", version.ref = "org-jdom-jdom" }
 org-jgrapht-jgrapht-core = { module = "org.jgrapht:jgrapht-core", version.ref = "org-jgrapht-jgrapht-core" }
 org-jgrapht-jgrapht-opt = { module = "org.jgrapht:jgrapht-opt", version.ref = "org-jgrapht-jgrapht-opt" }
 org-jline-jline = { module = "org.jline:jline", version.ref = "org-jline-jline" }
+org-jspecify-jspecify = { module = "org.jspecify:jspecify", version.ref = "org-jspecify-jspecify" }
 org-junit-jupiter-junit-jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "org-junit-jupiter-junit-jupiter-api" }
+org-junit-jupiter-junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "org-junit-jupiter-junit-jupiter-engine" }
 org-junit-jupiter-junit-jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "org-junit-jupiter-junit-jupiter-params" }
+org-junit-platform-junit-platform-commons = { module = "org.junit.platform:junit-platform-commons", version.ref = "org-junit-platform-junit-platform-commons" }
+org-junit-platform-junit-platform-engine = { module = "org.junit.platform:junit-platform-engine", version.ref = "org-junit-platform-junit-platform-engine" }
+org-junit-platform-junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "org-junit-platform-junit-platform-launcher" }
+org-junit-platform-junit-platform-testkit = { module = "org.junit.platform:junit-platform-testkit", version.ref = "org-junit-platform-junit-platform-testkit" }
 org-junit-vintage-junit-vintage-engine = { module = "org.junit.vintage:junit-vintage-engine", version.ref = "org-junit-vintage-junit-vintage-engine" }
 org-locationtech-jts-jts-core = { module = "org.locationtech.jts:jts-core", version.ref = "org-locationtech-jts-jts-core" }
 org-openjdk-jcstress-jcstress-core = { module = "org.openjdk.jcstress:jcstress-core", version.ref = "org-openjdk-jcstress-jcstress-core" }
 org-openjdk-jmh-jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "org-openjdk-jmh-jmh-core" }
 org-openjdk-jmh-jmh-generator-annprocess = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.ref = "org-openjdk-jmh-jmh-generator-annprocess" }
+org-opentest4j-opentest4j = { module = "org.opentest4j:opentest4j", version.ref = "org-opentest4j-opentest4j" }
 org-quartz-scheduler-quartz = { module = "org.quartz-scheduler:quartz", version.ref = "org-quartz-scheduler-quartz" }
 org-relaxng-jing = { module = "org.relaxng:jing", version.ref = "org-relaxng-jing" }
+org-wiremock-wiremock-standalone = { module = "org.wiremock:wiremock-standalone", version.ref = "org-wiremock-wiremock-standalone" }
 org-xmlresolver-xmlresolver = { module = "org.xmlresolver:xmlresolver", version.ref = "org-xmlresolver-xmlresolver" }
 org-xmlunit-xmlunit-core = { module = "org.xmlunit:xmlunit-core", version.ref = "org-xmlunit-xmlunit-core" }
 org-xmlunit-xmlunit-legacy = { module = "org.xmlunit:xmlunit-legacy", version.ref = "org-xmlunit-xmlunit-legacy" }

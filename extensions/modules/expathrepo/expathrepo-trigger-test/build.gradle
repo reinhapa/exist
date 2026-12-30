@@ -8,10 +8,43 @@ plugins {
 
 dependencies {
     testImplementation project(':exist-core')
-    testImplementation libs.junit.junit
+    testImplementation libs.org.junit.jupiter.junit.jupiter.api
+    testRuntimeOnly libs.org.junit.jupiter.junit.jupiter.engine
+    testImplementation testFixtures(project(':exist-core'))
     testImplementation libs.org.xmlunit.xmlunit.core
     compileOnly project(':exist-core')
     compileOnly libs.org.apache.logging.log4j.log4j.api
 }
 
 description = 'eXist-db EXPath Repository Module - Trigger Tests'
+
+// This module's conf-fixture.xsl lives directly under src/test/resources (unfiltered), unlike
+// the src/test/resources-filtered layout handled by the shared buildlogic.java-conventions
+// 'generateConfFixture' task, so it needs its own codegen task here. Mirrors Maven's
+// xml-maven-plugin conf-fixture-codegen execution (see this module's pom.xml).
+def confFixtureXsl = layout.projectDirectory.file('src/test/resources/conf-fixture.xsl')
+def confFixtureOutputDir = layout.buildDirectory.dir('generated-test-resources')
+tasks.register('generateConfFixture', JavaExec) {
+    def canonicalConf = rootProject.layout.projectDirectory.file('exist-distribution/src/main/config/conf.xml')
+    def catalog = rootProject.layout.projectDirectory.file('schema/catalog.xml')
+    inputs.file(canonicalConf)
+    inputs.file(confFixtureXsl)
+    inputs.file(catalog)
+    outputs.dir(confFixtureOutputDir)
+    classpath = configurations.confFixtureCodegen
+    mainClass = 'net.sf.saxon.Transform'
+    doFirst {
+        confFixtureOutputDir.get().asFile.mkdirs()
+    }
+    args = [
+        "-catalog:${catalog.asFile}",
+        "-s:${canonicalConf.asFile}",
+        "-xsl:${confFixtureXsl.asFile}",
+        "-o:${confFixtureOutputDir.get().file('conf.xml').asFile}"
+    ]
+}
+
+tasks.processTestResources {
+    dependsOn tasks.named('generateConfFixture')
+    from(confFixtureOutputDir)
+}
