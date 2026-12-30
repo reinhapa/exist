@@ -21,7 +21,7 @@
  */
 package org.exist.http;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -169,7 +169,7 @@ public final class AcceptHeader {
         }
         final List<MediaRange> ranges = parse(header);
         if (ranges.isEmpty()) {
-            return Optional.of(available.get(0));  // no (parseable) preference -> first offer
+            return Optional.of(available.getFirst());  // no (parseable) preference -> first offer
         }
 
         String best = null;

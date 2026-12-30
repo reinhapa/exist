@@ -36,10 +36,9 @@ import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.DatabaseImpl;
 import org.exist.xmldb.XmldbURI;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.xml.sax.SAXException;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.XMLDBException;
@@ -48,9 +47,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Test that creates a deep and Wide Collection hierarchy
@@ -61,11 +63,11 @@ import static org.junit.Assert.*;
  */
 public class DeepEmbeddedBackupRestoreTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
-    @ClassRule
-    public static final TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    Path temporaryFolder;
 
     private static final String EOL = "\n";
     private static final long XXHASH64_SEED = 0x79742bc8;
@@ -73,20 +75,20 @@ public class DeepEmbeddedBackupRestoreTest {
     private final XXHashFactory xxHashFactory = XXHashFactory.fastestJavaInstance();
     private final XXHash64 hash64 = xxHashFactory.hash64();
 
-    @BeforeClass
-    public static void registerXmldbDatabaseDriver() throws XMLDBException {
+    @BeforeAll
+    static void registerXmldbDatabaseDriver() throws XMLDBException {
         final DatabaseImpl databaseImpl = new DatabaseImpl();
         DatabaseManager.registerDatabase(databaseImpl);
     }
 
     @Test
-    public void backupThenRestore() throws IOException, XMLDBException, SAXException, LockException, PermissionDeniedException, EXistException {
+    void backupThenRestore() throws IOException, XMLDBException, SAXException, LockException, PermissionDeniedException, EXistException {
         // create some collections and documents in the database
         final CollectionsAndDocuments collectionsAndDocs = createHierarchy(XmldbURI.create("/db/exist-EmbeddedBackupRestoreWithAppsTest"), 20, 20, 20, 20);
         assertFalse(collectionsAndDocs.collectionUris.isEmpty());
         assertFalse(collectionsAndDocs.documentInfos.isEmpty());
 
-        final Path backupDir = temporaryFolder.newFolder("exist-EmbeddedBackupRestoreWithAppsTest").toPath();
+        final Path backupDir = Files.createDirectories(temporaryFolder.resolve("exist-EmbeddedBackupRestoreWithAppsTest"));
         final Properties backupProperties = new Properties();
 
         final Backup backup = new Backup(
@@ -114,7 +116,7 @@ public class DeepEmbeddedBackupRestoreTest {
 
             final byte[] documentData = Files.readAllBytes(documentPath);
             final long documentHash = hash64.hash(documentData, 0, documentData.length, XXHASH64_SEED);
-            assertEquals("Expected hash '" + documentInfo.hash + "' for document '" + documentPath.toAbsolutePath() + "' but found '" + documentHash + "'", documentInfo.hash, documentHash);
+            assertEquals(documentInfo.hash, documentHash, "Expected hash '" + documentInfo.hash + "' for document '" + documentPath.toAbsolutePath() + "' but found '" + documentHash + "'");
         }
     }
 
@@ -196,5 +198,6 @@ public class DeepEmbeddedBackupRestoreTest {
             this.hash = hash;
         }
     }
+
 }
 

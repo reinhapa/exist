@@ -22,15 +22,19 @@
 package org.exist.xmldb;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.exist.security.Account;
 
 import static org.exist.TestUtils.*;
 import static org.exist.collections.CollectionConfiguration.DEFAULT_COLLECTION_CONFIG_FILE;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
 import org.exist.collections.CollectionConfiguration;
 import org.exist.test.TestConstants;
 import org.exist.xquery.Constants;
@@ -42,10 +46,11 @@ import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XPathQueryService;
-
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 public class CollectionConfigurationTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     private final static String TEST_COLLECTION = "testIndexConfiguration";
@@ -157,8 +162,8 @@ public class CollectionConfigurationTest {
          </index>
         </collection>""";
 
-    @Before
-    public void setUp() throws Exception {
+    @BeforeEach
+    void setUp() throws Exception {
         final CollectionManagementService service = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
 
         final Collection testCollection = service.createCollection(TEST_COLLECTION);
@@ -177,15 +182,15 @@ public class CollectionConfigurationTest {
         //  configColl = cms.createCollection(CONF_COLL_URI.toString());
     }
 
-    @After
-    public void tearDown() throws XMLDBException {
+    @AfterEach
+    void tearDown() throws XMLDBException {
         final CollectionManagementService service = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         service.removeCollection(TEST_COLLECTION);
         service.removeCollection(CONF_COLL_URI.toString()); //Removes the collection config collection *manually*
     }
 
     @Test
-    public void collectionConfigurationService1() throws XMLDBException {
+    void collectionConfigurationService1() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
         //Configure collection automatically
@@ -214,7 +219,7 @@ public class CollectionConfigurationTest {
    }
 
     @Test
-    public void testCollectionConfigurationService2() throws XMLDBException {
+    void testCollectionConfigurationService2() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
         // Add document....
@@ -263,7 +268,7 @@ public class CollectionConfigurationTest {
     }
 
     @Test
-    public void collectionConfigurationService3() throws XMLDBException {
+    void collectionConfigurationService3() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
         //Configure collection *manually*
@@ -292,10 +297,10 @@ public class CollectionConfigurationTest {
         result = service.query("util:qname-index-lookup(xs:QName(\"b\"), \"1\" ) ");
         assertEquals(1, result.getSize());
    }
-    
 
-   @Test
-   public void collectionConfigurationService4() throws XMLDBException {
+
+    @Test
+    void collectionConfigurationService4() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
    
        // Add document....
@@ -340,10 +345,10 @@ public class CollectionConfigurationTest {
        // ... but 1 string value
        result = service.query("util:qname-index-lookup( xs:QName(\"b\"), \"1\" ) ");
        assertEquals(1, result.getSize());
-   } 
+   }
 
-   @Test
-   public void collectionConfigurationService5() throws XMLDBException {
+    @Test
+    void collectionConfigurationService5() throws XMLDBException {
        Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
        //Configure collection *manually*
@@ -379,10 +384,10 @@ public class CollectionConfigurationTest {
        // ... but 1 string value
        result = service.query("util:qname-index-lookup( xs:QName(\"b\"), \"1\" ) ");
        assertEquals(1, result.getSize());
-   } 
+   }
 
-   @Test
-   public void collectionConfigurationService6() throws XMLDBException {
+    @Test
+    void collectionConfigurationService6() throws XMLDBException {
        Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
        // Add document....
@@ -445,7 +450,7 @@ public class CollectionConfigurationTest {
 
     /** Check if configurations are properly passed down the collection hierarchy. */
     @Test
-    public void collectionConfigurationService7() throws XMLDBException {
+    void collectionConfigurationService7() throws XMLDBException {
 
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
         
@@ -483,7 +488,7 @@ public class CollectionConfigurationTest {
 
     /** Overwrite configuration in a sub collection */
     @Test
-    public void collectionConfigurationService8() throws XMLDBException {
+    void collectionConfigurationService8() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
         CollectionManagementService cms = testCollection.getService(CollectionManagementService.class);
@@ -520,7 +525,7 @@ public class CollectionConfigurationTest {
 
     /** Overwrite configuration in a sub collection 2 times */
     @Test
-    public void collectionConfigurationService9() throws XMLDBException {
+    void collectionConfigurationService9() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
         CollectionManagementService cms = testCollection.getService(CollectionManagementService.class);
         Collection sub1 = cms.createCollection(COLLECTION_SUB1.toString());
@@ -586,7 +591,7 @@ public class CollectionConfigurationTest {
 
     /** Remove config document */
     @Test
-    public void collectionConfigurationService10() throws XMLDBException {
+    void collectionConfigurationService10() throws XMLDBException {
 
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
@@ -644,7 +649,7 @@ public class CollectionConfigurationTest {
 
     /** Remove config collection */
     @Test
-    public void collectionConfigurationService11() throws XMLDBException {
+    void collectionConfigurationService11() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
         CollectionManagementService cms = testCollection.getService(CollectionManagementService.class);
@@ -697,7 +702,7 @@ public class CollectionConfigurationTest {
    }
 
     @Test
-    public void invalidConfiguration1() throws XMLDBException {
+    void invalidConfiguration1() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
         CollectionManagementService cms = testCollection.getService(CollectionManagementService.class);
@@ -723,8 +728,8 @@ public class CollectionConfigurationTest {
         assertEquals(0, result.getSize());
     }
 
-   @Test
-   public void rangeIndex1() throws XMLDBException {
+    @Test
+    void rangeIndex1() throws XMLDBException {
        Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
        
        //Configure collection automatically
@@ -823,7 +828,7 @@ public class CollectionConfigurationTest {
        } catch (XMLDBException e) {
            exceptionCaught = true;
        }
-       assertTrue("contains() should not use index of type xs:double", exceptionCaught);
+       assertTrue(exceptionCaught, "contains() should not use index of type xs:double");
        exceptionCaught = false;
        try {
            result = service.query("/test[(# exist:force-index-use #) { matches(d, '1') }]");
@@ -831,14 +836,14 @@ public class CollectionConfigurationTest {
        } catch (XMLDBException e) {
            exceptionCaught = true;
        }
-       assertTrue("matches() should not use index of type xs:double", exceptionCaught);
+       assertTrue(exceptionCaught, "matches() should not use index of type xs:double");
 
        result = service.query("/test[matches(h, '1')]");
        assertEquals(1, result.getSize());
-  }   
+  }
 
-   @Test @Ignore("Range index query with dateTime cast / where clause")
-    public void rangeIndex2() throws XMLDBException {
+    @Test @Disabled("Range index query with dateTime cast / where clause")
+    void rangeIndex2() throws XMLDBException {
        Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
 
        //Configure collection automatically
@@ -937,7 +942,7 @@ public class CollectionConfigurationTest {
        } catch (XMLDBException e) {
            exceptionCaught = true;
        }
-       assertTrue("contains() should not use index of type xs:double", exceptionCaught);
+       assertTrue(exceptionCaught, "contains() should not use index of type xs:double");
        exceptionCaught = false;
        try {
            result = service.query("(# exist:force-index-use #) { /test[matches(d, '1')] }");
@@ -945,14 +950,14 @@ public class CollectionConfigurationTest {
        } catch (XMLDBException e) {
            exceptionCaught = true;
        }
-       assertTrue("matches() should not use index of type xs:double", exceptionCaught);
+       assertTrue(exceptionCaught, "matches() should not use index of type xs:double");
 
        result = service.query("/test[matches(h, '1')]");
        assertEquals(1, result.getSize());
   }
 
-   @Test @Ignore("Range index query with dateTime cast / where clause")
-    public void rangeIndex3() throws XMLDBException {
+    @Test @Disabled("Range index query with dateTime cast / where clause")
+    void rangeIndex3() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
         
         //Configure collection automatically
@@ -1034,8 +1039,19 @@ public class CollectionConfigurationTest {
         assertTrue(exceptionCaught);
     }
 
-   @Test
-   public void rangeIndexOverAttributes() throws XMLDBException {
+    /**
+     * A value comparison compares the text as a string, so a number as its key is a type error, with the index too.
+     *
+     * @param service the query service
+     * @param query a query with such a value comparison
+     */
+    private static void assertValueComparisonFails(final XPathQueryService service, final String query) {
+        final XMLDBException e = assertThrows(XMLDBException.class, () -> service.query(query));
+        assertTrue(e.getMessage().contains("XPTY0004"), e.getMessage());
+    }
+
+    @Test
+    void rangeIndexOverAttributes() throws XMLDBException {
        Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
        
        //Configure collection automatically
@@ -1052,14 +1068,12 @@ public class CollectionConfigurationTest {
        ResourceSet result = service.query("//test[@x = 0]");
        assertEquals(1, result.getSize());
 
-       result = service.query("//test[@x eq 0]");
-       assertEquals(1, result.getSize());
+       assertValueComparisonFails(service, "//test[@x eq 0]");
 
        result = service.query("//test[(# exist:force-index-use #) { @x = 0 }]");
        assertEquals(1, result.getSize());
 
-       result = service.query("//test[(# exist:force-index-use #) { @x eq 0 }]");
-       assertEquals(1, result.getSize());
+       assertValueComparisonFails(service, "//test[(# exist:force-index-use #) { @x eq 0 }]");
 
        result = service.query("util:index-key-occurrences(/test//@c, xs:dateTime(\"2002-12-07T12:20:46.275+01:00\") )");
        assertEquals(1, result.getSize());
@@ -1216,10 +1230,10 @@ public class CollectionConfigurationTest {
 
        result = service.query("/test[(# exist:force-index-use #) { ./h/@h = '1' }]");
        assertEquals(1, result.getSize());
-  }   
+  }
 
-   @Test
-   public void missingRangeIndexes() throws Exception {
+    @Test
+    void missingRangeIndexes() throws Exception {
        Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
        @SuppressWarnings("unused")
        ResourceSet result; 
@@ -1244,7 +1258,7 @@ public class CollectionConfigurationTest {
                        exceptionThrown = true;
                else throw e;
        }
-       assertTrue("Exception expected : missing index", exceptionThrown);
+       assertTrue(exceptionThrown, "Exception expected : missing index");
 
        try {
                exceptionThrown = false;
@@ -1254,7 +1268,7 @@ public class CollectionConfigurationTest {
                        exceptionThrown = true;
                else throw e;
            }
-           assertTrue("Exception expected : missing index", exceptionThrown);
+           assertTrue(exceptionThrown, "Exception expected : missing index");
 
            try {
                exceptionThrown = false;
@@ -1264,7 +1278,7 @@ public class CollectionConfigurationTest {
                        exceptionThrown = true;
                else throw e;
                }
-               assertTrue("Exception expected : missing index", exceptionThrown);
+               assertTrue(exceptionThrown, "Exception expected : missing index");
 
            try {
                exceptionThrown = false;
@@ -1274,7 +1288,7 @@ public class CollectionConfigurationTest {
                        exceptionThrown = true;
                else throw e;
                     }
-                    assertTrue("Exception expected : missing index", exceptionThrown);
+                    assertTrue(exceptionThrown, "Exception expected : missing index");
 
             try {
                exceptionThrown = false;
@@ -1284,7 +1298,7 @@ public class CollectionConfigurationTest {
                        exceptionThrown = true;
                else throw e;
                }
-               assertTrue("Exception expected : missing index", exceptionThrown);
+               assertTrue(exceptionThrown, "Exception expected : missing index");
 
            try {
                exceptionThrown = false;
@@ -1294,86 +1308,86 @@ public class CollectionConfigurationTest {
                        exceptionThrown = true;
                else throw e;
            }
-           assertTrue("Exception expected : missing index", exceptionThrown);
-  }   
+           assertTrue(exceptionThrown, "Exception expected : missing index");
+  }
 
-   @Test
-   public void multipleConfigurations00() {
+    @Test
+    void multipleConfigurations00() {
        checkStoreConf(CONF_COLL_URI, TEST_CONFIG_NAME_1, CONF_COLL_URI, TEST_CONFIG_NAME_1, true);
    }
 
-   @Test
-   public void multipleConfigurations01() {
+    @Test
+    void multipleConfigurations01() {
        checkStoreConf(CONF_COLL_URI, TEST_CONFIG_NAME_1, CONF_COLL_URI, TEST_CONFIG_NAME_2, false);
    }
 
-   @Test
-   public void multipleConfigurations02() {
+    @Test
+    void multipleConfigurations02() {
        checkStoreConf(CONF_COLL_URI, TEST_CONFIG_NAME_1, CONF_COLL_URI2, TEST_CONFIG_NAME_1, true);
    }
 
-   @Test
-   public void multipleConfigurations03() {
+    @Test
+    void multipleConfigurations03() {
        checkStoreConf(CONF_COLL_URI, TEST_CONFIG_NAME_1, CONF_COLL_URI2, TEST_CONFIG_NAME_2, true);
    }
 
-   @Test
-   public void multipleConfigurations04() {
+    @Test
+    void multipleConfigurations04() {
        checkStoreConf(CONF_COLL_URI, TEST_CONFIG_NAME_2, CONF_COLL_URI, TEST_CONFIG_NAME_1, false);
    }
 
-   @Test
-   public void multipleConfigurations05() {
+    @Test
+    void multipleConfigurations05() {
        checkStoreConf(CONF_COLL_URI, TEST_CONFIG_NAME_2, CONF_COLL_URI, TEST_CONFIG_NAME_2, true);
    }
 
-   @Test
-   public void multipleConfigurations06() {
+    @Test
+    void multipleConfigurations06() {
        checkStoreConf(CONF_COLL_URI, TEST_CONFIG_NAME_2, CONF_COLL_URI2, TEST_CONFIG_NAME_1, true);
    }
 
-   @Test
-   public void multipleConfigurations07() {
+    @Test
+    void multipleConfigurations07() {
        checkStoreConf(CONF_COLL_URI, TEST_CONFIG_NAME_2, CONF_COLL_URI2, TEST_CONFIG_NAME_2, true);
    }
 
-   @Test
-   public void multipleConfigurations08() {          
+    @Test
+    void multipleConfigurations08() {
        checkStoreConf(CONF_COLL_URI2, TEST_CONFIG_NAME_1, CONF_COLL_URI, TEST_CONFIG_NAME_1, true);
    }
 
-   @Test
-   public void multipleConfigurations09() {
+    @Test
+    void multipleConfigurations09() {
        checkStoreConf(CONF_COLL_URI2, TEST_CONFIG_NAME_1, CONF_COLL_URI, TEST_CONFIG_NAME_2, true);
    }
 
-   @Test
-   public void multipleConfigurations10() {
+    @Test
+    void multipleConfigurations10() {
        checkStoreConf(CONF_COLL_URI2, TEST_CONFIG_NAME_1, CONF_COLL_URI2, TEST_CONFIG_NAME_1, true);
    }
 
-   @Test
-   public void multipleConfigurations11() {
+    @Test
+    void multipleConfigurations11() {
        checkStoreConf(CONF_COLL_URI2, TEST_CONFIG_NAME_1, CONF_COLL_URI2, TEST_CONFIG_NAME_2, false);
    }
 
-   @Test
-   public void multipleConfigurations12() {
+    @Test
+    void multipleConfigurations12() {
        checkStoreConf(CONF_COLL_URI2, TEST_CONFIG_NAME_2, CONF_COLL_URI, TEST_CONFIG_NAME_1, true);
    }
 
-   @Test
-   public void multipleConfigurations13() {
+    @Test
+    void multipleConfigurations13() {
        checkStoreConf(CONF_COLL_URI2, TEST_CONFIG_NAME_2, CONF_COLL_URI, TEST_CONFIG_NAME_2, true);
    }
 
-   @Test
-   public void multipleConfigurations14() {
+    @Test
+    void multipleConfigurations14() {
        checkStoreConf(CONF_COLL_URI2, TEST_CONFIG_NAME_2, CONF_COLL_URI2, TEST_CONFIG_NAME_1, false);
    }
 
-   @Test
-   public void multipleConfigurations15() {
+    @Test
+    void multipleConfigurations15() {
        checkStoreConf(CONF_COLL_URI2, TEST_CONFIG_NAME_2, CONF_COLL_URI2, TEST_CONFIG_NAME_2, true);
    }
   

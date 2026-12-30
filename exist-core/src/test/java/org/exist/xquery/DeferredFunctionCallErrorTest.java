@@ -33,14 +33,14 @@ import org.apache.logging.log4j.core.config.Property;
 import org.exist.dom.QName;
 import org.exist.xquery.value.Item;
 import org.exist.xquery.value.Sequence;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Regression test: an error raised inside a deferred (tail-call) function must be logged once, not
@@ -53,15 +53,15 @@ import static org.junit.Assert.fail;
  * html-templating engine both do) produced one log line per accessor. This asserts the body runs once
  * and the failure is logged once, however many accessors are called.</p>
  */
-public class DeferredFunctionCallErrorTest {
+class DeferredFunctionCallErrorTest {
 
     private static final QName FN = new QName("boom", "http://exist-db.org/test");
     private static final String DEFERRED_LOGGER = "org.exist.xquery.DeferredFunctionCall";
 
     private CountingAppender appender;
 
-    @Before
-    public void attachAppender() {
+    @BeforeEach
+    void attachAppender() {
         appender = new CountingAppender();
         appender.start();
         // The test log4j2 config sets the root logger to OFF, which would filter these events before
@@ -82,8 +82,8 @@ public class DeferredFunctionCallErrorTest {
         ctx.updateLoggers();
     }
 
-    @After
-    public void detachAppender() {
+    @AfterEach
+    void detachAppender() {
         final Logger logger = (Logger) LogManager.getLogger(DEFERRED_LOGGER);
         final LoggerContext ctx = logger.getContext();
         ctx.getConfiguration().removeLogger(DEFERRED_LOGGER);
@@ -92,7 +92,7 @@ public class DeferredFunctionCallErrorTest {
     }
 
     @Test
-    public void errorIsComputedOnceAndLoggedOnce() throws XPathException {
+    void errorIsComputedOnceAndLoggedOnce() throws XPathException {
         final AtomicInteger executeCount = new AtomicInteger();
         final DeferredFunctionCall dfc = new DeferredFunctionCall(new FunctionSignature(FN)) {
             @Override
@@ -122,8 +122,8 @@ public class DeferredFunctionCallErrorTest {
         dfc.itemAt(0);
         dfc.getItemType();
 
-        assertEquals("deferred body must run exactly once", 1, executeCount.get());
-        assertEquals("the error must be logged once, not once per accessor", 1, appender.count.get());
+        assertEquals(1, executeCount.get(), "deferred body must run exactly once");
+        assertEquals(1, appender.count.get(), "the error must be logged once, not once per accessor");
 
         // the failure must still surface to the caller through a throwing accessor — the fix de-dupes
         // the logging, it does not hide the error.
@@ -133,8 +133,8 @@ public class DeferredFunctionCallErrorTest {
         } catch (final XPathException expected) {
             // expected: realize() re-throws the cached exception
         }
-        assertEquals("the body must still run only once", 1, executeCount.get());
-        assertEquals("surfacing the error must not add a log line", 1, appender.count.get());
+        assertEquals(1, executeCount.get(), "the body must still run only once");
+        assertEquals(1, appender.count.get(), "surfacing the error must not add a log line");
     }
 
     private static final class CountingAppender extends AbstractAppender {

@@ -41,10 +41,9 @@ import org.exist.util.StringInputSource;
 import org.exist.util.serializer.SAXSerializer;
 import org.exist.util.serializer.SerializerPool;
 import org.exist.xmldb.XmldbURI;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.CDATASection;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -55,20 +54,23 @@ import org.xmlunit.builder.DiffBuilder;
 import org.xmlunit.builder.Input;
 import org.xmlunit.diff.Diff;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.Source;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.util.Optional;
 import java.util.Properties;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static com.evolvedbinary.j8fu.tuple.Tuple.Tuple;
-import static org.junit.Assert.*;
-
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 public class PersistentDomTest {
 
-    @ClassRule
+    @RegisterExtension
     public static ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static final XmldbURI TEST_SIMPLE_XML_COLLECTION = XmldbURI.create("/db/persistent-dom-simple-test");
@@ -98,7 +100,7 @@ public class PersistentDomTest {
 
 
     @Test
-    public void mixed_childNodes() throws EXistException, PermissionDeniedException, IOException, SAXException {
+    void mixed_childNodes() throws EXistException, PermissionDeniedException, IOException, SAXException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -156,7 +158,7 @@ public class PersistentDomTest {
     }
 
     @Test
-    public void mixed_siblings() throws EXistException, PermissionDeniedException, IOException, SAXException {
+    void mixed_siblings() throws EXistException, PermissionDeniedException, IOException, SAXException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -272,7 +274,7 @@ public class PersistentDomTest {
     }
 
     @Test
-    public void documentElement_previousSibling_simple() throws EXistException, PermissionDeniedException {
+    void documentElement_previousSibling_simple() throws EXistException, PermissionDeniedException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -302,7 +304,7 @@ public class PersistentDomTest {
     }
 
     @Test
-    public void documentElement_nextSibling_simple() throws EXistException, PermissionDeniedException {
+    void documentElement_nextSibling_simple() throws EXistException, PermissionDeniedException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -332,7 +334,7 @@ public class PersistentDomTest {
     }
 
     @Test
-    public void cdata() throws EXistException, PermissionDeniedException, IOException, SAXException {
+    void cdata() throws EXistException, PermissionDeniedException, IOException, SAXException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -359,9 +361,15 @@ public class PersistentDomTest {
                 outputProperties.setProperty(EXistOutputKeys.XDM_SERIALIZATION, "no");
                 assertEquals(CDATA_XML, serialize(broker, documentElement, outputProperties));
 
-                // XDM serialization
+                // XDM serialization: exist:preserve-cdata is on by default, so the stored section survives
                 outputProperties = new Properties(defaultOutputProperties);
                 outputProperties.setProperty(EXistOutputKeys.XDM_SERIALIZATION, "yes");
+                assertEquals(CDATA_XML, serialize(broker, documentElement, outputProperties));
+
+                // XDM serialization with preserve-cdata off: the specified escaping applies
+                outputProperties = new Properties(defaultOutputProperties);
+                outputProperties.setProperty(EXistOutputKeys.XDM_SERIALIZATION, "yes");
+                outputProperties.setProperty(EXistOutputKeys.PRESERVE_CDATA, "no");
                 final String expected = "<cdataText>" + CDATA_CONTENT.replace("<", "&lt;").replace(">", "&gt;") + "</cdataText>";
                 assertEquals(expected, serialize(broker, documentElement, outputProperties));
 
@@ -413,7 +421,7 @@ public class PersistentDomTest {
                 .checkForIdentical()
                 .build();
 
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     private static String serialize(final DBBroker broker, final Node node) throws IOException, SAXException {
@@ -451,8 +459,8 @@ public class PersistentDomTest {
         }
     }
 
-    @BeforeClass
-    public static void setup() throws EXistException, LockException, SAXException, PermissionDeniedException, IOException {
+    @BeforeAll
+    static void setup() throws EXistException, LockException, SAXException, PermissionDeniedException, IOException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -472,8 +480,8 @@ public class PersistentDomTest {
         }
     }
 
-    @AfterClass
-    public static void cleanup() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterAll
+    static void cleanup() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
             final Txn transaction = pool.getTransactionManager().beginTransaction()) {

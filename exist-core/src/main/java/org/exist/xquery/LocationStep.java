@@ -21,6 +21,7 @@
  */
 package org.exist.xquery;
 
+import org.exist.collections.Collection;
 import org.exist.dom.persistent.*;
 import org.exist.indexing.StructuralIndex;
 import org.exist.dom.memtree.InMemoryNodeSet;
@@ -28,18 +29,23 @@ import org.exist.dom.memtree.NodeImpl;
 import org.exist.numbering.NodeId;
 import org.exist.stax.*;
 import org.exist.storage.ElementValue;
+import org.exist.storage.IndexSpec;
 import org.exist.storage.UpdateListener;
+import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.value.*;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.stream.StreamFilter;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
 
 /**
  * Processes all location path steps (like descendant::*, ancestor::XXX).
@@ -50,12 +56,14 @@ import java.util.Deque;
  *
  * @author wolf
  */
-public class LocationStep extends Step {
+public class LocationStep extends Step implements CallScopedState {
 
     private static final int INDEX_SCAN_THRESHOLD = 10000;
 
-    private NodeSet currentSet = null;
-    private DocumentSet currentDocs = null;
+    // cleared by the update listener, which runs on the thread that updated a document, so every evaluation
+    // branch reads them once into a local (see getSiblings), and they need to be visible across threads
+    private volatile NodeSet currentSet;
+    private volatile DocumentSet currentDocs;
     protected UpdateListener listener = null;
     protected Expression parent = null;
 
@@ -69,6 +77,13 @@ public class LocationStep extends Step {
      * {@link #getDependencies()} report the wrong answer at evaluation time.
      */
     private boolean initialStep = false;
+
+    /**
+     * Whether a previous step of the same path feeds this step, so that it does not read the focus itself. A step that is an
+     * operand, an argument, a branch or the first step of a path starts a relative path and reads the focus of its expression.
+     * Captured during analyze, with {@link #initialStep}; until then the step is taken to read the focus.
+     */
+    private boolean continuesPath = false;
 
     //private int parentDeps = Dependency.UNKNOWN_DEPENDENCY;
     private boolean preloadedData = false;
@@ -104,22 +119,19 @@ public class LocationStep extends Step {
     @Override
     public int getDependencies() {
         int deps = Dependency.CONTEXT_SET;
-
-        // self axis has an obvious dependency on the context item
-        // likewise we depend on the context item if this is the initial step of
-        // the enclosing expression (outside a predicate). initialStep is captured
-        // during analyze, before the parent's child list may be rewritten (e.g. a
-        // function argument being wrapped in a cardinality/type check). See #6521.
-        if (!this.inPredicate &&
-                (this.axis == Constants.SELF_AXIS || this.initialStep)) {
+        if (dependsOnContextItem()) {
             deps = deps | Dependency.CONTEXT_ITEM;
         }
 
         // TODO : normally, we should call this one...
         // int deps = super.getDependencies(); ???
+        if (!continuesPath) {
+            deps |= Dependency.CONTEXT_FOCUS;
+        }
         if (predicates != null) {
             for (final Predicate pred : predicates) {
-                deps |= pred.getDependencies();
+                // the focus of a predicate is the step's own items, not the focus of the expression around the step
+                deps |= pred.getDependencies() & ~Dependency.CONTEXT_FOCUS;
             }
         }
 
@@ -128,6 +140,44 @@ public class LocationStep extends Step {
         // consider nested predicates however...
 
         return deps;
+    }
+
+    /**
+     * Whether this step, outside a predicate, is evaluated once per context item.
+     * <ul>
+     *   <li>The initial step of the enclosing expression is. {@code initialStep} is captured during analyze, before
+     *   the parent's child list may be rewritten (e.g. a function argument being wrapped in a cardinality/type
+     *   check). See #6521.</li>
+     *   <li>A self-axis step is, unless all its predicates select from the context set, see
+     *   {@link #hasOnlyNodeSetPredicates()}.</li>
+     * </ul>
+     *
+     * @return true if this step depends on the context item
+     */
+    private boolean dependsOnContextItem() {
+        if (inPredicate) {
+            return false;
+        }
+        return initialStep || (axis == Constants.SELF_AXIS && !hasOnlyNodeSetPredicates());
+    }
+
+    /**
+     * Whether this step has predicates and all of them select from the context set as a whole ({@link
+     * Predicate.ExecutionMode#NODE}). A self-axis step whose predicates all do then needs no context item: evaluated
+     * once over the whole context, as a step on another axis is, its predicates see all the nodes it selects, which is
+     * what a predicate such as {@code $c/self::x[ft:query-vector(., $v, 5)]} (the 5 nearest of {@code $c}) relies on.
+     * Positional and boolean predicates keep the evaluation per context item.
+     */
+    private boolean hasOnlyNodeSetPredicates() {
+        if (predicates == null || predicates.length == 0) {
+            return false;
+        }
+        for (final Predicate pred : predicates) {
+            if (pred.getExecutionMode() != Predicate.ExecutionMode.NODE) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -165,6 +215,31 @@ public class LocationStep extends Step {
         this.currentDocs = docs;
         this.currentSet = nodes;
         this.optimized = true;
+        context.registerCallScopedState(this);
+    }
+
+    /**
+     * Forgets the nodes {@link #setPreloadedData(DocumentSet, NodeSet)} gave, so the step evaluates against its
+     * context again. A step nothing was preloaded into keeps what it has.
+     */
+    public void clearPreloadedData() {
+        if (preloadedData) {
+            this.preloadedData = false;
+            this.currentDocs = null;
+            this.currentSet = null;
+            this.optimized = false;
+        }
+    }
+
+    /**
+     * {@link #clearPreloadedData()} for an expression that may have no step to clear.
+     *
+     * @param step the step, or null
+     */
+    public static void forgetPreloadedData(@Nullable final LocationStep step) {
+        if (step != null) {
+            step.clearPreloadedData();
+        }
     }
 
     /**
@@ -346,6 +421,7 @@ public class LocationStep extends Step {
         // argument), so deferring this test to getDependencies() is unreliable.
         this.initialStep = parent != null && parent.getSubExpressionCount() > 0
                 && parent.getSubExpression(0) == this;
+        this.continuesPath = parent != null && parent.getClass() == PathExpr.class && !initialStep;
     }
 
     @Override
@@ -499,7 +575,10 @@ public class LocationStep extends Step {
             return nodes.getSelf(test);
         }
 
-        if (hasPreloadedData()) {
+        // the update listener may clear currentSet at any time: work on one snapshot of it. If it did, the
+        // preloaded data is gone and the step is evaluated from the context like a step without preloaded data
+        final NodeSet preloaded = hasPreloadedData() ? currentSet : null;
+        if (preloaded != null) {
             @Nullable final NodeSet ns;
             if (contextSequence instanceof NodeSet set) {
                 ns = set;
@@ -507,36 +586,45 @@ public class LocationStep extends Step {
                 ns = null;
             }
 
-            final NewArrayNodeSet newCurrentSet = new NewArrayNodeSet(currentSet.getItemCount());
-            for (NodeProxy p : currentSet) {
+            final NewArrayNodeSet newCurrentSet = new NewArrayNodeSet(preloaded.getItemCount());
+            boolean droppedNodes = false;
+            for (NodeProxy p : preloaded) {
+                // self:: selects from the context: a preloaded node that is not in the context is not selected.
+                // The preloaded set may be evaluated for each node of a larger context, one at a time.
+                @Nullable final NodeProxy np = (ns == null) ? null : ns.get(p);
+                if (ns != null && np == null) {
+                    droppedNodes = true;
+                    continue;
+                }
                 if (test.isWildcardTest()) {
-                    if (ns != null) {
-                        @Nullable final NodeProxy np = ns.get(p);
-                        if (np != null) {
-                            p = np;
-                        }
+                    if (np != null) {
+                        p = np;
                     }
-                } else {
-                    if (ns != null) {
-                        @Nullable final NodeProxy np = ns.get(p);
-                        if (np != null && np.getMatches() != null) {
-                            p.addMatch(np.getMatches());
-                        }
-                    }
+                } else if (np != null) {
+                    // p is the preloaded set's node, which the next context node may need as it was:
+                    // the step returns a copy of it with np's matches
+                    p = p.withMatchesOf(np);
                 }
                 p.addContextNode(contextId, p);
                 newCurrentSet.add(p);
             }
-            currentSet = newCurrentSet;
+            if (!droppedNodes) {
+                currentSet = newCurrentSet;
+            }
             return newCurrentSet;
         }
 
         final NodeSet contextSet = contextSequence.toNodeSet();
-//        if (test.getType() == Type.PROCESSING_INSTRUCTION) {
-//            final VirtualNodeSet vset = new VirtualNodeSet(context.getBroker(), axis, test, contextId, contextSet);
-//            vset.setInPredicate(Expression.NO_CONTEXT_ID != contextId);
-//            return vset;
-//        }
+
+        // A processing instruction is addressable by name, but the structural index has only an
+        // element half and an attribute half -- there is nowhere to look one up. Without this
+        // branch a named test fell through to the index and searched for an *element* of that
+        // name, so self::processing-instruction(NAME) never matched. Matching directly against
+        // the context set needs no index; the VirtualNodeSet the other axes use is not usable on
+        // the self axis, which is why the branch that had been commented out here stayed unused.
+        if (test.getType() == Type.PROCESSING_INSTRUCTION) {
+            return selfProcessingInstructions(contextSet);
+        }
 
         if (test.isWildcardTest()) {
             if (nodeTestType == null) {
@@ -545,18 +633,23 @@ public class LocationStep extends Step {
 
             if (Type.subTypeOf(nodeTestType, Type.NODE)) {
                 if (Expression.NO_CONTEXT_ID != contextId) {
-                    if (contextSet instanceof VirtualNodeSet set) {
+                    if (contextSet instanceof VirtualNodeSet set && test.getType() == Type.NODE) {
+                        // self::node() selects every node of the set, which can stay virtual
                         set.setInPredicate(true);
                         set.setContextId(contextId);
                         set.setSelfIsContext();
-                    } else if (Type.subTypeOf(contextSet.getItemType(), Type.NODE)) {
-                        for (final NodeProxy p : contextSet) {
-                            if (test.matches(p)) {
-                                p.addContextNode(contextId, p);
-                            }
+                        return contextSet;
+                    }
+                    // only the nodes that pass the test: returning the whole context set made
+                    // e.g. node()[self::comment()] select every node, and node()[not(self::*)] none
+                    final NewArrayNodeSet results = new NewArrayNodeSet();
+                    for (final NodeProxy p : contextSet) {
+                        if (test.matches(p)) {
+                            p.addContextNode(contextId, p);
+                            results.add(p);
                         }
                     }
-                    return contextSet;
+                    return results;
                 } else {
                     final NewArrayNodeSet results = new NewArrayNodeSet();
                     for (final NodeProxy p : contextSet) {
@@ -580,8 +673,50 @@ public class LocationStep extends Step {
                         "Using structural index '" + index.toString() + "'");
             }
             final NodeSelector selector = new SelfSelector(contextSet, contextId);
-            return index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), selector, this);
+            return index.findElementsByTagName(indexTypeFor(test), docs, test.getName(), selector, this);
         }
+    }
+
+    /**
+     * Selects the half of the structural index that a node test should be looked up in.
+     *
+     * <p>The index is split into an element half and an attribute half. A named attribute kind
+     * test such as {@code self::attribute(id)} must be looked up in the latter; searching the
+     * element half for an element of that name always comes back empty.</p>
+     *
+     * <p>Processing instructions are handled before this point, so only element and attribute
+     * tests reach here.</p>
+     *
+     * @param test the node test being applied
+     * @return {@link ElementValue#ATTRIBUTE} for an attribute test, {@link ElementValue#ELEMENT} otherwise
+     */
+    private static byte indexTypeFor(final NodeTest test) {
+        return test.getType() == Type.ATTRIBUTE ? ElementValue.ATTRIBUTE : ElementValue.ELEMENT;
+    }
+
+    /**
+     * Selects the processing instructions in {@code contextSet} that satisfy this step's test.
+     *
+     * <p>A processing instruction is addressable by name, but the structural index has only an
+     * element half and an attribute half, so there is nowhere to look one up. Matching directly
+     * against the context set needs no index. (The {@code VirtualNodeSet} the other axes use for
+     * processing instructions is not usable on the self axis — it leaves the result without the
+     * context it needs — which is why the branch that once stood here was commented out.)</p>
+     *
+     * @param contextSet the nodes on the self axis
+     * @return those matching this step's test, carrying the current context where one applies
+     */
+    private Sequence selfProcessingInstructions(final NodeSet contextSet) {
+        final NewArrayNodeSet results = new NewArrayNodeSet();
+        for (final NodeProxy p : contextSet) {
+            if (test.matches(p)) {
+                if (Expression.NO_CONTEXT_ID != contextId) {
+                    p.addContextNode(contextId, p);
+                }
+                results.add(p);
+            }
+        }
+        return results;
     }
 
     protected Sequence getAttributes(final XQueryContext context, final Sequence contextSequence)
@@ -605,10 +740,10 @@ public class LocationStep extends Step {
         if (hasPreloadedData()) {
             final DocumentSet docs = getDocumentSet(contextSet);
             synchronized (context) {
-                if (currentSet == null
-                        || currentDocs == null
-                        || (!optimized && !(docs == currentDocs || docs
-                        .equalDocs(currentDocs)))) {
+                NodeSet elements = currentSet;
+                final DocumentSet cachedDocs = currentDocs;
+                if (elements == null || cachedDocs == null || (!optimized && !(docs == cachedDocs || docs
+                        .equalDocs(cachedDocs)))) {
                     final StructuralIndex index = context.getBroker().getStructuralIndex();
                     if (context.getProfiler().isEnabled()) {
                         context.getProfiler().message(
@@ -618,20 +753,22 @@ public class LocationStep extends Step {
                                 "Using structural index '" + index.toString()
                                         + "'");
                     }
-                    // TODO : why a null selector here ? We have one below !
-                    currentSet = index.findElementsByTagName(ElementValue.ATTRIBUTE, docs, test.getName(), null, this);
+                    elements = index.findElementsByTagName(ElementValue.ATTRIBUTE, docs, test.getName(), null, this);
+                    currentSet = elements;
                     currentDocs = docs;
                     registerUpdateListener();
                 }
                 return switch (axis) {
                     case Constants.ATTRIBUTE_AXIS ->
-                            currentSet.selectParentChild(contextSet, NodeSet.DESCENDANT, contextId);
+                            elements.selectParentChild(contextSet, NodeSet.DESCENDANT, contextId);
                     case Constants.DESCENDANT_ATTRIBUTE_AXIS ->
-                            currentSet.selectAncestorDescendant(contextSet, NodeSet.DESCENDANT, false, contextId,
+                            elements.selectAncestorDescendant(contextSet, NodeSet.DESCENDANT, false, contextId,
                                     true);
                     default -> throw new IllegalArgumentException("Unsupported axis specified");
                 };
             }
+        } else if (canSelectAttributesDirectly(context, contextSet)) {
+            return contextSet.directSelectAttribute(context.getBroker(), test, contextId);
         } else {
             final DocumentSet docs = getDocumentSet(contextSet);
             final StructuralIndex index = context.getBroker().getStructuralIndex();
@@ -652,6 +789,39 @@ public class LocationStep extends Step {
                 return index.findElementsByTagName(ElementValue.ATTRIBUTE, docs, test.getName(), selector, this);
             }
         }
+    }
+
+    /**
+     * Whether to read each context element's own attributes instead of asking the structural index, for a
+     * named attribute step without preloaded data. The structural index runs one range query per context
+     * node over its whole subtree, so a lookup on a node high in the tree, such as a parent or ancestor
+     * step's result, costs time in proportion to the document's size. For a large context set the index
+     * is cheaper per node, so the direct read is limited to sets smaller than {@link #INDEX_SCAN_THRESHOLD}.
+     */
+    private boolean canSelectAttributesDirectly(final XQueryContext context, final NodeSet contextSet) {
+        return axis == Constants.ATTRIBUTE_AXIS
+                && !(contextSet instanceof VirtualNodeSet)
+                && contextSet.getLength() < INDEX_SCAN_THRESHOLD
+                && !hasLegacyRangeIndex(context, contextSet);
+    }
+
+    /**
+     * Whether a collection of the context nodes configures a legacy range index (by path or by QName).
+     * The structural index records such an index's type with each attribute it returns, and comparisons
+     * use that type, so these attributes can't be read directly from their elements.
+     */
+    private static boolean hasLegacyRangeIndex(final XQueryContext context, final NodeSet contextSet) {
+        for (final Iterator<Collection> i = contextSet.getCollectionIterator(); i.hasNext(); ) {
+            final Collection collection = i.next();
+            if (collection.getURI().equalsInternal(XmldbURI.SYSTEM_COLLECTION_URI)) {
+                continue;
+            }
+            final IndexSpec indexSpec = collection.getIndexConfiguration(context.getBroker());
+            if (indexSpec != null && (indexSpec.hasIndexesByPath() || indexSpec.hasIndexesByQName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Sequence getChildren(final XQueryContext context, final Sequence contextSequence) throws XPathException {
@@ -688,10 +858,10 @@ public class LocationStep extends Step {
             synchronized (context) {
                 // TODO : understand why this one is different from the other
                 // ones
-                if (currentSet == null
-                        || currentDocs == null
-                        || (!optimized && !(docs == currentDocs || docs
-                        .equalDocs(currentDocs)))) {
+                NodeSet elements = currentSet;
+                final DocumentSet cachedDocs = currentDocs;
+                if (elements == null || cachedDocs == null || (!optimized && !(docs == cachedDocs || docs
+                        .equalDocs(cachedDocs)))) {
                     final StructuralIndex index = context.getBroker().getStructuralIndex();
                     if (context.getProfiler().isEnabled()) {
                         context.getProfiler().message(
@@ -701,11 +871,12 @@ public class LocationStep extends Step {
                                 "Using structural index '" + index.toString()
                                         + "'");
                     }
-                    currentSet = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    elements = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    currentSet = elements;
                     currentDocs = docs;
                     registerUpdateListener();
                 }
-                return currentSet.selectParentChild(contextSet, NodeSet.DESCENDANT, contextId);
+                return elements.selectParentChild(contextSet, NodeSet.DESCENDANT, contextId);
             }
         } else {
             final DocumentSet docs = getDocumentSet(contextSet);
@@ -751,10 +922,10 @@ public class LocationStep extends Step {
             synchronized (context) {
                 // TODO : understand why this one is different from the other
                 // ones
-                if (currentSet == null
-                        || currentDocs == null
-                        || (!optimized && !(docs == currentDocs || docs
-                        .equalDocs(currentDocs)))) {
+                NodeSet elements = currentSet;
+                final DocumentSet cachedDocs = currentDocs;
+                if (elements == null || cachedDocs == null || (!optimized && !(docs == cachedDocs || docs
+                        .equalDocs(cachedDocs)))) {
                     final StructuralIndex index = context.getBroker().getStructuralIndex();
                     if (context.getProfiler().isEnabled()) {
                         context.getProfiler().message(
@@ -764,17 +935,18 @@ public class LocationStep extends Step {
                                 "Using structural index '" + index.toString()
                                         + "'");
                     }
-                    currentSet = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    elements = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    currentSet = elements;
                     currentDocs = docs;
                     registerUpdateListener();
                 }
 
                 return switch (axis) {
                     case Constants.DESCENDANT_SELF_AXIS ->
-                            currentSet.selectAncestorDescendant(contextSet, NodeSet.DESCENDANT, true, contextId,
+                            elements.selectAncestorDescendant(contextSet, NodeSet.DESCENDANT, true, contextId,
                                     true);
                     case Constants.DESCENDANT_AXIS ->
-                            currentSet.selectAncestorDescendant(contextSet, NodeSet.DESCENDANT, false, contextId,
+                            elements.selectAncestorDescendant(contextSet, NodeSet.DESCENDANT, false, contextId,
                                     true);
                     default -> throw new IllegalArgumentException("Unsupported axis specified");
                 };
@@ -822,16 +994,11 @@ public class LocationStep extends Step {
         }
 
         final NodeSet contextSet = contextSequence.toNodeSet();
-        // TODO : understand this. I guess comments should be treated in a
-        // similar way ? -pb
-        if (test.getType() == Type.PROCESSING_INSTRUCTION) {
-            final VirtualNodeSet vset = new VirtualNodeSet(context.getBroker(), axis,
-                    test, contextId, contextSet);
-            vset.setInPredicate(Expression.NO_CONTEXT_ID != contextId);
-            return vset;
-        }
 
-        if (test.isWildcardTest()) {
+        // A processing instruction is not in the structural index, so it is matched while streaming
+        // the siblings, like a wildcard test. The VirtualNodeSet it was handed to instead found no
+        // sibling processing instructions at all.
+        if (test.isWildcardTest() || test.getType() == Type.PROCESSING_INSTRUCTION) {
             final AVLTreeNodeSet result = new AVLTreeNodeSet();
             try {
                 final int limit = computeLimit();
@@ -871,7 +1038,9 @@ public class LocationStep extends Step {
             // TODO : no test on preloaded data ?
             final DocumentSet docs = getDocumentSet(contextSet);
             synchronized (context) {
-                if (currentSet == null || currentDocs == null || !(docs.equalDocs(currentDocs))) {
+                NodeSet elements = currentSet;
+                final DocumentSet cachedDocs = currentDocs;
+                if (elements == null || cachedDocs == null || !(docs.equalDocs(cachedDocs))) {
                     final StructuralIndex index = context.getBroker().getStructuralIndex();
                     if (context.getProfiler().isEnabled()) {
                         context.getProfiler().message(
@@ -881,13 +1050,14 @@ public class LocationStep extends Step {
                                 "Using structural index '" + index.toString()
                                         + "'");
                     }
-                    currentSet = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    elements = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    currentSet = elements;
                     currentDocs = docs;
                     registerUpdateListener();
                 }
                 return switch (axis) {
-                    case Constants.PRECEDING_SIBLING_AXIS -> currentSet.selectPrecedingSiblings(contextSet, contextId);
-                    case Constants.FOLLOWING_SIBLING_AXIS -> currentSet.selectFollowingSiblings(contextSet, contextId);
+                    case Constants.PRECEDING_SIBLING_AXIS -> elements.selectPrecedingSiblings(contextSet, contextId);
+                    case Constants.FOLLOWING_SIBLING_AXIS -> elements.selectFollowingSiblings(contextSet, contextId);
                     default -> throw new IllegalArgumentException("Unsupported axis specified");
                 };
             }
@@ -962,13 +1132,16 @@ public class LocationStep extends Step {
             // TODO : no test on preloaded data ?
             final DocumentSet docs = getDocumentSet(contextSet);
             synchronized (context) {
-                if (currentSet == null || currentDocs == null || !(docs.equalDocs(currentDocs))) {
+                NodeSet elements = currentSet;
+                final DocumentSet cachedDocs = currentDocs;
+                if (elements == null || cachedDocs == null || !(docs.equalDocs(cachedDocs))) {
                     final StructuralIndex index = context.getBroker().getStructuralIndex();
                     if (context.getProfiler().isEnabled()) {
                         context.getProfiler().message(this, Profiler.OPTIMIZATIONS, "OPTIMIZATION",
                                 "Using structural index '" + index.toString() + "'");
                     }
-                    currentSet = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    elements = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    currentSet = elements;
                     currentDocs = docs;
                     registerUpdateListener();
                 }
@@ -977,22 +1150,22 @@ public class LocationStep extends Step {
                     try {
                         applyPredicate = false;
                         if (axis == Constants.PRECEDING_AXIS) {
-                            return currentSet.selectPreceding(contextSet, position, contextId);
+                            return elements.selectPreceding(contextSet, position, contextId);
                         } else {
-                            return currentSet.selectFollowing(contextSet, position, contextId);
+                            return elements.selectFollowing(contextSet, position, contextId);
                         }
                     } catch (final UnsupportedOperationException e) {
                         if (axis == Constants.PRECEDING_AXIS) {
-                            return currentSet.selectPreceding(contextSet, contextId);
+                            return elements.selectPreceding(contextSet, contextId);
                         } else {
-                            return currentSet.selectFollowing(contextSet, contextId);
+                            return elements.selectFollowing(contextSet, contextId);
                         }
                     }
                 } else {
                     if (axis == Constants.PRECEDING_AXIS) {
-                        return currentSet.selectPreceding(contextSet, contextId);
+                        return elements.selectPreceding(contextSet, contextId);
                     } else {
-                        return currentSet.selectFollowing(contextSet, contextId);
+                        return elements.selectFollowing(contextSet, contextId);
                     }
                 }
             }
@@ -1068,12 +1241,15 @@ public class LocationStep extends Step {
         if (test.isWildcardTest()) {
             final NodeSet result = new NewArrayNodeSet();
             result.setProcessInReverseOrder(true);
+            final Map<Integer, Map<NodeId, NodeProxy>> found = new HashMap<>();
             for (final NodeProxy current : contextSet) {
+                final Map<NodeId, NodeProxy> foundInDocument =
+                        found.computeIfAbsent(current.getOwnerDocument().getDocId(), docId -> new HashMap<>());
                 NodeProxy ancestor;
                 if (axis == Constants.ANCESTOR_SELF_AXIS && test.matches(current)) {
                     ancestor = new NodeProxy(this, current);
                     ancestor.setNodeType(Node.ELEMENT_NODE);
-                    final NodeProxy t = result.get(ancestor);
+                    final NodeProxy t = foundInDocument.get(ancestor.getNodeId());
                     if (t == null) {
                         if (Expression.NO_CONTEXT_ID != contextId) {
                             ancestor.addContextNode(contextId, current);
@@ -1082,8 +1258,11 @@ public class LocationStep extends Step {
                         }
                         ancestor.addMatches(current);
                         result.add(ancestor);
+                        foundInDocument.put(ancestor.getNodeId(), ancestor);
                     } else {
-                        t.addContextNode(contextId, current);
+                        if (Expression.NO_CONTEXT_ID != contextId) {
+                            t.addContextNode(contextId, current);
+                        }
                         t.addMatches(current);
                     }
                 }
@@ -1094,7 +1273,7 @@ public class LocationStep extends Step {
                     // Filter out the temporary nodes wrapper element
                     if (!(parentID.getTreeLevel() == 1 && current.getOwnerDocument().getCollection().isTempCollection())) {
                         if (test.matches(ancestor)) {
-                            final NodeProxy t = result.get(ancestor);
+                            final NodeProxy t = foundInDocument.get(ancestor.getNodeId());
                             if (t == null) {
                                 if (Expression.NO_CONTEXT_ID != contextId) {
                                     ancestor.addContextNode(contextId, current);
@@ -1103,8 +1282,11 @@ public class LocationStep extends Step {
                                 }
                                 ancestor.addMatches(current);
                                 result.add(ancestor);
+                                foundInDocument.put(ancestor.getNodeId(), ancestor);
                             } else {
-                                t.addContextNode(contextId, current);
+                                if (Expression.NO_CONTEXT_ID != contextId) {
+                                    t.addContextNode(contextId, current);
+                                }
                                 t.addMatches(current);
                             }
                         }
@@ -1116,7 +1298,9 @@ public class LocationStep extends Step {
         } else if (hasPreloadedData()) {
             final DocumentSet docs = getDocumentSet(contextSet);
             synchronized (context) {
-                if (currentSet == null || currentDocs == null || (!optimized && !(docs == currentDocs || docs.equalDocs(currentDocs)))) {
+                NodeSet elements = currentSet;
+                final DocumentSet cachedDocs = currentDocs;
+                if (elements == null || cachedDocs == null || (!optimized && !(docs == cachedDocs || docs.equalDocs(cachedDocs)))) {
                     final StructuralIndex index = context.getBroker().getStructuralIndex();
                     if (context.getProfiler().isEnabled()) {
                         context.getProfiler().message(
@@ -1126,13 +1310,14 @@ public class LocationStep extends Step {
                                 "Using structural index '" + index.toString()
                                         + "'");
                     }
-                    currentSet = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    elements = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    currentSet = elements;
                     currentDocs = docs;
                     registerUpdateListener();
                 }
                 return switch (axis) {
-                    case Constants.ANCESTOR_SELF_AXIS -> currentSet.selectAncestors(contextSet, true, contextId);
-                    case Constants.ANCESTOR_AXIS -> currentSet.selectAncestors(contextSet, false, contextId);
+                    case Constants.ANCESTOR_SELF_AXIS -> elements.selectAncestors(contextSet, true, contextId);
+                    case Constants.ANCESTOR_AXIS -> elements.selectAncestors(contextSet, false, contextId);
                     default -> throw new IllegalArgumentException("Unsupported axis specified");
                 };
             }
@@ -1177,7 +1362,9 @@ public class LocationStep extends Step {
         } else if (hasPreloadedData()) {
             final DocumentSet docs = getDocumentSet(contextSet);
             synchronized (context) {
-                if (currentSet == null || currentDocs == null || (!optimized && !(docs == currentDocs || docs.equalDocs(currentDocs)))) {
+                NodeSet elements = currentSet;
+                final DocumentSet cachedDocs = currentDocs;
+                if (elements == null || cachedDocs == null || (!optimized && !(docs == cachedDocs || docs.equalDocs(cachedDocs)))) {
                     final StructuralIndex index = context.getBroker().getStructuralIndex();
                     if (context.getProfiler().isEnabled()) {
                         context.getProfiler().message(
@@ -1187,11 +1374,12 @@ public class LocationStep extends Step {
                                 "Using structural index '" + index.toString()
                                         + "'");
                     }
-                    currentSet = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    elements = index.findElementsByTagName(ElementValue.ELEMENT, docs, test.getName(), null, this);
+                    currentSet = elements;
                     currentDocs = docs;
                     registerUpdateListener();
                 }
-                return contextSet.selectParentChild(currentSet, NodeSet.ANCESTOR);
+                return contextSet.selectParentChild(elements, NodeSet.ANCESTOR);
             }
         } else {
             final DocumentSet docs = getDocumentSet(contextSet);
@@ -1241,7 +1429,9 @@ public class LocationStep extends Step {
                         currentDocs = null;
                         currentSet = null;
                     } else {
-                        if (currentDocs != null && currentDocs.contains(document.getDocId())) {
+                        // resetState may clear currentDocs at any time: work on one snapshot of it
+                        final DocumentSet docs = currentDocs;
+                        if (docs != null && docs.contains(document.getDocId())) {
                             currentDocs = null;
                             currentSet = null;
                         }
@@ -1287,14 +1477,23 @@ public class LocationStep extends Step {
     public void resetState(final boolean postOptimization) {
         super.resetState(postOptimization);
         if (!postOptimization) {
-            // TODO : preloadedData = false ?
-            // No : introduces a regression in testMatchCount
-            // TODO : Investigate...
+            // preloadedData stays: resetting it here introduces a regression in testMatchCount.
+            // The optimize pragma forgets it itself, in the finally of its evaluation (clearPreloadedData).
             currentSet = null;
             currentDocs = null;
             optimized = false;
-            listener = null;
+            // the listener stays: it is still registered with the context, which unsubscribes it, and so
+            // clears it, when the query ends. Clearing it here registered a new one on every evaluation
+            // after a reset, e.g. on each dynamic function call, and the context's list of them grew.
         }
+    }
+
+    @Override
+    public void releaseCallState() {
+        currentSet = null;
+        currentDocs = null;
+        optimized = false;
+        // the listener stays registered with the context until the query ends, see resetState
     }
 
     private abstract class AbstractFilterBase implements StreamFilter {

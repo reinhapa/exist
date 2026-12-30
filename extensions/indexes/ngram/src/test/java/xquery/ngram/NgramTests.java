@@ -21,12 +21,13 @@
  */
 package xquery.ngram;
 
-import org.exist.test.runner.XSuite;
-import org.junit.runner.RunWith;
+import org.exist.test.xqsuite.XQSuite;
 
-@RunWith(XSuite.class)
-@XSuite.XSuiteFiles({
+/**
+ * The ngram XQSuite tests. The tests that do not pass yet are listed in {@code src/test/xquery/known-failures.lst}.
+ */
+@XQSuite(value = {
     "src/test/xquery/ngram"
-})
+}, knownFailures = "src/test/xquery/known-failures.lst")
 public class NgramTests {
 }

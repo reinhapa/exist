@@ -42,11 +42,14 @@ import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.*;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.xml.sax.SAXException;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author alex
@@ -56,8 +59,8 @@ public class TwoDatabasesTest {
     private static Path config1File;
     private static Path config2File;
 
-    @BeforeClass
-    public static void prepare() throws URISyntaxException {
+    @BeforeAll
+    static void prepare() throws URISyntaxException {
         final String log4j = System.getProperty("log4j.configurationFile");
         if (log4j == null) {
             Path lf = Path.of("log42j.xml");
@@ -67,24 +70,21 @@ public class TwoDatabasesTest {
         }
 
         final ClassLoader loader = TwoDatabasesTest.class.getClassLoader();
-        final char separator = System.getProperty("file.separator").charAt(0);
-        final String packagePath = TwoDatabasesTest.class.getPackage().getName().replace('.', separator);
-
-        config1File = Path.of(loader.getResource(packagePath + separator + "conf1.xml").toURI());
-        config2File = Path.of(loader.getResource(packagePath + separator + "conf2.xml").toURI());
+        config1File = Path.of(loader.getResource("org/exist/config/db1/conf.xml").toURI());
+        config2File = Path.of(loader.getResource("org/exist/config/db2/conf.xml").toURI());
     }
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer1 = new ExistEmbeddedServer("db1", config1File, null, true);
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer2 = new ExistEmbeddedServer("db2", config2File, null, true);
 
     private Subject user1;
     private Subject user2;
 
-    @Before
-    public void setUp() throws Exception {
+    @BeforeEach
+    void setUp() throws Exception {
         final BrokerPool pool1 = existEmbeddedServer1.getBrokerPool();
         user1 = pool1.getSecurityManager().getSystemSubject();
         try(final DBBroker broker1 = pool1.get(Optional.of(user1))) {
@@ -101,7 +101,7 @@ public class TwoDatabasesTest {
     }
 
     @Test
-    public void putGet() throws LockException, SAXException, PermissionDeniedException, EXistException, IOException {
+    void putGet() throws LockException, SAXException, PermissionDeniedException, EXistException, IOException {
         put();
         get();
     }

@@ -111,7 +111,6 @@ function mhng:element-match-highlight-none() {
  : [ngram] element match, match-highlighting=attributes.
  :)
 declare
-    %test:pending("previously ignored; match-highlighting=attributes")
     %test:assertTrue
 function mhng:element-match-highlight-attributes() {
     let $result := doc($mhng:COLLECTION || "/test.xml")//el[ngram:contains(., 'tree')]/util:expand(., 'highlight-matches=attributes')
@@ -152,11 +151,10 @@ function mhng:attribute-match-highlight-none() {
  : [ngram] attribute match, match-highlighting=attributes.
  :)
 declare
-    %test:pending("previously ignored; match-highlighting=attributes")
     %test:assertTrue
 function mhng:attribute-match-highlight-attributes() {
     let $result := doc($mhng:COLLECTION || "/test.xml")//el[ngram:contains(@att, 'val')]/util:expand(., 'highlight-matches=attributes')
-    return deep-equal($result, <el att="|||val|||"><a><b>one</b></a><c>two tree</c></el>)
+    return deep-equal($result, <el att="val" exist:matches="att" xmlns:exist="http://exist.sourceforge.net/NS/exist"><a><b>one</b></a><c>two tree</c></el>)
 };
 
 (:~
@@ -173,11 +171,10 @@ function mhng:attribute-match-highlight-elements() {
  : [ngram] attribute match, match-highlighting=both.
  :)
 declare
-    %test:pending("previously ignored; match-highlighting=both")
     %test:assertTrue
 function mhng:attribute-match-highlight-both() {
     let $result := doc($mhng:COLLECTION || "/test.xml")//el[ngram:contains(@att, 'val')]/util:expand(., 'highlight-matches=both')
-    return deep-equal($result, <el att="|||val|||"><a><b>one</b></a><c>two tree</c></el>)
+    return deep-equal($result, <el att="val" exist:matches="att" xmlns:exist="http://exist.sourceforge.net/NS/exist"><a><b>one</b></a><c>two tree</c></el>)
 };
 
 (: --- GitHub #4222: non-continuous text across empty elements --- :)
@@ -195,4 +192,32 @@ function mhng:issue4222-match-count-non-continuous-text() {
     let $result := doc($mhng:COLLECTION || "/test.xml")//p[ngram:contains(., '名天')]
     let $hits := util:expand($result)
     return count($hits//exist:match)
+};
+
+(: [ngram] a predicate over a variable is evaluated per item: its hits are highlighted :)
+declare
+    %test:assertEquals("tree")
+function mhng:variable-highlights-its-hits() {
+    let $els := doc($mhng:COLLECTION || "/test.xml")//el
+    return string-join(util:expand($els[ngram:contains(., 'tree')])//exist:match ! string(.), "|")
+};
+
+declare %private function mhng:contains-tree($nodes as element()*) as element()* {
+    $nodes[ngram:contains(., 'tree')]
+};
+
+(: [ngram] the same through a function argument :)
+declare
+    %test:assertEquals("tree")
+function mhng:function-argument-highlights-its-hits() {
+    let $hits := mhng:contains-tree(doc($mhng:COLLECTION || "/test.xml")//el)
+    return string-join(util:expand($hits)//exist:match ! string(.), "|")
+};
+
+(: [ngram] a wildcard whose parts are put together, over a variable :)
+declare
+    %test:assertEquals("tree")
+function mhng:variable-wildcard-highlights-its-hits() {
+    let $els := doc($mhng:COLLECTION || "/test.xml")//el
+    return string-join(util:expand($els[ngram:wildcard-contains(., 't.ee')])//exist:match ! string(.), "|")
 };

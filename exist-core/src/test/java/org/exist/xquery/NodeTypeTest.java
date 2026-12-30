@@ -24,12 +24,12 @@ package org.exist.xquery;
 import org.exist.TestUtils;
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.xmldb.XmldbURI;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Node;
 import org.xmldb.api.base.*;
 import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XQueryService;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * RemoveAndReloadTest.java
@@ -44,7 +44,7 @@ import org.xmldb.api.modules.XQueryService;
  */
 public class NodeTypeTest {
 
-	@ClassRule
+	@RegisterExtension
 	public static final ExistXmldbEmbeddedServer server = new ExistXmldbEmbeddedServer(false, true, true);
 
 	public static final String DOC = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
@@ -77,17 +77,17 @@ public class NodeTypeTest {
 			"    <body/>" +
 			"</page>";
 
-	/**
-	 * This test passes nodes containing xml entities to eXist and tries
-	 * to read it back in:
-	 * <ul>
-	 * <li>Register a database instance</li>
-	 * <li>Write a "live" document to the database using the XQueryService</li>
-	 * <li>Create a "work" version of it</li>
-	 * </ul>
-	 */
-	@Test
-	public final void removeAndReload() throws XMLDBException, InstantiationException, IllegalAccessException, ClassNotFoundException {
+    /**
+     * This test passes nodes containing xml entities to eXist and tries
+     * to read it back in:
+     * <ul>
+     * <li>Register a database instance</li>
+     * <li>Write a "live" document to the database using the XQueryService</li>
+     * <li>Create a "work" version of it</li>
+     * </ul>
+     */
+    @Test
+    final void removeAndReload() throws XMLDBException, InstantiationException, IllegalAccessException, ClassNotFoundException {
 		// write "live" document to the database
 		store(DOC, "live.xml");
 		

@@ -23,7 +23,9 @@ package org.exist.indexing.lucene;
 
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.document.*;
+import org.apache.lucene.index.IndexableField;
 import org.apache.lucene.util.BytesRef;
+import org.exist.indexing.IndexConfigurationProblem;
 import org.exist.dom.persistent.NodeProxy;
 import org.exist.security.PermissionDeniedException;
 import org.exist.storage.DBBroker;
@@ -35,12 +37,16 @@ import org.exist.xquery.XQuery;
 import org.exist.xquery.value.*;
 import org.w3c.dom.Element;
 
-import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import javax.xml.datatype.XMLGregorianCalendar;
 import java.math.BigInteger;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Configuration for a field definition nested inside a lucene index configuration element.
@@ -81,6 +87,7 @@ public class LuceneFieldConfig extends AbstractFieldConfig {
         if (fieldName.isEmpty()) {
             throw new DatabaseConfigurationException("Invalid config: attribute 'name' must be given");
         }
+        LuceneFieldNames.checkConfiguredName(fieldName, "a field");
 
         final String typeStr = configElement.getAttribute(ATTR_TYPE);
         if (!typeStr.isEmpty()) {
@@ -109,7 +116,14 @@ public class LuceneFieldConfig extends AbstractFieldConfig {
         this.binary = Configuration.parseBooleanAttribute(configElement, ATTR_BINARY, false);
     }
 
-    @Nonnull
+    @Override
+    List<IndexConfigurationProblem> compileProblems(final DBBroker broker, final String definition) {
+        final List<IndexConfigurationProblem> problems = super.compileProblems(broker, definition);
+        condition.flatMap(code -> compileProblem(broker, definition, "condition", code)).ifPresent(problems::add);
+        return problems;
+    }
+
+    @NonNull
     public String getName() {
         return fieldName;
     }
@@ -118,6 +132,69 @@ public class LuceneFieldConfig extends AbstractFieldConfig {
     @Override
     public Analyzer getAnalyzer() {
         return analyzer;
+    }
+
+    /** The declared XDM type of the field's values (defaults to {@link Type#STRING}). */
+    public int getType() {
+        return type;
+    }
+
+    /** Whether the field value is stored (and therefore retrievable, e.g. via ft:field). */
+    public boolean isStore() {
+        return store;
+    }
+
+    /**
+     * The values this field has for a node, computed as indexing computes them, as strings: for a field that isn't
+     * stored, they aren't in the index. The field's condition and expression are evaluated as the broker's user, with
+     * compiled queries of their own.
+     *
+     * @param broker the broker to evaluate with
+     * @param contextNode the node the field is defined on
+     * @param text the node's indexed text, for a field without an expression
+     * @return the values, in the order indexing adds them
+     * @throws XPathException if the condition or expression cannot be evaluated
+     * @throws PermissionDeniedException if the user may not evaluate them
+     */
+    public List<String> values(final DBBroker broker, final NodeProxy contextNode, final Supplier<CharSequence> text)
+            throws XPathException, PermissionDeniedException {
+        if (!isValid) {
+            return List.of();
+        }
+        if (condition.isPresent()
+                && !evaluate(broker, condition.get(), contextNode, Sequence::effectiveBooleanValue)) {
+            return List.of();
+        }
+        final Document document = new Document();
+        if (expression.isEmpty()) {
+            processText(text.get(), document);
+        } else {
+            evaluate(broker, expression.get(), contextNode, result -> {
+                if (!result.isEmpty()) {
+                    processResult(result, document);
+                }
+                return null;
+            });
+        }
+        return LuceneFieldNames.fieldNames(fieldName).stream()
+                .flatMap(name -> Arrays.stream(document.getFields(name)))
+                .map(LuceneFieldConfig::valueOf)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private static @Nullable String valueOf(final IndexableField field) {
+        final String string = field.stringValue();
+        if (string != null) {
+            return string;
+        }
+        final Number number = field.numericValue();
+        return number == null ? null : number.toString();
+    }
+
+    /** Whether the field is configured as a binary field. */
+    public boolean isBinary() {
+        return binary;
     }
 
     @Override
@@ -160,7 +237,7 @@ public class LuceneFieldConfig extends AbstractFieldConfig {
     protected void processResult(Sequence result, Document luceneDoc) throws XPathException {
         for (SequenceIterator i = result.unorderedIterator(); i.hasNext(); ) {
             final String text = i.nextItem().getStringValue();
-            final Field field = binary ? convertToDocValue(text) : convertToField(text);
+            final Field field = build(text);
             if (field != null) {
                 luceneDoc.add(field);
             }
@@ -169,18 +246,26 @@ public class LuceneFieldConfig extends AbstractFieldConfig {
 
     @Override
     protected void processText(CharSequence text, Document luceneDoc) {
-        final Field field;
-        if (binary) {
-            field = convertToDocValue(text.toString());
-        } else {
-            field = convertToField(text.toString());
-        }
+        final Field field = build(text.toString());
         if (field != null) {
             luceneDoc.add(field);
         }
     }
 
-    private Field convertToField(String content) {
+    /** The field of a value, under the name for content of its kind. */
+    private Field build(final String content) {
+        final Field field = binary ? convertToDocValue(fieldName, content) : convertToField(fieldName, content);
+        if (field == null) {
+            return null;
+        }
+        final String luceneName = LuceneFieldNames.fieldName(fieldName, field);
+        if (luceneName.equals(fieldName)) {
+            return field;
+        }
+        return binary ? convertToDocValue(luceneName, content) : convertToField(luceneName, content);
+    }
+
+    private Field convertToField(final String fieldName, String content) {
         try {
             switch (type) {
                 case Type.INTEGER:
@@ -228,7 +313,7 @@ public class LuceneFieldConfig extends AbstractFieldConfig {
         return null;
     }
 
-    private Field convertToDocValue(final String content) {
+    private Field convertToDocValue(final String fieldName, final String content) {
         try {
             return switch (type) {
                 case Type.TIME -> {

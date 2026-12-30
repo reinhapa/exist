@@ -27,13 +27,13 @@ import org.exist.storage.BrokerPool;
 import org.exist.storage.DBBroker;
 import org.exist.test.ExistEmbeddedServer;
 import org.exist.xquery.value.Sequence;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Targeted tests for the QT4 XQTS prod-CompAttrConstructor failure patterns
@@ -43,25 +43,25 @@ import static org.junit.Assert.fail;
  */
 public class CompAttrConstructorErrorCodeTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     @Test
-    public void xqty0024AttributeAfterPi() {
+    void xqty0024AttributeAfterPi() {
         // K2-ComputeConAttr-2: <elem> <?target c ?> {attribute name {"x"}} </elem>
         assertErrorCode("XQTY0024",
                 "<elem> <?target c ?> {attribute name {\"x\"}} </elem>");
     }
 
     @Test
-    public void xqdy0025DuplicateComputedAttribute() {
+    void xqdy0025DuplicateComputedAttribute() {
         // Computed attributes with duplicate names should raise XQDY0025 (not generic ERROR).
         assertErrorCode("XQDY0025",
                 "<foo>{attribute a {\"1\"}, attribute a {\"2\"}}</foo>");
     }
 
     @Test
-    public void eqnameNamespaceWithWhitespace() throws Exception {
+    void eqnameNamespaceWithWhitespace() throws Exception {
         // Constr-compattr-eqname-2: " Q{ _   _ }x " with surrounding whitespace
         // should yield local-name 'x' and namespace '_ _' (collapsed).
         final String result = executeStringValue(
@@ -71,7 +71,7 @@ public class CompAttrConstructorErrorCodeTest {
     }
 
     @Test
-    public void prefixedQNameWithSurroundingWhitespace() throws Exception {
+    void prefixedQNameWithSurroundingWhitespace() throws Exception {
         // Constr-compattr-eqname-3: " xml:x " should auto-bind xml namespace
         final String result = executeStringValue(
                 "let $r := attribute { \" xml:x \" } {} return " +
@@ -85,8 +85,8 @@ public class CompAttrConstructorErrorCodeTest {
             fail("Expected error " + expectedErrorCode + " but query returned: " + result.getStringValue());
         } catch (final XPathException e) {
             final String actual = e.getErrorCode() == null ? "<null>" : e.getErrorCode().getErrorQName().getLocalPart();
-            assertEquals("Wrong error code (message: " + e.getMessage() + ")",
-                    expectedErrorCode, actual);
+            assertEquals(expectedErrorCode,
+                    actual, "Wrong error code (message: " + e.getMessage() + ")");
         } catch (final Exception e) {
             // unwrap nested XPathException
             Throwable cause = e;
@@ -95,8 +95,8 @@ public class CompAttrConstructorErrorCodeTest {
             }
             if (cause instanceof XPathException xpe) {
                 final String actual = xpe.getErrorCode() == null ? "<null>" : xpe.getErrorCode().getErrorQName().getLocalPart();
-                assertEquals("Wrong error code (message: " + xpe.getMessage() + ")",
-                        expectedErrorCode, actual);
+                assertEquals(expectedErrorCode,
+                        actual, "Wrong error code (message: " + xpe.getMessage() + ")");
             } else {
                 fail("Unexpected exception type: " + e.getClass().getName() + " - " + e.getMessage());
             }

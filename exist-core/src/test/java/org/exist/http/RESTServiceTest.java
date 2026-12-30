@@ -26,6 +26,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.Optional;
+import java.util.StringJoiner;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import javax.xml.parsers.ParserConfigurationException;
 
 import org.apache.commons.codec.binary.Base64;
@@ -46,42 +50,44 @@ import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 import javax.xml.parsers.SAXParserFactory;
 import javax.xml.parsers.SAXParser;
 import javax.xml.transform.Source;
-
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
 import org.xmlunit.builder.DiffBuilder;
 import org.xmlunit.builder.Input;
 import org.xmlunit.diff.Diff;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.hamcrest.CoreMatchers.containsString;
-import static org.hamcrest.CoreMatchers.not;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assume.assumeThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A test case for accessing a remote server via REST-Style Web API.
  * @author <a href="mailto:pierrick.brihaye@free.fr">wolf
  * @author Pierrick Brihaye</a>
  */
-//@RunWith(ParallelRunner.class)    // TODO(AR) when running in parallel a deadlock is encountered in eXist-db... this needs to be resolved!
 public class RESTServiceTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer = new ExistWebServer(true, false, true, true);
+
+    @RegisterExtension
+    public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static final String XML_DATA = "<test>"
             + "<para>\u00E4\u00E4\u00FC\u00FC\u00F6\u00F6\u00C4\u00C4\u00D6\u00D6\u00DC\u00DC</para>"
@@ -206,6 +212,20 @@ public class RESTServiceTest {
 
     private static final XmldbURI TEST_XSLT_DOC_WITH_XSLPI_URI = XmldbURI.create("test-with-xslpi.xslt");
 
+    private static final XmldbURI TEST_XSL_HTML_COLLECTION_URI = XmldbURI.ROOT_COLLECTION_URI.append("rest-test-xsl-html");
+    private static final XmldbURI TEST_XSL_HTML_DOC_URI = XmldbURI.create("script.xml");
+    private static final XmldbURI TEST_XSL_HTML_STYLESHEET_URI = XmldbURI.create("html-output.xsl");
+
+    private static final String XML_WITH_SCRIPT =
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><script><![CDATA[if (a < b) f()]]></script></body></html>";
+
+    private static final String XSLT_OUTPUT_HTML =
+            """
+            <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+              <xsl:output method="html" html-version="5.0"/>
+              <xsl:template match="@*|node()"><xsl:copy><xsl:apply-templates select="@*|node()"/></xsl:copy></xsl:template>
+            </xsl:stylesheet>""";
+
     private static final String XML_WITH_XSLPI =
             "<?xml-stylesheet type=\"text/xsl\" href=\"" + TEST_XSLT_DOC_WITH_XSLPI_URI.lastSegmentString() + "\"?>\n" +
             "<bookmap id=\"bookmap-1\"/>";
@@ -219,6 +239,10 @@ public class RESTServiceTest {
 
     private static final XmldbURI TEST_XMLDECL_COLLECTION_URI = XmldbURI.ROOT_COLLECTION_URI.append("rest-test-xmldecl");
     private static final XmldbURI TEST_XML_DOC_WITH_XMLDECL_URI = XmldbURI.create("test-with-xmldecl.xml");
+
+    private static final XmldbURI TEST_INDENT_COLLECTION_URI = XmldbURI.ROOT_COLLECTION_URI.append("rest-test-indent");
+    private static final String XML_FOR_INDENT = "<root><child>text</child></root>";
+    private static final XmldbURI TEST_XML_DOC_FOR_INDENT_URI = XmldbURI.create("test-indent.xml");
 
     private static String credentials;
     private static String badCredentials;
@@ -258,6 +282,10 @@ public class RESTServiceTest {
 
     private static String getResourceWithXmlDeclUri() {
         return getServerUri() + TEST_XMLDECL_COLLECTION_URI.append(TEST_XML_DOC_WITH_XMLDECL_URI);
+    }
+
+    private static String getResourceForIndentUri() {
+        return getServerUri() + TEST_INDENT_COLLECTION_URI.append(TEST_XML_DOC_FOR_INDENT_URI);
     }
 
     /* About path components of URIs:
@@ -317,11 +345,8 @@ public class RESTServiceTest {
         return getServerUri() + XmldbURI.ROOT_COLLECTION + "/test//../test/A-Za-z0-9_~!$&'()*+,;=@%20%23%25%27%2F%3F%5B%5Däöü.xml";
     }
 
-    @ClassRule
-    public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
-
-    @BeforeClass
-    public static void setup() throws PermissionDeniedException, IOException, TriggerException {
+    @BeforeAll
+    static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException, TriggerException {
         credentials = Base64.encodeBase64String("admin:".getBytes(UTF_8));
         badCredentials = Base64.encodeBase64String("johndoe:this pw should fail".getBytes(UTF_8));
 
@@ -350,19 +375,28 @@ public class RESTServiceTest {
                 broker.saveCollection(transaction, col);
             }
 
+            try (final Collection col = broker.getOrCreateCollection(transaction, TEST_XSL_HTML_COLLECTION_URI)) {
+                broker.storeDocument(transaction, TEST_XSL_HTML_STYLESHEET_URI, new StringInputSource(XSLT_OUTPUT_HTML), MimeType.XML_TYPE, col);
+                broker.storeDocument(transaction, TEST_XSL_HTML_DOC_URI, new StringInputSource(XML_WITH_SCRIPT), MimeType.XML_TYPE, col);
+                broker.saveCollection(transaction, col);
+            }
+
             try (final Collection col = broker.getOrCreateCollection(transaction, TEST_XMLDECL_COLLECTION_URI)) {
                 broker.storeDocument(transaction, TEST_XML_DOC_WITH_XMLDECL_URI, new StringInputSource(XML_WITH_XMLDECL), MimeType.XML_TYPE, col);
                 broker.saveCollection(transaction, col);
             }
 
+            try (final Collection col = broker.getOrCreateCollection(transaction, TEST_INDENT_COLLECTION_URI)) {
+                broker.storeDocument(transaction, TEST_XML_DOC_FOR_INDENT_URI, new StringInputSource(XML_FOR_INDENT), MimeType.XML_TYPE, col);
+                broker.saveCollection(transaction, col);
+            }
+
             transaction.commit();
-        } catch (EXistException | SAXException | LockException e) {
-            throw new RuntimeException(e);
         }
     }
 
     @Test
-    public void getFailNoSuchDocument() throws IOException {
+    void getFailNoSuchDocument() throws IOException {
         final String uri = getCollectionUri() + "/nosuchdocument.xml";
         final HttpURLConnection connect = getConnection(uri);
         try {
@@ -370,14 +404,14 @@ public class RESTServiceTest {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.NOT_FOUND_404, r);
+            assertEquals(HttpStatus.NOT_FOUND_404, r, "Server returned response code " + r);
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void xqueryGetWithEmptyPath() throws IOException {
+    void xqueryGetWithEmptyPath() throws IOException {
         /* store the documents that we need for this test */
         doPut(TEST_XQUERY_WITH_PATH_PARAMETER, "requestwithpath.xq", HttpStatus.CREATED_201);
 
@@ -388,21 +422,21 @@ public class RESTServiceTest {
             connect.setRequestMethod("GET");
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             final String response = readResponse(connect.getInputStream());
             final String pathInfo = response.substring("pathInfo=".length(), response.indexOf("servletPath=") - 2);
             final String servletPath = response.substring(response.indexOf("servletPath=") + "servletPath=".length(), response.lastIndexOf("\r\n"));
 
             //check the responses
-            assertEquals("XQuery servletPath is: \"" + servletPath + "\" expected: \"/db/test/requestwithpath.xq\"", "/db/test/requestwithpath.xq", servletPath);
-            assertEquals("XQuery pathInfo is: \"" + pathInfo + "\" expected: \"\"", "", pathInfo);
+            assertEquals("/db/test/requestwithpath.xq", servletPath, "XQuery servletPath is: \"" + servletPath + "\" expected: \"/db/test/requestwithpath.xq\"");
+            assertEquals("", pathInfo, "XQuery pathInfo is: \"" + pathInfo + "\" expected: \"\"");
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void xqueryPOSTWithEmptyPath() throws IOException {
+    void xqueryPOSTWithEmptyPath() throws IOException {
         /* store the documents that we need for this test */
         doPut(TEST_XQUERY_WITH_PATH_PARAMETER, "requestwithpath.xq", HttpStatus.CREATED_201);
 
@@ -411,21 +445,21 @@ public class RESTServiceTest {
 try {
         connect.connect();
         final int r = connect.getResponseCode();
-        assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+        assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
         final String response = readResponse(connect.getInputStream());
         final String pathInfo = response.substring("pathInfo=".length(), response.indexOf("servletPath=")-2);
         final String servletPath = response.substring(response.indexOf("servletPath=") + "servletPath=".length(), response.lastIndexOf("\r\n"));
 
         //check the responses
-        assertEquals("XQuery servletPath is: \"" + servletPath + "\" expected: \"/db/test/requestwithpath.xq\"", "/db/test/requestwithpath.xq", servletPath);
-        assertEquals("XQuery pathInfo is: \"" + pathInfo + "\" expected: \"\"", "", pathInfo);
+        assertEquals("/db/test/requestwithpath.xq", servletPath, "XQuery servletPath is: \"" + servletPath + "\" expected: \"/db/test/requestwithpath.xq\"");
+        assertEquals("", pathInfo, "XQuery pathInfo is: \"" + pathInfo + "\" expected: \"\"");
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void xqueryGetWithNonEmptyPath() throws IOException {
+    void xqueryGetWithNonEmptyPath() throws IOException {
         /* store the documents that we need for this test */
         doPut(TEST_XQUERY_WITH_PATH_PARAMETER, "requestwithpath.xq", HttpStatus.CREATED_201);
 
@@ -436,21 +470,21 @@ try {
             connect.setRequestMethod("GET");
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             final String response = readResponse(connect.getInputStream());
             final String pathInfo = response.substring("pathInfo=".length(), response.indexOf("servletPath=") - 2);
             final String servletPath = response.substring(response.indexOf("servletPath=") + "servletPath=".length(), response.lastIndexOf("\r\n"));
 
             //check the responses
-            assertEquals("XQuery servletPath is: \"" + servletPath + "\" expected: \"/db/test/requestwithpath.xq\"", "/db/test/requestwithpath.xq", servletPath);
-            assertEquals("XQuery pathInfo is: \"" + pathInfo + "\" expected: \"/some/path\"", "/some/path", pathInfo);
+            assertEquals("/db/test/requestwithpath.xq", servletPath, "XQuery servletPath is: \"" + servletPath + "\" expected: \"/db/test/requestwithpath.xq\"");
+            assertEquals("/some/path", pathInfo, "XQuery pathInfo is: \"" + pathInfo + "\" expected: \"/some/path\"");
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void xqueryPOSTWithNonEmptyPath() throws IOException {
+    void xqueryPOSTWithNonEmptyPath() throws IOException {
         /* store the documents that we need for this test */
         doPut(TEST_XQUERY_WITH_PATH_PARAMETER, "requestwithpath.xq", HttpStatus.CREATED_201);
 
@@ -459,14 +493,14 @@ try {
         try {
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             final String response = readResponse(connect.getInputStream());
             final String pathInfo = response.substring("pathInfo=".length(), response.indexOf("servletPath=") - 2);
             final String servletPath = response.substring(response.indexOf("servletPath=") + "servletPath=".length(), response.lastIndexOf("\r\n"));
 
             //check the responses
-            assertEquals("XQuery servletPath is: \"" + servletPath + "\" expected: \"/db/test/requestwithpath.xq\"", "/db/test/requestwithpath.xq", servletPath);
-            assertEquals("XQuery pathInfo is: \"" + pathInfo + "\" expected: \"/some/path\"", "/some/path", pathInfo);
+            assertEquals("/db/test/requestwithpath.xq", servletPath, "XQuery servletPath is: \"" + servletPath + "\" expected: \"/db/test/requestwithpath.xq\"");
+            assertEquals("/some/path", pathInfo, "XQuery pathInfo is: \"" + pathInfo + "\" expected: \"/some/path\"");
         } finally {
             connect.disconnect();
         }
@@ -474,7 +508,7 @@ try {
 
 
     @Test
-    public void xqueryGetFailWithNonEmptyPath() throws IOException {
+    void xqueryGetFailWithNonEmptyPath() throws IOException {
         /* store the documents that we need for this test */
         final HttpURLConnection sconnect = getConnection(getResourceUri());
         try {
@@ -492,7 +526,7 @@ try {
                 connect.setRequestMethod("GET");
                 connect.connect();
                 final int r = connect.getResponseCode();
-                assertEquals("Server returned response code " + r, HttpStatus.NOT_FOUND_404, r);
+                assertEquals(HttpStatus.NOT_FOUND_404, r, "Server returned response code " + r);
             } finally {
                 connect.disconnect();
             }
@@ -502,25 +536,24 @@ try {
     }
 
     @Test
-    public void testPut() throws IOException {
+    void testPut() throws IOException {
         final int r = uploadData();
-        assertEquals("Server returned response code " + r, HttpStatus.CREATED_201, r);
+        assertEquals(HttpStatus.CREATED_201, r, "Server returned response code " + r);
 
         doGet();
     }
 
     @Test
-    public void testPutPlus() throws IOException {
-        assumeThat("Requires non-Windows platform", System.getProperty("os.name").toLowerCase(), not(containsString("win")));
-
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Requires non-Windows platform")
+    void testPutPlus() throws IOException {
         final int r = uploadDataPlus();
-        assertEquals("Server returned response code " + r, HttpStatus.CREATED_201, r);
+        assertEquals(HttpStatus.CREATED_201, r, "Server returned response code " + r);
 
         doGetPlus();
     }
 
     @Test
-    public void putFailAgainstCollection() throws IOException {
+    void putFailAgainstCollection() throws IOException {
         final HttpURLConnection connect = getConnection(getCollectionUri());
         try {
             connect.setRequestProperty("Authorization", "Basic " + credentials);
@@ -533,14 +566,14 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.BAD_REQUEST_400, r);
+            assertEquals(HttpStatus.BAD_REQUEST_400, r, "Server returned response code " + r);
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void putWithCharset() throws IOException {
+    void putWithCharset() throws IOException {
         final HttpURLConnection connect = getConnection(getResourceUri());
         try {
             connect.setRequestProperty("Authorization", "Basic " + credentials);
@@ -554,7 +587,7 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.CREATED_201, r);
+            assertEquals(HttpStatus.CREATED_201, r, "Server returned response code " + r);
 
             doGet();
         } finally {
@@ -563,7 +596,7 @@ try {
     }
 
     @Test
-    public void putFailAndRechallengeAuthorization() throws IOException {
+    void putFailAndRechallengeAuthorization() throws IOException {
         final HttpURLConnection connect = getConnection(getResourceUri());
         try {
             connect.setRequestProperty("Authorization", "Basic " + badCredentials);
@@ -572,16 +605,16 @@ try {
             connect.setAllowUserInteraction(false);
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.UNAUTHORIZED_401, r);
+            assertEquals(HttpStatus.UNAUTHORIZED_401, r, "Server returned response code " + r);
             final String auth = connect.getHeaderField("WWW-Authenticate");
-            assertEquals("WWW-Authenticate = " + auth, "Basic realm=\"exist\"", auth);
+            assertEquals("Basic realm=\"exist\"", auth, "WWW-Authenticate = " + auth);
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void putAgainstXQuery() throws IOException {
+    void putAgainstXQuery() throws IOException {
         doPut(TEST_XQUERY_WITH_PATH_AND_CONTENT, "requestwithcontent.xq", HttpStatus.CREATED_201);
 
         final String path = getCollectionUriRedirected() + "/requestwithcontent.xq/a/b/c";
@@ -597,7 +630,7 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("doPut: Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "doPut: Server returned response code " + r);
 
             //get the response of the query
             final String response = readResponse(connect.getInputStream());
@@ -608,7 +641,7 @@ try {
     }
 
     @Test
-    public void deleteAgainstXQuery() throws IOException {
+    void deleteAgainstXQuery() throws IOException {
         doPut(TEST_XQUERY_WITH_PATH_PARAMETER, "requestwithcontent.xq", HttpStatus.CREATED_201);
 
         final String path = getCollectionUriRedirected() + "/requestwithcontent.xq/a/b/c";
@@ -619,7 +652,7 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("doDelete: Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "doDelete: Server returned response code " + r);
 
             //get the response of the query
             final String response = readResponse(connect.getInputStream());
@@ -631,7 +664,7 @@ try {
     }
 
     @Test
-    public void headAgainstXQuery() throws IOException {
+    void headAgainstXQuery() throws IOException {
         doPut(TEST_XQUERY_WITH_PATH_PARAMETER, "requestwithcontent.xq", HttpStatus.CREATED_201);
 
         final String path = getCollectionUriRedirected() + "/requestwithcontent.xq/a/b/c";
@@ -642,19 +675,19 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("doHead: Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "doHead: Server returned response code " + r);
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void xUpdate() throws IOException {
+    void xUpdate() throws IOException {
         final HttpURLConnection connect = preparePost(XUPDATE, getResourceUri());
         try {
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             doGet();
         } finally {
@@ -663,14 +696,14 @@ try {
     }
 
     @Test
-    public void queryPost() throws IOException, SAXException, ParserConfigurationException {
+    void queryPost() throws IOException, SAXException, ParserConfigurationException {
         uploadData();
-        
+
         final HttpURLConnection connect = preparePost(QUERY_REQUEST, getResourceUri());
         try {
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String data = readResponse(connect.getInputStream());
             final int hits = parseResponse(data);
@@ -681,19 +714,19 @@ try {
     }
 
     @Test
-    public void queryPostXQueryError() throws IOException {
+    void queryPostXQueryError() throws IOException {
         final HttpURLConnection connect = preparePost(QUERY_REQUEST_ERROR, getResourceUri());
         try {
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.BAD_REQUEST_400, r);
+            assertEquals(HttpStatus.BAD_REQUEST_400, r, "Server returned response code " + r);
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void queryGet() throws IOException {
+    void queryGet() throws IOException {
         final String uri = getCollectionUri()
                 + "?_query="
                 + URLEncoder
@@ -708,7 +741,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             readResponse(connect.getInputStream());
         } finally {
@@ -717,7 +750,7 @@ try {
     }
 
     @Test
-    public void queryGetXQueryError() throws IOException {
+    void queryGetXQueryError() throws IOException {
         String uri = getCollectionUri()
                 + "?_query="
                 + URLEncoder
@@ -730,14 +763,59 @@ try {
             connect.connect();
 
             int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.BAD_REQUEST_400, r);
+            assertEquals(HttpStatus.BAD_REQUEST_400, r, "Server returned response code " + r);
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void requestModule() throws IOException {
+    void queryGetInvalidHtmlVersionOption() throws IOException {
+        final String query = """
+                declare namespace output = "http://www.w3.org/2010/xslt-xquery-serialization";
+                declare option output:method "html";
+                declare option output:html-version "abc";
+                <html/>
+                """;
+        final String uri = getCollectionUri() + "?_wrap=no&_query=" + URLEncoder.encode(query, UTF_8);
+        final HttpURLConnection connect = getConnection(uri);
+        try {
+            connect.setRequestMethod("GET");
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.BAD_REQUEST_400, r, "Server returned response code " + r);
+            final String response = readResponse(connect.getErrorStream());
+            assertTrue(response.contains("SEPM0016"), "Expected SEPM0016 in: " + response);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void queryWrappedResultReportsExecutionTime() throws IOException {
+        final String query = "util:wait(1500)";
+        final String uri = getCollectionUri() + "?_wrap=yes&_query=" + URLEncoder.encode(query, UTF_8);
+        final HttpURLConnection connect = getConnection(uri);
+        try {
+            connect.setRequestMethod("GET");
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+
+            final String response = readResponse(connect.getInputStream());
+            final Matcher matcher = Pattern.compile("exist:execution-time=\"(\\d+)\"").matcher(response);
+            assertTrue(matcher.find(), "Expected exist:execution-time in: " + response);
+            final long executionTime = Long.parseLong(matcher.group(1));
+            assertTrue(executionTime >= 1000, "Expected execution-time of at least 1000ms, but was " + executionTime + "ms in: " + response);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void requestModule() throws IOException {
         String uri = getCollectionUri() + "?_query=request:get-uri()&_wrap=no";
         HttpURLConnection connect = getConnection(uri);
         try {
@@ -745,7 +823,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream()).trim();
             assertTrue(response.endsWith(XmldbURI.ROOT_COLLECTION + "/test"));
@@ -760,7 +838,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream()).trim();
             //TODO : the server name may have been renamed by the Web server
@@ -771,7 +849,7 @@ try {
     }
 
     @Test
-    public void requestGetParameterFromModule() throws IOException {
+    void requestGetParameterFromModule() throws IOException {
         /* store the documents that we need for this test */
         doPut(TEST_XQUERY_PARAMETER, "requestparameter.xql", HttpStatus.CREATED_201);
         doPut(TEST_XQUERY_PARAMETER_MODULE, "requestparametermod.xqm", HttpStatus.CREATED_201);
@@ -785,13 +863,13 @@ try {
                 connect.connect();
 
                 final int iHttpResult = connect.getResponseCode();
-                assertEquals("Server returned response code " + iHttpResult, HttpStatus.OK_200, iHttpResult);
+                assertEquals(HttpStatus.OK_200, iHttpResult, "Server returned response code " + iHttpResult);
                 String contentType = connect.getContentType();
                 final int semicolon = contentType.indexOf(';');
                 if (semicolon > 0) {
                     contentType = contentType.substring(0, semicolon).trim();
                 }
-                assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+                assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
                 //get the response of the query
                 final String response = readResponse(connect.getInputStream());
@@ -800,8 +878,8 @@ try {
                 final String strXQMRequestParameter = response.substring(response.indexOf("xqm=") + "xqm=".length(), response.lastIndexOf("\r\n"));
 
                 //check the responses
-                assertEquals("XQuery Request Parameter is: \"" + strXQLRequestParameter + "\" expected: \"somedoc" + i + "\"", "somedoc" + i, strXQLRequestParameter);
-                assertEquals("XQuery Module Request Parameter is: \"" + strXQMRequestParameter + "\" expected: \"somedoc" + i + "\"", "somedoc" + i, strXQMRequestParameter);
+                assertEquals("somedoc" + i, strXQLRequestParameter, "XQuery Request Parameter is: \"" + strXQLRequestParameter + "\" expected: \"somedoc" + i + "\"");
+                assertEquals("somedoc" + i, strXQMRequestParameter, "XQuery Module Request Parameter is: \"" + strXQMRequestParameter + "\" expected: \"somedoc" + i + "\"");
             } finally {
                 connect.disconnect();
             }
@@ -809,21 +887,21 @@ try {
     }
 
     @Test
-    public void storedQuery() throws IOException {
+    void storedQuery() throws IOException {
         doPut(TEST_MODULE, "module.xq", HttpStatus.CREATED_201);
         doPut(TEST_XQUERY, "test.xq", HttpStatus.CREATED_201);
 
-        doStoredQuery(false, false);
+        assertStoredQuery(false, false);
 
         // cached:
-        doStoredQuery(true, false);
+        assertStoredQuery(true, false);
 
         // cached and wrapped:
-        doStoredQuery(true, true);
+        assertStoredQuery(true, true);
     }
 
     @Test
-    public void execQueryWithNoAuth() throws IOException {
+    void execQueryWithNoAuth() throws IOException {
         doPut(AUTH_QUERY, "auth.xq", HttpStatus.CREATED_201);
 
         // allow query to be executed only by owner
@@ -837,7 +915,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.UNAUTHORIZED_401, r);
+            assertEquals(HttpStatus.UNAUTHORIZED_401, r, "Server returned response code " + r);
 
         } finally {
             connect.disconnect();
@@ -845,7 +923,7 @@ try {
     }
 
     @Test
-    public void execGuestQueryWithNoAuth() throws IOException {
+    void execGuestQueryWithNoAuth() throws IOException {
         doPut(AUTH_QUERY, "auth.xq", HttpStatus.CREATED_201);
 
         // allow query to be executed by guest
@@ -859,7 +937,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -883,7 +961,7 @@ try {
                     .checkForSimilar()
                     .build();
 
-            assertFalse(diff.toString(), diff.hasDifferences());
+            assertFalse(diff.hasDifferences(), diff.toString());
 
         } finally {
             connect.disconnect();
@@ -891,7 +969,7 @@ try {
     }
 
     @Test
-    public void execQueryWithBasicAuth() throws IOException {
+    void execQueryWithBasicAuth() throws IOException {
         doPut(AUTH_QUERY, "auth.xq", HttpStatus.CREATED_201);
 
         // allow query to be executed only by owner
@@ -906,7 +984,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -930,7 +1008,7 @@ try {
                     .checkForSimilar()
                     .build();
 
-            assertFalse(diff.toString(), diff.hasDifferences());
+            assertFalse(diff.hasDifferences(), diff.toString());
 
         } finally {
             connect.disconnect();
@@ -938,7 +1016,7 @@ try {
     }
 
     @Test
-    public void execQueryWithBasicAuthCaseInsensitive() throws IOException {
+    void execQueryWithBasicAuthCaseInsensitive() throws IOException {
         doPut(AUTH_QUERY, "auth.xq", HttpStatus.CREATED_201);
 
         // allow query to be executed only by owner
@@ -953,7 +1031,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -977,7 +1055,7 @@ try {
                     .checkForSimilar()
                     .build();
 
-            assertFalse(diff.toString(), diff.hasDifferences());
+            assertFalse(diff.hasDifferences(), diff.toString());
 
         } finally {
             connect.disconnect();
@@ -985,7 +1063,7 @@ try {
     }
 
     @Test
-    public void execSetUidQueryWithNoAuth() throws IOException {
+    void execSetUidQueryWithNoAuth() throws IOException {
         doPut(AUTH_QUERY, "auth.xq", HttpStatus.CREATED_201);
 
         // allow query to be executed setUid as admin by guest
@@ -999,7 +1077,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -1029,7 +1107,7 @@ try {
                     .checkForSimilar()
                     .build();
 
-            assertFalse(diff.toString(), diff.hasDifferences());
+            assertFalse(diff.hasDifferences(), diff.toString());
 
         } finally {
             connect.disconnect();
@@ -1037,7 +1115,7 @@ try {
     }
 
     @Test
-    public void execSetUidQueryWithBasicAuth() throws IOException {
+    void execSetUidQueryWithBasicAuth() throws IOException {
         doPut(AUTH_QUERY, "auth.xq", HttpStatus.CREATED_201);
 
         // allow query to be executed setUid as admin by guest
@@ -1052,7 +1130,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -1076,7 +1154,7 @@ try {
                     .checkForSimilar()
                     .build();
 
-            assertFalse(diff.toString(), diff.hasDifferences());
+            assertFalse(diff.hasDifferences(), diff.toString());
 
         } finally {
             connect.disconnect();
@@ -1084,7 +1162,7 @@ try {
     }
 
     @Test
-    public void execQueryWithBearerAuth() throws IOException {
+    void execQueryWithBearerAuth() throws IOException {
         doPut(AUTH_QUERY, "auth.xq", HttpStatus.CREATED_201);
 
         // allow query to be executed only by owner
@@ -1099,7 +1177,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.UNAUTHORIZED_401, r);
+            assertEquals(HttpStatus.UNAUTHORIZED_401, r, "Server returned response code " + r);
 
         } finally {
             connect.disconnect();
@@ -1107,7 +1185,7 @@ try {
     }
 
     @Test
-    public void execSetUidQueryWithBearerAuth() throws IOException {
+    void execSetUidQueryWithBearerAuth() throws IOException {
         doPut(AUTH_QUERY, "auth.xq", HttpStatus.CREATED_201);
 
         // allow query to be executed setUid as admin by guest
@@ -1122,7 +1200,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -1152,7 +1230,7 @@ try {
                     .checkForSimilar()
                     .build();
 
-            assertFalse(diff.toString(), diff.hasDifferences());
+            assertFalse(diff.hasDifferences(), diff.toString());
 
         } finally {
             connect.disconnect();
@@ -1162,7 +1240,7 @@ try {
     // test rest server ability to handle encoded characters
     // all the tests with EncodedPath in function declaration aim to test rest server ability to handle special characters
     @Test
-    public void doGetEncodedPath() throws IOException {
+    void doGetEncodedPath() throws IOException {
         final String docUri = getServerUri() + GET_METHOD_ENCODED_DOC_URI.getCollectionPath();
         final HttpURLConnection connect = getConnection(docUri);
         try {
@@ -1170,25 +1248,25 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
             final String response = readResponse(connect.getInputStream());
 
             //readResponse is appending \r\n to each line that's why its added the expected content
-            assertEquals("Server returned document content " + response,TEST_ENCODED_XML_DOC_CONTENT + "\r\n",response);
+            assertEquals(TEST_ENCODED_XML_DOC_CONTENT + "\r\n",response,"Server returned document content " + response);
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void doHeadEncodedPath() throws IOException {
+    void doHeadEncodedPath() throws IOException {
         final String docUri = getServerUri() + GET_METHOD_ENCODED_DOC_URI.getCollectionPath();
         final HttpURLConnection connect = getConnection(docUri);
         try {
@@ -1196,14 +1274,14 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
         } finally {
             connect.disconnect();
         }
     }
 
     @Test
-    public void doPutEncodedPath() throws IOException {
+    void doPutEncodedPath() throws IOException {
         final String docUri = getServerUri() + PUT_METHOD_ENCODED_DOC_URI.getCollectionPath();
         final HttpURLConnection connect = getConnection(docUri);
         final HttpURLConnection getConnect = getConnection(docUri);
@@ -1219,19 +1297,19 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("doPut: Server returned response code " + r, HttpStatus.CREATED_201, r);
+            assertEquals(HttpStatus.CREATED_201, r, "doPut: Server returned response code " + r);
 
             // assert file content updated
             getConnect.setRequestMethod("GET");
             getConnect.connect();
 
             final int res_code = getConnect.getResponseCode();
-            assertEquals("Server returned response code " + res_code, HttpStatus.OK_200, res_code);
+            assertEquals(HttpStatus.OK_200, res_code, "Server returned response code " + res_code);
 
             final String response = readResponse(getConnect.getInputStream());
 
             //readResponse is appending \r\n to each line that's why its added the expected content
-            assertEquals("Server returned document content " + response,data + "\r\n",response);
+            assertEquals(data + "\r\n",response,"Server returned document content " + response);
 
         } finally {
             connect.disconnect();
@@ -1240,7 +1318,7 @@ try {
     }
 
     @Test
-    public void doPostEncodedPath() throws IOException {
+    void doPostEncodedPath() throws IOException {
         final String docUri = getServerUri() + GET_METHOD_ENCODED_COLLECTION_URI.getCollectionPath();
         final HttpURLConnection connect = getConnection(docUri);
 
@@ -1261,12 +1339,12 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("doPut: Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "doPut: Server returned response code " + r);
 
             final String response = readResponse(connect.getInputStream());
 
             //readResponse is appending \r\n to each line that's why its added the expected content
-            assertTrue("Server returned " + response,response.contains("exist:hits=\"1\""));
+            assertTrue(response.contains("exist:hits=\"1\""),"Server returned " + response);
 
         } finally {
             connect.disconnect();
@@ -1274,7 +1352,7 @@ try {
     }
 
     @Test
-    public void doDeleteEncodedPath() throws IOException {
+    void doDeleteEncodedPath() throws IOException {
         final String docUri = getServerUri() + DELETE_METHOD_ENCODED_DOC_URI.getCollectionPath();
         final HttpURLConnection connect = getConnection(docUri);
         final HttpURLConnection getConnect = getConnection(docUri);
@@ -1286,7 +1364,7 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("doPut: Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "doPut: Server returned response code " + r);
 
             // assert file content updated
             getConnect.setRequestMethod("GET");
@@ -1294,7 +1372,7 @@ try {
 
 
             final int res_code = getConnect.getResponseCode();
-            assertEquals("Server returned response code " + res_code, HttpStatus.NOT_FOUND_404, res_code);
+            assertEquals(HttpStatus.NOT_FOUND_404, res_code, "Server returned response code " + res_code);
 
         }finally {
             connect.disconnect();
@@ -1309,7 +1387,7 @@ try {
      * the wrong (or no) media type and output:media-type was silently ignored.
      */
     @Test
-    public void postQueryJsonContentType() throws IOException {
+    void postQueryJsonContentType() throws IOException {
         final String queryJson = """
                 <query xmlns="http://exist.sourceforge.net/NS/exist" method="json">
                     <text>1 + 1</text>
@@ -1326,14 +1404,58 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/json", contentType);
+            assertEquals("application/json", contentType, "Server returned content type " + contentType);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    /**
+     * The method of a POST envelope takes precedence over the query's own output:method, for
+     * the serialized body as well as for the media type: an envelope asking for XML around a
+     * query that declares JSON must not send a JSON body as application/xml.
+     */
+    @Test
+    void postQueryEnvelopeMethodOverridesInQueryMethod() throws IOException {
+        final String query = """
+                <query xmlns="http://exist.sourceforge.net/NS/exist" method="xml">
+                    <text><![CDATA[
+                        declare namespace output="http://www.w3.org/2010/xslt-xquery-serialization";
+                        declare option output:method "json";
+                        <root><a>1</a></root>
+                    ]]></text>
+                </query>""";
+        final HttpURLConnection connect = getConnection(getCollectionUri());
+        try {
+            connect.setRequestProperty("Authorization", "Basic " + credentials);
+            connect.setRequestMethod("POST");
+            connect.setDoOutput(true);
+            connect.setRequestProperty("Content-Type", "application/xml");
+            try (final Writer writer = new OutputStreamWriter(connect.getOutputStream(), UTF_8)) {
+                writer.write(query);
+            }
+
+            connect.connect();
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+
+            String contentType = connect.getContentType();
+            final int semicolon = contentType.indexOf(';');
+            if (semicolon > 0) {
+                contentType = contentType.substring(0, semicolon).trim();
+            }
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
+
+            final String response = readResponse(connect.getInputStream());
+            assertTrue(response.contains("<a>1</a>"), "Expected an XML body, got: " + response);
+            assertFalse(response.trim().startsWith("{"), "Expected an XML body, got: " + response);
         } finally {
             connect.disconnect();
         }
@@ -1344,7 +1466,7 @@ try {
      * overridden by the application/json default.
      */
     @Test
-    public void postQueryJsonExplicitMediaType() throws IOException {
+    void postQueryJsonExplicitMediaType() throws IOException {
         final String queryJson = """
                 <query xmlns="http://exist.sourceforge.net/NS/exist" method="json">
                     <properties>
@@ -1364,24 +1486,176 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/vnd.api+json", contentType);
+            assertEquals("application/vnd.api+json", contentType, "Server returned content type " + contentType);
         } finally {
             connect.disconnect();
         }
     }
 
     /**
+     * A stored query that declares output:method "json" is served with its own JSON
+     * serialization, as application/json.
+     *
+     * XQuery.execute() merges the query's own serialization options into the output
+     * properties under the W3C `method` key. The REST layer's own JSON writer, chosen by
+     * `output-as` (the `method` of a `<query>` envelope), wraps the result in a REST
+     * envelope and cannot represent maps or arrays, so it must not be used for the
+     * query's own `method`; but the media type must still be JSON.
+     *
+     * See https://github.com/eXist-db/exist/issues/6815
+     */
+    @Test
+    void storedQueryInQueryJsonMethodElement() throws IOException {
+        final StoredQueryResponse response = getStoredJsonQuery("inquery-json-element.xq", "<root><a>1</a></root>", null);
+        assertEquals("application/json", response.contentType());
+        assertEquals("{\"a\":\"1\"}", response.body());
+    }
+
+    @Test
+    void storedQueryInQueryJsonMethodMap() throws IOException {
+        final StoredQueryResponse response = getStoredJsonQuery("inquery-json-map.xq", "map { \"saved\": true() }", null);
+        assertEquals("application/json", response.contentType());
+        assertEquals("{\"saved\":true}", response.body());
+    }
+
+    /**
+     * An _indent parameter of the request takes precedence over the query's own output:indent option, which
+     * in turn takes precedence over the conf.xml default.
+     */
+    @Test
+    void storedQueryIndentParameterOverridesQueryOption() throws IOException {
+        final StoredQueryResponse response = getStoredJsonQuery("inquery-json-indent-param.xq", "array { 1, 2 }", null, "?_indent=yes");
+        assertEquals("application/json", response.contentType());
+        assertTrue(response.body().contains("\n"), "Expected indented JSON, got: " + response.body());
+    }
+
+    @Test
+    void storedQueryInQueryJsonMethodArray() throws IOException {
+        final StoredQueryResponse response = getStoredJsonQuery("inquery-json-array.xq", "array { 1, 2 }", null);
+        assertEquals("application/json", response.contentType());
+        assertEquals("[1,2]", response.body());
+    }
+
+    @Test
+    void storedQueryInQueryJsonMethodString() throws IOException {
+        final StoredQueryResponse response = getStoredJsonQuery("inquery-json-string.xq", "\"hello\"", null);
+        assertEquals("application/json", response.contentType());
+        assertEquals("\"hello\"", response.body());
+    }
+
+    /**
+     * An in-query output:media-type is honored alongside an in-query output:method.
+     */
+    @Test
+    void storedQueryInQueryJsonExplicitMediaType() throws IOException {
+        final StoredQueryResponse response = getStoredJsonQuery("inquery-json-mediatype.xq", "<root><a>1</a></root>", "application/vnd.api+json");
+        assertEquals("application/vnd.api+json", response.contentType());
+        assertEquals("{\"a\":\"1\"}", response.body());
+    }
+
+    /**
+     * The query from https://github.com/eXist-db/exist/issues/6815: a map, with output:media-type
+     * "application/json" declared as well.
+     */
+    @Test
+    void storedQueryInQueryJsonMapWithJsonMediaType() throws IOException {
+        final StoredQueryResponse response = getStoredJsonQuery("inquery-json-map-mediatype.xq", "map { \"saved\": true() }", "application/json");
+        assertEquals("application/json", response.contentType());
+        assertEquals("{\"saved\":true}", response.body());
+    }
+
+    /**
+     * A `<query method="json">` envelope asks for the REST layer's own JSON: the result
+     * envelope, with each node serialized as XML text, whatever the query declares.
+     */
+    @Test
+    void postQueryEnvelopeJsonMethodAnswersWithEnvelope() throws IOException {
+        final String query = """
+                <query xmlns="http://exist.sourceforge.net/NS/exist" method="json">
+                    <text><![CDATA[<root><a>1</a></root>]]></text>
+                    <properties>
+                        <property name="indent" value="no"/>
+                    </properties>
+                </query>""";
+        final HttpURLConnection connect = getConnection(getCollectionUri());
+        try {
+            connect.setRequestProperty("Authorization", "Basic " + credentials);
+            connect.setRequestMethod("POST");
+            connect.setDoOutput(true);
+            connect.setRequestProperty("Content-Type", "application/xml");
+            try (final Writer writer = new OutputStreamWriter(connect.getOutputStream(), UTF_8)) {
+                writer.write(query);
+            }
+
+            connect.connect();
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+            assertEquals("application/json", mediaType(connect.getContentType()));
+
+            // the envelope's own layout and timings vary, so match its fields rather than the whole body
+            final String body = readResponse(connect.getInputStream());
+            assertTrue(Pattern.compile("\"hits\"\\s*:\\s*1").matcher(body).find(), "Expected the REST envelope, got: " + body);
+            assertTrue(Pattern.compile("\"data\"\\s*:\\s*\"<root><a>1</a></root>\"").matcher(body).find(),
+                    "Expected the node serialized as XML text in data, got: " + body);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    private record StoredQueryResponse(String contentType, String body) {
+    }
+
+    /**
+     * Stores a query that declares output:method "json", output:indent "no" (so that its body can be compared
+     * exactly) and the media type, if given, and GETs it.
+     */
+    private StoredQueryResponse getStoredJsonQuery(final String name, final String result, @Nullable final String mediaType) throws IOException {
+        return getStoredJsonQuery(name, result, mediaType, "");
+    }
+
+    private StoredQueryResponse getStoredJsonQuery(final String name, final String result, @Nullable final String mediaType, final String queryString) throws IOException {
+        final String mediaTypeOption = mediaType == null ? "" : "declare option output:media-type \"" + mediaType + "\";\n";
+        final String xquery = """
+                xquery version "3.1";
+                declare namespace output="http://www.w3.org/2010/xslt-xquery-serialization";
+                declare option output:method "json";
+                declare option output:indent "no";
+                """ + mediaTypeOption + result;
+        doPut(xquery, name, HttpStatus.CREATED_201);
+
+        final HttpURLConnection connect = getConnection(getCollectionUri() + "/" + name + queryString);
+        try {
+            connect.setRequestProperty("Authorization", "Basic " + credentials);
+            connect.setRequestMethod("GET");
+            connect.connect();
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+            // read the body as sent: readResponse() re-joins its lines with CRLF
+            try (final InputStream is = connect.getInputStream()) {
+                return new StoredQueryResponse(mediaType(connect.getContentType()), new String(is.readAllBytes(), UTF_8));
+            }
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    private static String mediaType(final String contentType) {
+        final int semicolon = contentType.indexOf(';');
+        return semicolon > 0 ? contentType.substring(0, semicolon).trim() : contentType;
+    }
+
+    /**
      * request:negotiate-content-type picks the best server media type for the request's Accept header.
      */
     @Test
-    public void negotiateContentTypeFromAcceptHeader() throws IOException {
+    void negotiateContentTypeFromAcceptHeader() throws IOException {
         final String query = """
                 <query xmlns="http://exist.sourceforge.net/NS/exist">
                     <text>
@@ -1403,9 +1677,9 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             final String response = readResponse(connect.getInputStream());
-            assertTrue("Expected application/json in: " + response, response.contains("application/json"));
+            assertTrue(response.contains("application/json"), "Expected application/json in: " + response);
         } finally {
             connect.disconnect();
         }
@@ -1415,7 +1689,7 @@ try {
      * request:parse-accept-header parses the Accept header into a quality-ranked sequence of maps.
      */
     @Test
-    public void parseAcceptHeaderReturnsRankedMediaTypes() throws IOException {
+    void parseAcceptHeaderReturnsRankedMediaTypes() throws IOException {
         final String query = """
                 <query xmlns="http://exist.sourceforge.net/NS/exist">
                     <text>
@@ -1437,10 +1711,87 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             final String response = readResponse(connect.getInputStream());
-            assertTrue("Expected text/html in: " + response, response.contains("text/html"));
-            assertTrue("Expected application/json in: " + response, response.contains("application/json"));
+            assertTrue(response.contains("text/html"), "Expected text/html in: " + response);
+            assertTrue(response.contains("application/json"), "Expected application/json in: " + response);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    /**
+     * The start and max attributes of a POSTed query document select the page of results.
+     * Regression test for https://github.com/eXist-db/exist/issues/6560 where both were ignored.
+     */
+    @Test
+    void postQueryHonorsStartAndMax() throws IOException {
+        final String query = """
+                <query xmlns="http://exist.sourceforge.net/NS/exist" start="3" max="5">
+                    <text>1 to 10</text>
+                </query>""";
+        final HttpURLConnection connect = preparePost(query, getCollectionUri());
+        try {
+            connect.connect();
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+            final String response = readResponse(connect.getInputStream());
+            assertTrue(response.contains("exist:hits=\"10\""), "Expected 10 hits in: " + response);
+            assertTrue(response.contains("exist:start=\"3\""), "Expected start 3 in: " + response);
+            assertTrue(response.contains("exist:count=\"5\""), "Expected count 5 in: " + response);
+            final Matcher m = Pattern.compile("<exist:value[^>]*>(\\d+)</exist:value>").matcher(response);
+            final StringJoiner values = new StringJoiner(" ");
+            while (m.find()) {
+                values.add(m.group(1));
+            }
+            assertEquals("3 4 5 6 7", values.toString(), "Unexpected page in: " + response);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    /**
+     * An empty start or max attribute of a POSTed query document is ignored and the default applies.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"start", "max"})
+    void postQueryIgnoresEmptyStartOrMax(final String attribute) throws IOException {
+        final String query = """
+                <query xmlns="http://exist.sourceforge.net/NS/exist" %s="">
+                    <text>1 to 20</text>
+                </query>""".formatted(attribute);
+        final HttpURLConnection connect = preparePost(query, getCollectionUri());
+        try {
+            connect.connect();
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+            final String response = readResponse(connect.getInputStream());
+            assertTrue(response.contains("exist:hits=\"20\""), "Expected 20 hits in: " + response);
+            assertTrue(response.contains("exist:start=\"1\""), "Expected start 1 in: " + response);
+            assertTrue(response.contains("exist:count=\"10\""), "Expected count 10 in: " + response);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    /**
+     * A start or max attribute of a POSTed query document that is not an int is a bad request.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"start", "max"})
+    void postQueryRejectsNonIntStartOrMax(final String attribute) throws IOException {
+        final String query = """
+                <query xmlns="http://exist.sourceforge.net/NS/exist" %s="abc">
+                    <text>1 to 20</text>
+                </query>""".formatted(attribute);
+        final HttpURLConnection connect = preparePost(query, getCollectionUri());
+        try {
+            connect.connect();
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.BAD_REQUEST_400, r, "Server returned response code " + r);
+            final String response = readResponse(connect.getErrorStream());
+            assertTrue(response.contains("Attribute " + attribute + " should be an int"),
+                    "Expected error message in: " + response);
         } finally {
             connect.disconnect();
         }
@@ -1450,20 +1801,20 @@ try {
      * By default there should be NO doctype serialized.
      */
     @Test
-    public void getDocTypeDefault() throws IOException {
+    void getDocTypeDefault() throws IOException {
         final HttpURLConnection connect = getConnection(getResourceWithDocTypeUri());
         try {
             connect.setRequestMethod("GET");
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -1476,20 +1827,20 @@ try {
     }
 
     @Test
-    public void getDocTypeNo() throws IOException {
+    void getDocTypeNo() throws IOException {
         final HttpURLConnection connect = getConnection(getResourceWithDocTypeUri() + "?_output-doctype=no");
         try {
             connect.setRequestMethod("GET");
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -1501,20 +1852,20 @@ try {
     }
 
     @Test
-    public void getDocTypeYes() throws IOException {
+    void getDocTypeYes() throws IOException {
         final HttpURLConnection connect = getConnection(getResourceWithDocTypeUri() + "?_output-doctype=yes");
         try {
             connect.setRequestMethod("GET");
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
             final String response = readResponse(connect.getInputStream());
 
@@ -1528,7 +1879,8 @@ try {
     }
 
     @Test
-    public void getDocWithXslPi() throws IOException {
+    void getDocWithXslPi() throws IOException {
+        // conf.xml serializer/@enable-xsl defaults to "no" — REST must honor that (GH-58)
         final String docWithXslPiUri = getServerUri() + TEST_XSLPI_COLLECTION_URI.append(TEST_XML_DOC_WITH_XSLPI_URI);
         final HttpURLConnection connect = getConnection(docWithXslPiUri);
         try {
@@ -1536,32 +1888,24 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
 
-            // NOTE(AR) At present the RESTServer will force XHTML with text/html mimetype and indenting if an xsl-pi is used... this should probably be improved in future!
-            assertEquals("Server returned content type " + contentType, "text/html", contentType);
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
             final String response = readResponse(connect.getInputStream());
 
-            final Source expectedSource = Input.from("""
-                    <?xml version="1.0" encoding="UTF-8"?>
-                    <copied>
-                        <bookmap id="bookmap-1"></bookmap>
-                    </copied>
-                    """).build();
-            final Source actualSource = Input.from(response).build();
-
-            final Diff diff = DiffBuilder.compare(expectedSource)
-                    .withTest(actualSource)
-                    .checkForSimilar()
-                    .build();
-
-            assertFalse(diff.toString(), diff.hasDifferences());
+            // Untransformed: xml-stylesheet PI preserved, XSLT wrapper not applied
+            assertTrue(response.contains("xml-stylesheet") && response.contains("test-with-xslpi.xslt"),
+                    "Expected xml-stylesheet PI in response, got: " + response);
+            assertTrue(response.contains("<bookmap") && response.contains("bookmap-1"),
+                    "Expected bookmap element in response, got: " + response);
+            assertFalse(response.contains("<copied>"),
+                    "XSL PI must not be applied when enable-xsl=no, got: " + response);
 
         } finally {
             connect.disconnect();
@@ -1569,84 +1913,236 @@ try {
     }
 
     @Test
-    public void getDocWithXslPi_twice() throws IOException {
-        // NOTE(AR) doing this twice revealed an issue with the Serializer not being correctly reset
-        getDocWithXslPi();
-        getDocWithXslPi();
+    void getDocWithXslPiEnabledViaParam() throws IOException {
+        // Explicit _xsl=yes overrides conf.xml enable-xsl="no"
+        final String response = fetchDocWithXslPiEnabledViaParam();
+
+        final Source expectedSource = Input.from("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <copied>
+                    <bookmap id="bookmap-1"></bookmap>
+                </copied>
+                """).build();
+        final Source actualSource = Input.from(response).build();
+
+        final Diff diff = DiffBuilder.compare(expectedSource)
+                .withTest(actualSource)
+                .checkForSimilar()
+                .build();
+
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void getXmlDeclDefault() throws IOException {
+    void getDocWithXslParamHonoursXslOutputMethodHtml() throws IOException {
+        final String uri = getServerUri() + TEST_XSL_HTML_COLLECTION_URI.append(TEST_XSL_HTML_DOC_URI)
+                + "?" + RESTServerParameter.XSL.queryStringKey() + "="
+                + TEST_XSL_HTML_COLLECTION_URI.append(TEST_XSL_HTML_STYLESHEET_URI);
+        final HttpURLConnection connect = getConnection(uri);
+        try {
+            connect.setRequestMethod("GET");
+            // asking for a stylesheet to be applied is for authenticated users by default
+            connect.setRequestProperty("Authorization", "Basic " + credentials);
+            connect.connect();
+
+            assertEquals(HttpStatus.OK_200, connect.getResponseCode());
+            final String response = readResponse(connect.getInputStream());
+
+            assertTrue(response.contains("if (a < b) f()"),
+                    "script text must not be escaped by the html output method, got: " + response);
+            assertFalse(response.contains("<?xml"),
+                    "the html output method writes no XML declaration, got: " + response);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void getDocWithXslPiTwice() throws IOException {
+        // NOTE(AR) doing this twice revealed an issue with the Serializer not being correctly reset
+        final String first = fetchDocWithXslPiEnabledViaParam();
+        final String second = fetchDocWithXslPiEnabledViaParam();
+        assertEquals(first, second, "Serializer must produce identical output on repeated GETs");
+    }
+
+    private String fetchDocWithXslPiEnabledViaParam() throws IOException {
+        final String docWithXslPiUri = getServerUri() + TEST_XSLPI_COLLECTION_URI.append(TEST_XML_DOC_WITH_XSLPI_URI)
+                + "?" + RESTServerParameter.XSL.queryStringKey() + "=yes";
+        final HttpURLConnection connect = getConnection(docWithXslPiUri);
+        try {
+            connect.setRequestMethod("GET");
+            // asking for a stylesheet to be applied is for authenticated users by default
+            connect.setRequestProperty("Authorization", "Basic " + credentials);
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+            String contentType = connect.getContentType();
+            final int semicolon = contentType.indexOf(';');
+            if (semicolon > 0) {
+                contentType = contentType.substring(0, semicolon).trim();
+            }
+
+            // RESTServer forces text/html when an xsl-pi is applied
+            assertEquals("text/html", contentType, "Server returned content type " + contentType);
+
+            return readResponse(connect.getInputStream());
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void getStoredHtmlDocWritesCharsetMeta() throws IOException {
+        doPut("<html><head/><body/></html>", "head-meta.html", HttpStatus.CREATED_201);
+
+        final HttpURLConnection connect = getConnection(getCollectionUri() + "/head-meta.html");
+        try {
+            connect.setRequestProperty("Authorization", "Basic " + credentials);
+            connect.setRequestMethod("GET");
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+
+            final String response = readResponse(connect.getInputStream());
+            assertTrue(response.contains("<meta charset=\"UTF-8\" />"),
+                    "Expected the HTML5 charset meta: " + response);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void getXmlDeclDefault() throws IOException {
         final HttpURLConnection connect = getConnection(getResourceWithXmlDeclUri());
         try {
             connect.setRequestMethod("GET");
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
-
-            final String response = readResponse(connect.getInputStream());
-
-            assertEquals("<?xml version=\"1.1\" encoding=\"ISO-8859-1\" standalone=\"yes\"?>\r\n" +
-                    "<bookmap id=\"bookmap-2\"/>\r\n", response);
-
-        } finally {
-            connect.disconnect();
-        }
-    }
-
-    @Test
-    public void getXmlDeclNo() throws IOException {
-        final HttpURLConnection connect = getConnection(getResourceWithXmlDeclUri() + "?_omit-original-xml-declaration=no");
-        try {
-            connect.setRequestMethod("GET");
-            connect.connect();
-
-            final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
-            String contentType = connect.getContentType();
-            final int semicolon = contentType.indexOf(';');
-            if (semicolon > 0) {
-                contentType = contentType.substring(0, semicolon).trim();
-            }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
-
-            final String response = readResponse(connect.getInputStream());
-
-            assertEquals("<?xml version=\"1.1\" encoding=\"ISO-8859-1\" standalone=\"yes\"?>\r\n" +
-                    "<bookmap id=\"bookmap-2\"/>\r\n", response);
-
-        } finally {
-            connect.disconnect();
-        }
-    }
-
-    @Test
-    public void getXmlDeclYes() throws IOException {
-        final HttpURLConnection connect = getConnection(getResourceWithXmlDeclUri() + "?_omit-original-xml-declaration=yes");
-        try {
-            connect.setRequestMethod("GET");
-            connect.connect();
-
-            final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
-            String contentType = connect.getContentType();
-            final int semicolon = contentType.indexOf(';');
-            if (semicolon > 0) {
-                contentType = contentType.substring(0, semicolon).trim();
-            }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
             final String response = readResponse(connect.getInputStream());
 
             assertEquals("<bookmap id=\"bookmap-2\"/>\r\n", response);
 
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void omitXmlDeclarationNo() throws IOException {
+        final HttpURLConnection connect = getConnection(getResourceWithXmlDeclUri() + "?_omit-xml-declaration=no");
+        try {
+            connect.setRequestMethod("GET");
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+            String contentType = connect.getContentType();
+            final int semicolon = contentType.indexOf(';');
+            if (semicolon > 0) {
+                contentType = contentType.substring(0, semicolon).trim();
+            }
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
+
+            final String response = readResponse(connect.getInputStream());
+
+            assertEquals("<?xml version=\"1.1\" encoding=\"ISO-8859-1\" standalone=\"yes\"?>\r\n" +
+                    "<bookmap id=\"bookmap-2\"/>\r\n", response);
+
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void omitXmlDeclarationYes() throws IOException {
+        final HttpURLConnection connect = getConnection(getResourceWithXmlDeclUri() + "?_omit-xml-declaration=yes");
+        try {
+            connect.setRequestMethod("GET");
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+            String contentType = connect.getContentType();
+            final int semicolon = contentType.indexOf(';');
+            if (semicolon > 0) {
+                contentType = contentType.substring(0, semicolon).trim();
+            }
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
+
+            final String response = readResponse(connect.getInputStream());
+
+            assertEquals("<bookmap id=\"bookmap-2\"/>\r\n", response);
+
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void getIndentDefault() throws IOException {
+        // conf.xml serializer/@indent defaults to "yes"
+        final HttpURLConnection connect = getConnection(getResourceForIndentUri());
+        try {
+            connect.setRequestMethod("GET");
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+
+            final String response = readResponse(connect.getInputStream());
+            assertTrue(response.contains("<root>\r\n") || response.contains("<root>\n"),
+                    "Expected pretty-printed XML when indent defaults to yes, got: " + response);
+            assertTrue(response.contains("<child>") && response.contains("text"));
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void getIndentNo() throws IOException {
+        final HttpURLConnection connect = getConnection(getResourceForIndentUri()
+                + "?" + RESTServerParameter.Indent.queryStringKey() + "=no");
+        try {
+            connect.setRequestMethod("GET");
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+
+            final String response = readResponse(connect.getInputStream());
+            // Compact serialization: no internal newlines between elements
+            assertEquals("<root><child>text</child></root>\r\n", response);
+        } finally {
+            connect.disconnect();
+        }
+    }
+
+    @Test
+    void getIndentYes() throws IOException {
+        final HttpURLConnection connect = getConnection(getResourceForIndentUri()
+                + "?" + RESTServerParameter.Indent.queryStringKey() + "=yes");
+        try {
+            connect.setRequestMethod("GET");
+            connect.connect();
+
+            final int r = connect.getResponseCode();
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
+
+            final String response = readResponse(connect.getInputStream());
+            assertTrue(response.contains("<root>\r\n") || response.contains("<root>\n"),
+                    "Expected pretty-printed XML with _indent=yes, got: " + response);
+            assertTrue(response.contains("<child>") && response.contains("text"));
         } finally {
             connect.disconnect();
         }
@@ -1663,7 +2159,7 @@ try {
             connect.connect();
 
             final int responseCode = connect.getResponseCode();
-            assertEquals("Server returned response code " + responseCode, HttpStatus.OK_200, responseCode);
+            assertEquals(HttpStatus.OK_200, responseCode, "Server returned response code " + responseCode);
         } finally {
             connect.disconnect();
         }
@@ -1682,13 +2178,13 @@ try {
 
             connect.connect();
             final int r = connect.getResponseCode();
-            assertEquals("doPut: Server returned response code " + r, responseCode, r);
+            assertEquals(responseCode, r, "doPut: Server returned response code " + r);
         } finally {
             connect.disconnect();
         }
     }
 
-    private void doStoredQuery(final boolean cacheHeader, final boolean wrap) throws IOException {
+    private void assertStoredQuery(final boolean cacheHeader, final boolean wrap) throws IOException {
 
         String uri = getCollectionUri() + "/test.xq?p=Hello";
         if(wrap) {
@@ -1702,7 +2198,7 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
 
             final String cached = connect.getHeaderField("X-XQuery-Cached");
             assertNotNull(cached);
@@ -1714,18 +2210,18 @@ try {
                 contentType = contentType.substring(0, semicolon).trim();
             }
             if (wrap) {
-                assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+                assertEquals("application/xml", contentType, "Server returned content type " + contentType);
             } else {
-                assertEquals("Server returned content type " + contentType, "text/text", contentType);
+                assertEquals("text/text", contentType, "Server returned content type " + contentType);
             }
 
             final String response = readResponse(connect.getInputStream());
             if (wrap) {
-                assertTrue("Server returned response: " + response,
-                        response.startsWith("<exist:result "));
+                assertTrue(response.startsWith("<exist:result "),
+                        "Server returned response: " + response);
             } else {
-                assertTrue("Server returned response: " + response,
-                        response.startsWith("Hello World!"));
+                assertTrue(response.startsWith("Hello World!"),
+                        "Server returned response: " + response);
             }
         } finally {
             connect.disconnect();
@@ -1757,13 +2253,13 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
             readResponse(connect.getInputStream());
         } finally {
@@ -1796,13 +2292,13 @@ try {
             connect.connect();
 
             final int r = connect.getResponseCode();
-            assertEquals("Server returned response code " + r, HttpStatus.OK_200, r);
+            assertEquals(HttpStatus.OK_200, r, "Server returned response code " + r);
             String contentType = connect.getContentType();
             final int semicolon = contentType.indexOf(';');
             if (semicolon > 0) {
                 contentType = contentType.substring(0, semicolon).trim();
             }
-            assertEquals("Server returned content type " + contentType, "application/xml", contentType);
+            assertEquals("application/xml", contentType, "Server returned content type " + contentType);
 
             readResponse(connect.getInputStream());
         } finally {

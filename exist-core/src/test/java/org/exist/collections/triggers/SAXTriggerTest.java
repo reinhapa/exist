@@ -21,8 +21,6 @@
  */
 package org.exist.collections.triggers;
 
-import static org.junit.Assert.*;
-
 import org.exist.EXistException;
 import org.exist.TestUtils;
 import org.exist.security.PermissionDeniedException;
@@ -30,7 +28,9 @@ import org.exist.storage.BrokerPool;
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.util.LockException;
 import org.exist.xmldb.IndexQueryService;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.Resource;
@@ -39,10 +39,13 @@ import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 
 import java.io.IOException;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 public class SAXTriggerTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     private final static String DOCUMENT1_CONTENT = 
@@ -80,7 +83,7 @@ public class SAXTriggerTest {
     private final static String testCollection = "/db/triggers";
 
     @Test
-    public void test() throws EXistException, XMLDBException {
+    void test() throws EXistException, XMLDBException {
 
         final BrokerPool db = BrokerPool.getInstance();
         db.registerDocumentTrigger(AnotherTrigger.class);
@@ -99,7 +102,7 @@ public class SAXTriggerTest {
     }
 
     @Test
-    public void saxEventModifications() throws EXistException, XMLDBException {
+    void saxEventModifications() throws EXistException, XMLDBException {
 
         final BrokerPool db = BrokerPool.getInstance();
         db.registerDocumentTrigger(StoreTrigger.class);
@@ -116,7 +119,7 @@ public class SAXTriggerTest {
     }
 
     @Test
-    public void saxEventModificationsAtXConf() throws EXistException, XMLDBException {
+    void saxEventModificationsAtXConf() throws EXistException, XMLDBException {
         final Collection root = DatabaseManager.getCollection(BASE_URI + testCollection, "admin", "");
 
         final IndexQueryService idxConf = root.getService(IndexQueryService.class);
@@ -131,8 +134,8 @@ public class SAXTriggerTest {
         assertEquals(DOCUMENT3_CONTENT, resource.getContent().toString());
     }
 
-    @After
-    public void cleanDB() throws XMLDBException {
+    @AfterEach
+    void cleanDB() throws XMLDBException {
         final Collection config = DatabaseManager.getCollection(BASE_URI + "/db/system/config" + testCollection, "admin", "");
         if (config != null) {
             CollectionManagementService mgmt = config.getService(CollectionManagementService.class);
@@ -151,8 +154,8 @@ public class SAXTriggerTest {
         }
     }
 
-    @BeforeClass
-    public static void initDB() throws ClassNotFoundException, XMLDBException, InstantiationException, IllegalAccessException {
+    @BeforeAll
+    static void initDB() throws ClassNotFoundException, XMLDBException, InstantiationException, IllegalAccessException {
         CollectionManagementService mgmt = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         Collection testCol = mgmt.createCollection("triggers");
 
@@ -162,8 +165,8 @@ public class SAXTriggerTest {
         }
     }
 
-    @AfterClass
-    public static void closeDB() throws XMLDBException, LockException, TriggerException, PermissionDeniedException, EXistException, IOException {
+    @AfterAll
+    static void closeDB() throws XMLDBException, LockException, TriggerException, PermissionDeniedException, EXistException, IOException {
         TestUtils.cleanupDB();
     }
 }

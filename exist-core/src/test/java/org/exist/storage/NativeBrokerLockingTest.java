@@ -34,18 +34,18 @@ import org.exist.storage.txn.Txn;
 import org.exist.test.ExistEmbeddedServer;
 import org.exist.util.LockException;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
+
+import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.Stack;
 import java.util.concurrent.atomic.AtomicBoolean;
-
-import static org.junit.Assert.*;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * Tests to check that the acquire/release lease lifetimes
@@ -62,11 +62,11 @@ public class NativeBrokerLockingTest {
 
     private final static int TRACE_STACK_DEPTH = 5;
 
-    @Rule
+    @RegisterExtension
     public ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
-    @Before
-    public void setupTestData() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @BeforeEach
+    void setupTestData() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = brokerPool.get(Optional.of(brokerPool.getSecurityManager().getSystemSubject()));
             final Txn transaction = brokerPool.getTransactionManager().beginTransaction()) {
@@ -85,8 +85,8 @@ public class NativeBrokerLockingTest {
         return collection;
     }
 
-    @After
-    public void removeTestData() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterEach
+    void removeTestData() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = brokerPool.get(Optional.of(brokerPool.getSecurityManager().getSystemSubject()));
             final Txn transaction = brokerPool.getTransactionManager().beginTransaction()) {
@@ -103,7 +103,7 @@ public class NativeBrokerLockingTest {
     }
 
     @Test
-    public void openCollection() throws EXistException, PermissionDeniedException {
+    void openCollection() throws EXistException, PermissionDeniedException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         final LockTable lockTable = brokerPool.getLockManager().getLockTable();
         lockTable.setTraceStackDepth(TRACE_STACK_DEPTH);
@@ -138,7 +138,7 @@ public class NativeBrokerLockingTest {
     }
 
     @Test
-    public void openCollection_doesntExist() throws EXistException, PermissionDeniedException {
+    void openCollection_doesntExist() throws EXistException, PermissionDeniedException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         final LockTable lockTable = brokerPool.getLockManager().getLockTable();
         lockTable.setTraceStackDepth(TRACE_STACK_DEPTH);
@@ -173,7 +173,7 @@ public class NativeBrokerLockingTest {
     }
 
     @Test
-    public void getCollection() throws EXistException, PermissionDeniedException {
+    void getCollection() throws EXistException, PermissionDeniedException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         final LockTable lockTable = brokerPool.getLockManager().getLockTable();
         lockTable.setTraceStackDepth(TRACE_STACK_DEPTH);
@@ -207,7 +207,7 @@ public class NativeBrokerLockingTest {
     }
 
     @Test
-    public void getCollection_doesntExist() throws EXistException, PermissionDeniedException {
+    void getCollection_doesntExist() throws EXistException, PermissionDeniedException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         final LockTable lockTable = brokerPool.getLockManager().getLockTable();
         lockTable.setTraceStackDepth(TRACE_STACK_DEPTH);
@@ -241,7 +241,7 @@ public class NativeBrokerLockingTest {
     }
 
     @Test
-    public void getOrCreateCollection() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    void getOrCreateCollection() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         final LockTable lockTable = brokerPool.getLockManager().getLockTable();
         lockTable.setTraceStackDepth(TRACE_STACK_DEPTH);
@@ -277,7 +277,7 @@ public class NativeBrokerLockingTest {
     }
 
     @Test
-    public void moveCollection() throws EXistException, PermissionDeniedException, LockException, IOException, TriggerException {
+    void moveCollection() throws EXistException, PermissionDeniedException, LockException, IOException, TriggerException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         final LockTable lockTable = brokerPool.getLockManager().getLockTable();
         lockTable.setTraceStackDepth(TRACE_STACK_DEPTH);
@@ -313,7 +313,7 @@ public class NativeBrokerLockingTest {
     }
 
     @Test
-    public void copyEmptyCollection() throws EXistException, PermissionDeniedException, LockException, IOException, TriggerException {
+    void copyEmptyCollection() throws EXistException, PermissionDeniedException, LockException, IOException, TriggerException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         final LockTable lockTable = brokerPool.getLockManager().getLockTable();
         lockTable.setTraceStackDepth(TRACE_STACK_DEPTH);
@@ -349,7 +349,7 @@ public class NativeBrokerLockingTest {
     }
 
     @Test
-    public void removeEmptyCollection() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    void removeEmptyCollection() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         final LockTable lockTable = brokerPool.getLockManager().getLockTable();
         lockTable.setTraceStackDepth(TRACE_STACK_DEPTH);

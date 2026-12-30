@@ -22,7 +22,8 @@
 
 package org.exist.http;
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.exist.EXistException;
 import org.exist.collections.Collection;
 import org.exist.collections.triggers.TriggerException;
@@ -37,11 +38,9 @@ import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.SAXException;
 
 import jakarta.servlet.http.HttpSession;
@@ -49,15 +48,15 @@ import jakarta.servlet.http.HttpSessionEvent;
 
 import java.io.IOException;
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.easymock.EasyMock.*;
-import static org.junit.Assert.assertFalse;
-
-@RunWith(ParallelRunner.class)
+import static org.junit.jupiter.api.Assertions.assertFalse;
+@Execution(ExecutionMode.CONCURRENT)
 public class AuditTrailSessionListenerTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static final XmldbURI TEST_COLLECTION = XmldbURI.create("/db/test");
@@ -71,7 +70,7 @@ public class AuditTrailSessionListenerTest {
      * on the XQuery document when creating a session
      */
     @Test
-    public void sessionCreated() throws EXistException, PermissionDeniedException {
+    void sessionCreated() throws EXistException, PermissionDeniedException {
         final HttpSessionEvent httpSessionEvent = createMock(HttpSessionEvent.class);
         final HttpSession httpSession = createMock(HttpSession.class);
         expect(httpSessionEvent.getSession()).andReturn(httpSession);
@@ -100,7 +99,7 @@ public class AuditTrailSessionListenerTest {
      * on the XQuery document when destroying a session
      */
     @Test
-    public void sessionDestroyed() throws EXistException, PermissionDeniedException {
+    void sessionDestroyed() throws EXistException, PermissionDeniedException {
         final HttpSessionEvent httpSessionEvent = createMock(HttpSessionEvent.class);
         final HttpSession httpSession = createMock(HttpSession.class);
         expect(httpSessionEvent.getSession()).andReturn(httpSession);
@@ -124,8 +123,8 @@ public class AuditTrailSessionListenerTest {
         }
     }
 
-    @BeforeClass
-    public static void setup() throws EXistException, LockException, SAXException, PermissionDeniedException, IOException {
+    @BeforeAll
+    static void setup() throws EXistException, LockException, SAXException, PermissionDeniedException, IOException {
         storeScripts();
         System.setProperty(AuditTrailSessionListener.REGISTER_CREATE_XQUERY_SCRIPT_PROPERTY, CREATE_SCRIPT_PATH);
         System.setProperty(AuditTrailSessionListener.REGISTER_DESTROY_XQUERY_SCRIPT_PROPERTY, DESTROYED_SCRIPT_PATH);
@@ -143,8 +142,8 @@ public class AuditTrailSessionListenerTest {
         }
     }
 
-    @AfterClass
-    public static void teardown() throws TriggerException, PermissionDeniedException, EXistException, IOException {
+    @AfterAll
+    static void teardown() throws TriggerException, PermissionDeniedException, EXistException, IOException {
         System.clearProperty(AuditTrailSessionListener.REGISTER_CREATE_XQUERY_SCRIPT_PROPERTY);
         System.clearProperty(AuditTrailSessionListener.REGISTER_DESTROY_XQUERY_SCRIPT_PROPERTY);
         removeScripts();

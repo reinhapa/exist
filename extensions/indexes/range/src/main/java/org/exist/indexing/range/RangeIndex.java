@@ -38,10 +38,18 @@ import java.util.Map;
  * @author Wolfgang Meier
  */
 public class RangeIndex extends LuceneIndex {
+    /** The name of this index in the problems it reports of its configuration. */
+    static final String PROBLEM_INDEX = "range";
+
 
     protected static final Logger LOG = LogManager.getLogger(RangeIndex.class);
 
     public final static String ID = RangeIndex.class.getName();
+
+    public static final class Factory implements org.exist.indexing.IndexFactory {
+        @Override public String getDefaultId() { return "range-index"; }
+        @Override public Class<? extends org.exist.indexing.AbstractIndex> getIndexClass() { return RangeIndex.class; }
+    }
 
     /**
      * Enumeration of supported operators and optimized functions.

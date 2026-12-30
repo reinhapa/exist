@@ -8,7 +8,7 @@
 
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:vc="http://www.w3.org/2007/XMLSchema-versioning" vc:minVersion="1.1"
-           version="2.1.1">
+           version="2.16.1">
 
     <xs:include schemaLocation="schema-version-type.xsd"/>
 
@@ -17,6 +17,16 @@
         <xs:restriction base="xs:string">
             <xs:enumeration value="yes"/>
             <xs:enumeration value="no"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <!-- Memory / disk size expressed as a number followed by an optional SI suffix.
+         Accepts: plain bytes (e.g. "65536"), kilobytes ("64K"), megabytes ("48M"),
+         gigabytes ("2G"), terabytes ("1T") — case-insensitive suffix.
+         The special value "-1" is accepted to signal "disabled" or "unlimited". -->
+    <xs:simpleType name="memorySizeType">
+        <xs:restriction base="xs:string">
+            <xs:pattern value="-1|[0-9]+[KkMmGgTt]?"/>
         </xs:restriction>
     </xs:simpleType>
     
@@ -33,6 +43,20 @@
                 <xs:annotation>
                     <xs:documentation>
                         The value of the parameter
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="description" type="xs:string">
+                <xs:annotation>
+                    <xs:documentation>
+                        Optional human-readable description of the parameter's purpose.
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="enabled" type="yes_no" default="yes">
+                <xs:annotation>
+                    <xs:documentation>
+                        Set to "no" to disable this parameter without removing it from the configuration.
                     </xs:documentation>
                 </xs:annotation>
             </xs:attribute>
@@ -64,6 +88,13 @@
                                                                     </xs:documentation>
                                                                 </xs:annotation>
                                                             </xs:attribute>
+                                                            <xs:attribute name="enabled" type="yes_no" default="yes">
+                                                                <xs:annotation>
+                                                                    <xs:documentation>
+                                                                        Set to "no" to disable this trigger without removing it from the configuration.
+                                                                    </xs:documentation>
+                                                                </xs:annotation>
+                                                            </xs:attribute>
                                                         </xs:complexType>
                                                     </xs:element>
                                                 </xs:sequence>
@@ -74,14 +105,14 @@
                             </xs:element>
                             <xs:element name="pool">
                                 <xs:complexType>
-                                    <xs:attribute name="max" type="xs:integer" default="20">
+                                    <xs:attribute name="max" type="xs:positiveInteger" default="20">
                                         <xs:annotation>
                                             <xs:documentation>
                                                 Maximum number of connections allowed.
                                             </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
-                                    <xs:attribute name="min" type="xs:integer" default="1">
+                                    <xs:attribute name="min" type="xs:positiveInteger" default="1">
                                         <xs:annotation>
                                             <xs:documentation>
                                                 Minimum number of connections to keep alive.
@@ -132,6 +163,15 @@
                                             </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
+                                    <xs:attribute name="eval-cache-size" type="xs:nonNegativeInteger" default="256">
+                                        <xs:annotation>
+                                            <xs:documentation>
+                                                Number of compiled codes evaluated by util:eval with its cache flag
+                                                that each module calling it keeps for reuse, the least recently used
+                                                being discarded first. Value "0" disables keeping them.
+                                            </xs:documentation>
+                                        </xs:annotation>
+                                    </xs:attribute>
                                 </xs:complexType>
                             </xs:element>
                             <xs:element name="recovery">
@@ -151,7 +191,7 @@
                                                 it will wait until the current file buffer (32kb)
                                                 is really full. This can speed up eXist on some systems
                                                 where a file sync is an expensive operation (mainly windows
-                                                XP; not necessary on Linux). However, group-comit="yes"
+                                                XP; not necessary on Linux). However, group-commit="yes"
                                                 will increase the risk of an already committed
                                                 operation being rolled back after a database crash.
                                             </xs:documentation>
@@ -166,7 +206,7 @@
                                             </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
-                                    <xs:attribute name="size" type="xs:string" default="100M">
+                                    <xs:attribute name="size" type="memorySizeType" default="100M">
                                         <xs:annotation>
                                             <xs:documentation>
                                                 This attributes sets the maximum allowed size of the journal
@@ -267,7 +307,7 @@
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
-                        <xs:attribute name="cacheSize" type="xs:string" default="48M">
+                        <xs:attribute name="cacheSize" type="memorySizeType" default="48M">
                             <xs:annotation>
                                 <xs:documentation>
                                     The maximum amount of memory to use for database page buffers.
@@ -303,7 +343,7 @@
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
-                        <xs:attribute name="collectionCache" type="xs:string" default="24M">
+                        <xs:attribute name="collectionCache" type="memorySizeType" default="24M">
                             <xs:annotation>
                                 <xs:documentation>
                                     Maximum amount of memory (in megabytes) to use for collection caches.
@@ -342,7 +382,7 @@
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
-                        <xs:attribute name="minDiskSpace" type="xs:string" default="128M">
+                        <xs:attribute name="minDiskSpace" type="memorySizeType" default="128M">
                             <xs:annotation>
                                 <xs:documentation>
                                     The amount of disk space (in megabytes) which should be available for
@@ -449,7 +489,7 @@
                                             </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
-                                    <xs:attribute name="trace-stack-depth" type="xs:int" default="0">
+                                    <xs:attribute name="trace-stack-depth" type="xs:nonNegativeInteger" default="0">
                                         <xs:annotation>
                                             <xs:documentation>
                                                 When set above 0, this captures n frames of each threads stack that performs a try/lock/release
@@ -619,14 +659,18 @@
                                                 <xs:attribute name="flushAfter" type="xs:integer" default="300">
                                                     <xs:annotation>
                                                         <xs:documentation>
-                                                            TODO
+                                                            Number of documents to index before the n-gram index
+                                                            is flushed to disk. Higher values improve throughput
+                                                            at the cost of memory during bulk ingest.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
                                                 <xs:attribute name="n" type="xs:integer" default="3">
                                                     <xs:annotation>
                                                         <xs:documentation>
-                                                            TODO
+                                                            The n in n-gram: the number of characters per token.
+                                                            Default 3 produces trigrams, which support efficient
+                                                            substring searches via the ngram:contains() function.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
@@ -634,6 +678,13 @@
                                                     <xs:annotation>
                                                         <xs:documentation>
                                                             The buffer size
+                                                        </xs:documentation>
+                                                    </xs:annotation>
+                                                </xs:attribute>
+                                                <xs:attribute name="enabled" type="yes_no" default="yes">
+                                                    <xs:annotation>
+                                                        <xs:documentation>
+                                                            Set to "no" to disable this index module without removing it from the configuration.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
@@ -650,21 +701,25 @@
                                                 <xs:attribute name="path" type="xs:string" use="optional">
                                                     <xs:annotation>
                                                         <xs:documentation>
-                                                            TODO
+                                                            XPath expression to the node to index (e.g. "//book/title").
+                                                            Mutually exclusive with qname.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
                                                 <xs:attribute name="qname" type="xs:string" use="optional">
                                                     <xs:annotation>
                                                         <xs:documentation>
-                                                            TODO
+                                                            Qualified name of the element or attribute to index
+                                                            (e.g. "title" or "@id"). Mutually exclusive with path.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
-                                                <xs:attribute name="type" type="xs:anySimpleType">
+                                                <xs:attribute name="type" type="xs:string">
                                                     <xs:annotation>
                                                         <xs:documentation>
-                                                            TODO
+                                                            XQuery/XML Schema type to cast node values to when indexing
+                                                            (e.g. "xs:integer", "xs:dateTime"). Determines the comparison
+                                                            semantics available on this index.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
@@ -690,6 +745,19 @@
                                     not be indexed in the DOM file. This has only an effect when
                                     retrieving query results or for some types of XPath subexpressions,
                                     like equality comparisons.
+                                </xs:documentation>
+                            </xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="index-scan-limit" type="xs:nonNegativeInteger" default="64">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    The most records a lookup of a node by its id reads from the nearest
+                                    entry in the DOM index before it. A run of more records without an
+                                    entry is cut by an extra entry, an anchor, so that finding a node
+                                    that is not indexed by index-depth does not depend on the shape of
+                                    the document. 0 means no anchors. Only newly stored documents, and
+                                    documents whose DOM index is rebuilt by a reindex that stores, get
+                                    anchors.
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
@@ -798,7 +866,7 @@
                                             </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
-                                    <xs:attribute name="period" type="xs:string" use="optional">
+                                    <xs:attribute name="period" type="xs:positiveInteger" use="optional">
                                         <xs:annotation>
                                             <xs:documentation>
                                                 Can be used to define an explicit period for firing the job instead
@@ -820,6 +888,13 @@
                                             <xs:documentation>
                                                 Can be used with a period to define for how many periods a job should be
                                                 executed. If unspecified jobs will repeat for every period indefinitely.
+                                            </xs:documentation>
+                                        </xs:annotation>
+                                    </xs:attribute>
+                                    <xs:attribute name="enabled" type="yes_no" default="yes">
+                                        <xs:annotation>
+                                            <xs:documentation>
+                                                Set to "no" to disable this job without removing it from the configuration.
                                             </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
@@ -853,6 +928,13 @@
                                                                     </xs:documentation>
                                                                 </xs:annotation>
                                                             </xs:attribute>
+                                                            <xs:attribute name="enabled" type="yes_no" default="yes">
+                                                                <xs:annotation>
+                                                                    <xs:documentation>
+                                                                        Set to "no" to disable this feature flag without removing it from the configuration.
+                                                                    </xs:documentation>
+                                                                </xs:annotation>
+                                                            </xs:attribute>
                                                         </xs:complexType>
                                                     </xs:element>
                                                 </xs:sequence>
@@ -883,6 +965,13 @@
                                                                     </xs:documentation>
                                                                 </xs:annotation>
                                                             </xs:attribute>
+                                                            <xs:attribute name="enabled" type="yes_no" default="yes">
+                                                                <xs:annotation>
+                                                                    <xs:documentation>
+                                                                        Set to "no" to disable this property without removing it from the configuration.
+                                                                    </xs:documentation>
+                                                                </xs:annotation>
+                                                            </xs:attribute>
                                                         </xs:complexType>
                                                     </xs:element>
                                                 </xs:sequence>
@@ -904,6 +993,13 @@
                                                                 <xs:annotation>
                                                                     <xs:documentation>
                                                                         The value of the feature flag
+                                                                    </xs:documentation>
+                                                                </xs:annotation>
+                                                            </xs:attribute>
+                                                            <xs:attribute name="enabled" type="yes_no" default="yes">
+                                                                <xs:annotation>
+                                                                    <xs:documentation>
+                                                                        Set to "no" to disable this feature flag without removing it from the configuration.
                                                                     </xs:documentation>
                                                                 </xs:annotation>
                                                             </xs:attribute>
@@ -983,16 +1079,11 @@
                         <xs:attribute name="omit-xml-declaration" type="yes_no" default="yes">
                             <xs:annotation>
                                 <xs:documentation>
-                                    Should the XML Declaration for a document be serialized
-                                    if it is present?
-                                </xs:documentation>
-                            </xs:annotation>
-                        </xs:attribute>
-                        <xs:attribute name="omit-original-xml-declaration" type="yes_no" default="no">
-                            <xs:annotation>
-                                <xs:documentation>
-                                    Should the original persisted XML Declaration for a document be serialized
-                                    if it is present?
+                                    Should the XML Declaration be omitted when serializing a document?
+                                    If not omitted, the persisted XML Declaration of the document is
+                                    used if present, otherwise a default XML Declaration with version
+                                    "1.0" and encoding "UTF-8" is generated. The version, encoding and
+                                    standalone serialization parameters take precedence over both.
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
@@ -1098,13 +1189,35 @@
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
-                        <xs:attribute name="caching" type="xs:string">
+                        <xs:attribute name="caching" type="yes_no" default="yes">
                             <xs:annotation>
                                 <xs:documentation>
-                                    You can enable or disable xsl caching by this option.
-                                    This option is set to "yes" by default.
+                                    Set to "no" to disable XSL stylesheet caching.
                                 </xs:documentation>
                             </xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="submission" default="authenticated">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    Who may name a stylesheet with a request for a document and have the
+                                    server run it: the _xsl parameter of the REST server, also when it asks
+                                    for the stylesheet which the document names itself, and the stylesheet
+                                    and process-xsl-pi parameters of the XML-RPC API. A transformation which
+                                    a query starts is not affected.
+                                    "disabled", "enabled" or "authenticated", as for the submission
+                                    attribute of xquery.
+                                    The REST and the XML-RPC servlet can be restricted further with their
+                                    xsl-submission parameter in web.xml; a servlet never allows more than
+                                    what is set here.
+                                </xs:documentation>
+                            </xs:annotation>
+                            <xs:simpleType>
+                                <xs:restriction base="xs:string">
+                                    <xs:enumeration value="disabled"/>
+                                    <xs:enumeration value="enabled"/>
+                                    <xs:enumeration value="authenticated"/>
+                                </xs:restriction>
+                            </xs:simpleType>
                         </xs:attribute>
                     </xs:complexType>
                 </xs:element>
@@ -1129,6 +1242,17 @@
                                 </xs:complexType>
                             </xs:element>
                             <xs:element name="grammar-cache">
+                                <xs:annotation>
+                                    <xs:documentation>
+                                        The cache of compiled XSD and DTD grammars. A cached grammar is not refreshed
+                                        when its DTD or schema changes, and the lifetime of an entry is renewed each
+                                        time it is used, so an entry that is in use does not expire. After editing a
+                                        DTD or schema that has been used, call validation:clear-grammar-cache() to have
+                                        it read again. A DTD whose grammar is never cached (it declares a notation, or
+                                        an unparsed or external general entity) is read again for every document, and
+                                        needs no clearing.
+                                    </xs:documentation>
+                                </xs:annotation>
                                 <xs:complexType>
                                     <xs:attribute name="size">
                                         <xs:annotation>
@@ -1167,7 +1291,13 @@
                                     can validate against both: schemas and DTDs.
                                     <p/>
                                     Possible values: "yes", "no", "auto". "auto" will leave validation
-                                    to the parser.
+                                    to the parser. If the element or its mode is missing, "auto" is used.
+                                    <p/>
+                                    This is the mode of the server. It applies to every collection whose
+                                    configuration (collection.xconf) does not set a validation mode of its own;
+                                    a mode set in a collection configuration takes precedence for that collection
+                                    and the collections below it. With "yes", every document that has neither a
+                                    schema nor a DOCTYPE is rejected, collection configuration documents included.
                                 </xs:documentation>
                             </xs:annotation>
                             <xs:simpleType>
@@ -1196,21 +1326,34 @@
                                                 <xs:attribute name="class" type="xs:string">
                                                     <xs:annotation>
                                                         <xs:documentation>
-                                                            TODO
+                                                            Fully-qualified class name of the Java module implementation.
+                                                            The class must implement org.exist.xquery.Module.
+                                                            Mutually exclusive with src.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
                                                 <xs:attribute name="uri" type="xs:anyURI">
                                                     <xs:annotation>
                                                         <xs:documentation>
-                                                            TODO
+                                                            Namespace URI that this module is bound to
+                                                            (e.g. "http://exist-db.org/xquery/math").
+                                                            Must match the URI declared inside the module source.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
                                                 <xs:attribute name="src" type="xs:string">
                                                     <xs:annotation>
                                                         <xs:documentation>
-                                                            TODO
+                                                            Path to an XQuery library module source file.
+                                                            Used instead of class for XQuery-implemented modules.
+                                                            Mutually exclusive with class.
+                                                        </xs:documentation>
+                                                    </xs:annotation>
+                                                </xs:attribute>
+                                                <xs:attribute name="enabled" type="yes_no" default="yes">
+                                                    <xs:annotation>
+                                                        <xs:documentation>
+                                                            Set to "no" to disable this module without removing it from the configuration.
                                                         </xs:documentation>
                                                     </xs:annotation>
                                                 </xs:attribute>
@@ -1252,27 +1395,29 @@
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
-                        <xs:attribute name="raise-error-on-failed-retrieval" type="yes_no" default="no">
+                        <xs:attribute name="raise-error-on-failed-retrieval" type="yes_no" default="yes">
                             <xs:annotation>
                                 <xs:documentation>
-                                    When set to "strict", eXist will not use a range index unless all
-                                    collections in the context sequence define it. When set to
-                                    "always", the query engine will still use an index, even if only
-                                    one collection has it defined. It thus leaves it to the user to
-                                    properly define indexes and if you forget to specify an index on
-                                    a particular collection, it will be missing in the results.
+                                    Set to "yes" (default) if a call to doc(), collection() or
+                                    xmldb:xcollection() should raise an error (FODC0002) when an
+                                    XML resource or collection cannot be retrieved, as required by
+                                    the XQuery and XPath Functions specification.
+                                    Set to "no" if such a call should return an empty sequence
+                                    instead. This is a legacy option for applications that test for
+                                    the existence of a resource with doc() or collection(); use
+                                    doc-available() or xmldb:collection-available() instead.
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
                         <xs:attribute name="enforce-index-use" default="strict">
                             <xs:annotation>
                                 <xs:documentation>
-                                    Set to "yes" if a call to doc(), xmldb:document(), collection() or
-                                    xmldb:xcollection() should raise an error (FODC0002) when an
-                                    XML resource can not be retrieved.
-                                    Set to "no" if a call to doc(), xmldb:document(), collection() or
-                                    xmldb:xcollection() should return an empty sequence when an
-                                    XML resource can not be retrieved.
+                                    Controls whether range indexes must be defined on all collections
+                                    in the context sequence before the query engine will use them.
+                                    "strict" — the index is used only if every collection in the context
+                                    defines it; otherwise the engine falls back to a full scan.
+                                    "always" — the engine uses an available index even if only some
+                                    collections define it; results may be incomplete if others lack the index.
                                 </xs:documentation>
                             </xs:annotation>
                             <xs:simpleType>
@@ -1282,10 +1427,93 @@
                                 </xs:restriction>
                             </xs:simpleType>
                         </xs:attribute>
+                        <xs:attribute name="resolve-namespace-as-url" type="yes_no" default="no">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    Set to "yes" to let a module import that has no location hint, no package
+                                    in the EXPath repository and no static mapping fetch the module namespace
+                                    URI itself over the network (e.g. http, https). Set to "no" (default) to
+                                    raise XQST0059 without network access. This only affects http, https and
+                                    ftp namespaces (also inside a jar URI); any other namespace is tried as a
+                                    location as before.
+                                </xs:documentation>
+                            </xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="url-connect-timeout" type="xs:nonNegativeInteger" default="10000">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    Connect timeout in milliseconds when reading a module, document or text
+                                    from a URL (e.g. an http location hint, doc(), unparsed-text()).
+                                    0 means no timeout.
+                                </xs:documentation>
+                            </xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="url-read-timeout" type="xs:nonNegativeInteger" default="30000">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    Read timeout in milliseconds when reading a module, document or text
+                                    from a URL: the longest wait for data between two reads, not a limit
+                                    on the whole transfer. 0 means no timeout.
+                                </xs:documentation>
+                            </xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="submission" default="authenticated">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    Who may submit an XQuery and have it executed: the text of a query which
+                                    comes with a request to the REST server, to the XML-RPC API, to the
+                                    WebSocket endpoint /ws/eval, or to an application which evaluates what
+                                    it is sent. Executing a query which is
+                                    stored in the database is not affected.
+                                    "disabled" — nobody.
+                                    "enabled" — everybody, including guest.
+                                    "authenticated" — any user who is logged in, not guest.
+                                    The REST and the XML-RPC servlet can be restricted further with their
+                                    xquery-submission parameter in web.xml; a servlet never allows more than
+                                    what is set here.
+                                </xs:documentation>
+                            </xs:annotation>
+                            <xs:simpleType>
+                                <xs:restriction base="xs:string">
+                                    <xs:enumeration value="disabled"/>
+                                    <xs:enumeration value="enabled"/>
+                                    <xs:enumeration value="authenticated"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:attribute>
+                        <xs:attribute name="network-access-group" type="xs:string">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    The name of the group whose members may let the server connect to a remote
+                                    URL (e.g. http, https): fetch a stylesheet, a document or a text from it, or
+                                    send a request to it with the HTTP client module, whatever the method.
+                                    Members of the dba group always may. The group is created at startup,
+                                    without members, if it does not exist; the distribution names "system-network".
+                                    Missing, empty, "dba" or "guest" — only members of the dba group may.
+                                    The file system of the server is for members of the dba group only,
+                                    whatever this is set to.
+                                </xs:documentation>
+                            </xs:annotation>
+                        </xs:attribute>
                     </xs:complexType>
                 </xs:element>
                 <xs:element name="xupdate">
                     <xs:complexType>
+                        <xs:attribute name="submission" default="authenticated">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    Who may submit an XUpdate and have it executed: "disabled", "enabled" or
+                                    "authenticated", as for the submission attribute of xquery.
+                                </xs:documentation>
+                            </xs:annotation>
+                            <xs:simpleType>
+                                <xs:restriction base="xs:string">
+                                    <xs:enumeration value="disabled"/>
+                                    <xs:enumeration value="enabled"/>
+                                    <xs:enumeration value="authenticated"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:attribute>
                         <xs:attribute name="allowed-fragmentation" type="xs:integer" default="5">
                             <xs:annotation>
                                 <xs:documentation>
@@ -1308,7 +1536,9 @@
                         <xs:attribute name="growth-factor" type="xs:integer" default="20">
                             <xs:annotation>
                                 <xs:documentation>
-                                    TODO
+                                    Percentage by which the DOM storage file grows when it needs to
+                                    be expanded to accommodate new data. A value of 20 means the
+                                    file grows by 20% of its current size each time it is extended.
                                 </xs:documentation>
                             </xs:annotation>
                         </xs:attribute>
@@ -1347,7 +1577,7 @@
                                     </xs:documentation>
                                 </xs:annotation>
                                 <xs:complexType>
-                                    <xs:attribute name="in-memory-size" type="xs:integer" default="4196">
+                                    <xs:attribute name="in-memory-size" type="xs:integer" default="4096">
                                      <xs:annotation>
                                          <xs:documentation>
                                              Defines the maximum amount of bytes stored in memory for each content file instance.
@@ -1385,9 +1615,30 @@
                 <xs:element name="vector-models" minOccurs="0">
                     <xs:annotation>
                         <xs:documentation>
-                            Global vector embedding model registry. When vector-field or vector:embed
-                            omits model-path, the registry supplies path and dimension. Add models
-                            here to use custom or additional embedding models.
+                            Global vector embedding model registry used by the vector extension
+                            (extensions/vector). Requires the vector extension JAR on the classpath
+                            and the vector XQuery module enabled in &lt;builtin-modules&gt;.
+
+                            This registry maps short model identifiers to their resolved path and
+                            embedding dimension. When a collection.xconf &lt;vector-field&gt; element
+                            or a vector:embed() / vector:embed-batch() call omits the model-path
+                            parameter, the registry resolves path and dimension from the matching
+                            &lt;model id="..."&gt; entry here. If no entry matches, the runtime falls
+                            back to looking for a directory named "onnx-models/{model-id}" under
+                            $EXIST_HOME.
+
+                            Registered models are enumerable at query time via vector:models().
+
+                            Example — register a local ONNX model and an OpenAI API endpoint:
+
+                                &lt;vector-models enabled="yes"&gt;
+                                    &lt;model id="all-MiniLM-L6-v2"
+                                           path="onnx-models/all-MiniLM-L6-v2"
+                                           dimension="384"/&gt;
+                                    &lt;model id="text-embedding-3-small"
+                                           path="https://api.openai.com/v1"
+                                           dimension="1536"/&gt;
+                                &lt;/vector-models&gt;
                         </xs:documentation>
                     </xs:annotation>
                     <xs:complexType>
@@ -1396,22 +1647,69 @@
                                 <xs:complexType>
                                     <xs:attribute name="id" type="xs:string" use="required">
                                         <xs:annotation>
-                                            <xs:documentation>Model identifier (e.g. all-MiniLM-L6-v2)</xs:documentation>
+                                            <xs:documentation>
+                                                Short identifier for this model. Must match the value
+                                                used in collection.xconf &lt;vector-field model="..."&gt;
+                                                and in vector:embed($text, $model-id, ...) calls.
+                                                Typical values: "all-MiniLM-L6-v2", "multilingual-e5-large",
+                                                "text-embedding-3-small".
+                                            </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
                                     <xs:attribute name="path" type="xs:string" use="required">
                                         <xs:annotation>
-                                            <xs:documentation>Local path or HuggingFace/API URL</xs:documentation>
+                                            <xs:documentation>
+                                                Location of the embedding model. Three forms are accepted:
+
+                                                1. Relative path — resolved against $EXIST_HOME. The
+                                                   directory must contain model.onnx and tokenizer.json.
+                                                   Example: "onnx-models/all-MiniLM-L6-v2"
+
+                                                2. Absolute path — e.g. "/opt/models/all-MiniLM-L6-v2".
+                                                   Same layout requirements as relative paths.
+
+                                                3. HTTP API base URL — for OpenAI-compatible embedding
+                                                   APIs (OpenAI, Azure OpenAI, local proxies such as
+                                                   Ollama). The runtime appends /embeddings to the base
+                                                   URL and authenticates via the OPENAI_API_KEY
+                                                   environment variable (or the apiKey parameter of
+                                                   vector:embed).
+                                                   Example: "https://api.openai.com/v1"
+                                            </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
-                                    <xs:attribute name="dimension" type="xs:integer" use="optional">
+                                    <xs:attribute name="dimension" type="xs:positiveInteger" use="optional">
                                         <xs:annotation>
-                                            <xs:documentation>Embedding dimension (default 384)</xs:documentation>
+                                            <xs:documentation>
+                                                Number of float32 values in the output embedding vector.
+                                                Must match the actual model output dimension; used to size
+                                                the Lucene KNN field and validate embeddings at index time.
+
+                                                Defaults to 384 when omitted.
+
+                                                Common values:
+                                                  384  — all-MiniLM-L6-v2, paraphrase-MiniLM-L6-v2
+                                                  768  — multilingual-e5-base, BERT-base variants
+                                                  1024 — multilingual-e5-large
+                                                  1536 — text-embedding-3-small (OpenAI)
+                                                  3072 — text-embedding-3-large (OpenAI)
+                                            </xs:documentation>
                                         </xs:annotation>
                                     </xs:attribute>
                                 </xs:complexType>
                             </xs:element>
                         </xs:sequence>
+                        <xs:attribute name="enabled" type="yes_no" default="yes">
+                            <xs:annotation>
+                                <xs:documentation>
+                                    Set to "no" to disable the vector model registry without removing
+                                    it from the configuration. When disabled, vector-field and vector:embed
+                                    will not resolve model IDs via this registry; calls that rely on
+                                    registry-supplied paths or dimensions will fall back to the
+                                    $EXIST_HOME/onnx-models/{model-id} default location.
+                                </xs:documentation>
+                            </xs:annotation>
+                        </xs:attribute>
                     </xs:complexType>
                 </xs:element>
             </xs:sequence>

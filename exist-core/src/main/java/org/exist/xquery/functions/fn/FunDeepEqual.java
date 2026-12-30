@@ -55,7 +55,7 @@ import org.exist.xquery.value.Type;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.stream.XMLStreamException;
 import java.io.IOException;
 
@@ -108,7 +108,7 @@ public class FunDeepEqual extends CollatingFunction {
     }
 
     public int getDependencies() {
-        return Dependency.CONTEXT_SET | Dependency.CONTEXT_ITEM;
+        return Dependency.CONTEXT_SET | Dependency.CONTEXT_ITEM | focusDependencies();
     }
 
     public Sequence eval(Sequence contextSequence, Item contextItem)

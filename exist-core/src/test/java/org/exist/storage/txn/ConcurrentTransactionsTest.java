@@ -46,13 +46,16 @@ import org.exist.util.InputStreamSupplierInputSource;
 import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.xmldb.XmldbURI;
-import org.junit.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.util.Optional;
 import java.util.concurrent.*;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 import static org.exist.test.TransactionTestDSL.ExecutionListener;
 import static org.exist.test.TransactionTestDSL.NULL_SCHEDULE_LISTENER;
@@ -60,9 +63,9 @@ import static org.exist.test.TransactionTestDSL.STD_OUT_SCHEDULE_LISTENER;
 import static org.exist.test.TransactionTestDSL.TransactionOperation.*;
 import static org.exist.test.TransactionTestDSL.TransactionScheduleBuilder.biSchedule;
 import static org.exist.test.TestConstants.TEST_COLLECTION_URI;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.exist.samples.Samples.SAMPLES;
 
 /**
@@ -75,7 +78,7 @@ import static org.exist.samples.Samples.SAMPLES;
  */
 public class ConcurrentTransactionsTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     // flip this to `true` if you want to see a trace of the transaction schedule execution on Standard Out
@@ -83,7 +86,7 @@ public class ConcurrentTransactionsTest {
     private static final ExecutionListener EXECUTION_LISTENER = DEBUG_TRACING ? STD_OUT_SCHEDULE_LISTENER : NULL_SCHEDULE_LISTENER;
 
     @Test
-    public void getDocuments() throws ExecutionException, InterruptedException {
+    void getDocuments() throws ExecutionException, InterruptedException {
         final String documentUri = "/db/test/hamlet.xml";
 
         final Tuple2<DocumentImpl, DocumentImpl> result = biSchedule()
@@ -103,7 +106,7 @@ public class ConcurrentTransactionsTest {
     }
 
     @Test
-    public void getDeleteUpdate() throws ExecutionException, InterruptedException {
+    void getDeleteUpdate() throws ExecutionException, InterruptedException {
         final String documentUri = "/db/test/hamlet.xml";
 
         final Tuple2<Void, Void> result = biSchedule()
@@ -119,7 +122,7 @@ public class ConcurrentTransactionsTest {
     }
 
     @Test
-    public void delete_read() throws ExecutionException, InterruptedException {
+    void delete_read() throws ExecutionException, InterruptedException {
         final String documentUri = "/db/test/hamlet.xml";
 
         final Tuple2<Void, DocumentImpl> result = biSchedule()
@@ -129,14 +132,14 @@ public class ConcurrentTransactionsTest {
                 .build()
             .execute(existEmbeddedServer.getBrokerPool(), EXECUTION_LISTENER);
 
-        assertNull(null, result._1);
+        assertNull(result._1);
 
         // NOTE: This is null because eXist-db has no real transaction isolation (allows dirty reads), the document delete by t1, is seen by t2 even though t2 started before t1 committed
-        assertNull(null, result._2);  // should be null as document was deleted!
+        assertNull(result._2);  // should be null as document was deleted!
     }
 
     @Test
-    public void delete_commit_read() throws ExecutionException, InterruptedException {
+    void delete_commit_read() throws ExecutionException, InterruptedException {
         final String documentUri = "/db/test/hamlet.xml";
 
         final Tuple2<Void, DocumentImpl> result = biSchedule()
@@ -156,7 +159,7 @@ public class ConcurrentTransactionsTest {
      * made by the transaction.
      */
     @Test
-    public void delete_abort_read() throws ExecutionException, InterruptedException {
+    void delete_abort_read() throws ExecutionException, InterruptedException {
         final String documentUri = "/db/test/hamlet.xml";
 
         final Tuple2<Void, DocumentImpl> result = biSchedule()
@@ -173,8 +176,8 @@ public class ConcurrentTransactionsTest {
 //        assertEquals(documentUri, result._2.getURI().getCollectionPath());  // should not be null as transaction T1 was aborted!
     }
 
-    @Before
-    public void setupDocs() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException, URISyntaxException {
+    @BeforeEach
+    void setupDocs() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException, URISyntaxException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager transact = pool.getTransactionManager();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
@@ -190,8 +193,8 @@ public class ConcurrentTransactionsTest {
         }
     }
 
-    @After
-    public void removeDocs() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterEach
+    void removeDocs() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager transact = pool.getTransactionManager();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));

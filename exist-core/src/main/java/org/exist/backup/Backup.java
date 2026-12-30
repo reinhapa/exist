@@ -42,7 +42,7 @@ import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.*;
 import org.xmldb.api.modules.XMLResource;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.swing.*;
 import javax.xml.transform.OutputKeys;
 import java.awt.*;
@@ -270,6 +270,7 @@ public class Backup {
 
         current.setProperty(OutputKeys.ENCODING, defaultOutputProperties.getProperty(OutputKeys.ENCODING));
         current.setProperty(OutputKeys.INDENT, defaultOutputProperties.getProperty(OutputKeys.INDENT));
+        current.setProperty(OutputKeys.OMIT_XML_DECLARATION, defaultOutputProperties.getProperty(OutputKeys.OMIT_XML_DECLARATION));
         current.setProperty(EXistOutputKeys.EXPAND_XINCLUDES, defaultOutputProperties.getProperty(EXistOutputKeys.EXPAND_XINCLUDES));
         current.setProperty(EXistOutputKeys.PROCESS_XSL_PI, defaultOutputProperties.getProperty(EXistOutputKeys.PROCESS_XSL_PI));
 
@@ -367,20 +368,20 @@ public class Backup {
                     }
 
                     final OutputStream os;
-                    if (resource instanceof ExtendedResource) {
+                    if (resource instanceof ExtendedResource extendedResource) {
                         if (deduplicateBlobs && resource instanceof EXistBinaryResource binaryResource) {
                             // only add distinct blobs to the Blob Store once!
                             final String blobId = binaryResource.getBlobId().toString();
                             if (!seenBlobIds.contains(blobId)) {
                                 os = output.newBlobEntry(blobId);
-                                ((ExtendedResource) resource).getContentIntoAStream(os);
+                                extendedResource.getContentIntoAStream(os);
                                 output.closeEntry();
 
                                 seenBlobIds.add(blobId);
                             }
                         } else {
                             os = output.newEntry(filename);
-                            ((ExtendedResource) resource).getContentIntoAStream(os);
+                            extendedResource.getContentIntoAStream(os);
                             output.closeEntry();
                         }
                     } else {

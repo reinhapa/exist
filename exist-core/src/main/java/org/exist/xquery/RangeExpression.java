@@ -29,7 +29,7 @@ import org.exist.xquery.value.NumericValue;
 import org.exist.xquery.value.Sequence;
 import org.exist.xquery.value.Type;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An XQuery range expression, like "1 to 10".
@@ -44,6 +44,11 @@ public class RangeExpression extends PathExpr {
         super(context);
         start = startExpr;
         end = endExpr;
+    }
+
+    @Override
+    public int getDependencies() {
+        return super.getDependencies() | Dependency.focusOf(start, end);
     }
 
     public void analyze(AnalyzeContextInfo contextInfo) throws XPathException {

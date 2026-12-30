@@ -22,13 +22,13 @@
 
 package org.exist.dom.memtree;
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.apache.xerces.dom.AttrNSImpl;
 import org.exist.Namespaces;
 import org.exist.util.ExistSAXParserFactory;
+import org.junit.jupiter.api.Test;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
-import org.junit.Test;
-import org.junit.runner.RunWith;
 import org.w3c.dom.*;
 import org.xml.sax.*;
 
@@ -37,15 +37,17 @@ import javax.xml.parsers.*;
 import java.io.IOException;
 import java.io.InputStream;
 
-import static junit.framework.TestCase.assertTrue;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * @author Adam Retter <adam@evolvedbinary.com>
  */
-@RunWith(ParallelRunner.class)
-public class DocumentImplTest {
+@Execution(ExecutionMode.CONCURRENT)
+class DocumentImplTest {
 
     private static final String DOC_WITH_NAMESPACES =
             """
@@ -54,7 +56,7 @@ public class DocumentImplTest {
             </repo:meta>""";
 
     @Test
-    public void checkNamespaces_xerces() throws IOException, ParserConfigurationException, SAXException {
+    void checkNamespaces_xerces() throws IOException, ParserConfigurationException, SAXException {
         final Document doc;
         try(final InputStream is = new UnsynchronizedByteArrayInputStream(DOC_WITH_NAMESPACES.getBytes(UTF_8))) {
             doc = parseXerces(is);
@@ -68,16 +70,16 @@ public class DocumentImplTest {
 
         final Attr attr1 = (Attr)attrs.item(index++);
         assertEquals(Node.ATTRIBUTE_NODE, attr1.getNodeType());
-        assertTrue(attr1 instanceof AttrNSImpl);
+        assertInstanceOf(AttrNSImpl.class, attr1);
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE_NS_URI, attr1.getNamespaceURI());
-        assertEquals(null, attr1.getPrefix());
+        assertNull(attr1.getPrefix());
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE, attr1.getLocalName());
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE, attr1.getNodeName());
         assertEquals("http://exist-db.org/xquery/repo", attr1.getValue());
 
         final Attr attr2 = (Attr)attrs.item(index++);
         assertEquals(Node.ATTRIBUTE_NODE, attr2.getNodeType());
-        assertTrue(attr2 instanceof AttrNSImpl);
+        assertInstanceOf(AttrNSImpl.class, attr2);
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE_NS_URI, attr2.getNamespaceURI());
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE, attr2.getPrefix());
         assertEquals("repo", attr2.getLocalName());
@@ -87,7 +89,7 @@ public class DocumentImplTest {
     }
 
     @Test
-    public void checkNamespaces_saxon() throws IOException, ParserConfigurationException, SAXException, IllegalAccessException, InstantiationException, ClassNotFoundException {
+    void checkNamespaces_saxon() throws IOException, ParserConfigurationException, SAXException, IllegalAccessException, InstantiationException, ClassNotFoundException {
         final Document doc;
         try(final InputStream is = new UnsynchronizedByteArrayInputStream(DOC_WITH_NAMESPACES.getBytes(UTF_8))) {
             doc = parseSaxon(is);
@@ -103,7 +105,7 @@ public class DocumentImplTest {
         final Attr attr1 = (Attr)attrs.item(index++);
         assertEquals(Node.ATTRIBUTE_NODE, attr1.getNodeType());
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE_NS_URI, attr1.getNamespaceURI());
-        assertEquals(null, attr1.getPrefix());
+        assertNull(attr1.getPrefix());
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE, attr1.getLocalName());
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE, attr1.getNodeName());
         assertEquals("http://exist-db.org/xquery/repo", attr1.getValue());
@@ -118,7 +120,7 @@ public class DocumentImplTest {
     }
 
     @Test
-    public void checkNamespaces_exist() throws IOException, SAXException, ParserConfigurationException {
+    void checkNamespaces_exist() throws IOException, SAXException, ParserConfigurationException {
         final DocumentImpl doc;
         try(final InputStream is = new UnsynchronizedByteArrayInputStream(DOC_WITH_NAMESPACES.getBytes(UTF_8))) {
             doc = parseExist(is);
@@ -133,9 +135,9 @@ public class DocumentImplTest {
 
         final Attr attr1 = (Attr)attrs.item(index++);
         assertEquals(NodeImpl.NAMESPACE_NODE, attr1.getNodeType());
-        assertTrue(attr1 instanceof NamespaceNode);
+        assertInstanceOf(NamespaceNode.class, attr1);
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE_NS_URI, attr1.getNamespaceURI());
-        assertEquals(null, attr1.getPrefix());
+        assertNull(attr1.getPrefix());
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE, attr1.getLocalName());
         assertEquals(XMLConstants.XMLNS_ATTRIBUTE, attr1.getNodeName());
         assertEquals("http://exist-db.org/xquery/repo", attr1.getValue());

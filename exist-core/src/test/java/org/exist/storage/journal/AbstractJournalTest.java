@@ -57,10 +57,9 @@ import org.exist.test.TestConstants;
 import org.exist.util.*;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
-import org.junit.Ignore;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
@@ -69,11 +68,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static org.exist.storage.NativeBroker.COLLECTIONS_DBX_ID;
 import static org.exist.util.ByteConversion.byteToInt;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Tests to check that the correct entries
@@ -87,18 +87,22 @@ public abstract class AbstractJournalTest<T> {
     protected static final boolean COMMIT = true;
     protected static final boolean NO_COMMIT = false;
 
-    protected static final int FIRST_USABLE_DOC_ID = 5;
-    protected static final int FIRST_USABLE_PAGE = 5;
+    /**
+     * The first document id after those of the documents a new database stores at startup,
+     * among them the group named by network-access-group in the test conf.xml.
+     */
+    protected static final int FIRST_USABLE_DOC_ID = 6;
+    protected static final int FIRST_USABLE_PAGE = 6; // after the pages of the documents a new database stores at startup
 
     /**
      * We set useTemporaryStorage=true for ExistEmbeddedServer
      * so that each test runs on its own data directory.
      */
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer =
             new ExistEmbeddedServer(true, true);
 
-    @After
+    @AfterEach
     public void tearDown() {
         BrokerPool.FORCE_CORRUPTION = false;
     }
@@ -933,9 +937,10 @@ public abstract class AbstractJournalTest<T> {
      * The history created by this test, should never be created within by a single thread unless
      * due to a programming mistake.
      *
-     * It is currently possible to create such a non-recoverable history between threads
-     * for a single resource, however that must be solved by improved locking of resources
-     * e.g. keeping resource locks for the duration of a transaction.
+     * Such a non-recoverable history can be created between threads for a single resource,
+     * unless the resource's lock is kept for the duration of the transaction; transactions which
+     * store or remove a single resource through an API now do so, see
+     * {@link org.exist.storage.ConcurrentReplaceThenDeleteRecoveryTest}.
      *
      * This test creates the journal history (repetitively):
      *
@@ -964,7 +969,7 @@ public abstract class AbstractJournalTest<T> {
      *
      * Step R3 will leaves the database in an inconsistent state (i.e. A != null).
      */
-    @Ignore("Only possible from a single-thread by programming error. Journal is not expected to recover such cases!")
+    @Disabled("Recovery can't restore this history, so it must not be created: a transaction that stores or removes a single document through an API holds the document's WRITE_LOCK until it ends, see ConcurrentReplaceThenDeleteRecoveryTest")
     @Test
     public void replaceSameContentWithoutCommitThenDelete_isRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, NoSuchFieldException, IllegalAccessException, InterruptedException {
@@ -1032,9 +1037,10 @@ public abstract class AbstractJournalTest<T> {
      * The history created by this test, should never be created within by a single thread unless
      * due to a programming mistake.
      *
-     * It is currently possible to create such a non-recoverable history between threads
-     * for a single resource, however that must be solved by improved locking of resources
-     * e.g. keeping resource locks for the duration of a transaction.
+     * Such a non-recoverable history can be created between threads for a single resource,
+     * unless the resource's lock is kept for the duration of the transaction; transactions which
+     * store or remove a single resource through an API now do so, see
+     * {@link org.exist.storage.ConcurrentReplaceThenDeleteRecoveryTest}.
      *
      * This test creates the journal history (repetitively):
      *
@@ -1063,7 +1069,7 @@ public abstract class AbstractJournalTest<T> {
      *
      * Step R3 will leaves the database in an inconsistent state (i.e. A != null).
      */
-    @Ignore("Only possible from a single-thread by programming error. Journal is not expected to recover such cases!")
+    @Disabled("Recovery can't restore this history, so it must not be created: a transaction that stores or removes a single document through an API holds the document's WRITE_LOCK until it ends, see ConcurrentReplaceThenDeleteRecoveryTest")
     @Test
     public void replaceDifferentContentWithoutCommitThenDelete_isRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, NoSuchFieldException, IllegalAccessException, InterruptedException {
@@ -1580,9 +1586,9 @@ public abstract class AbstractJournalTest<T> {
             try (final LockedDocument lockedDoc = broker.getXMLResource(uri, Lock.LockMode.READ_LOCK)) {
 
                 if (!shouldExist) {
-                    assertNull("Document should not exist in the database: " + uri, lockedDoc);
+                    assertNull(lockedDoc, "Document should not exist in the database: " + uri);
                 } else {
-                    assertNotNull("Document does not exist in the database: " + uri, lockedDoc);
+                    assertNotNull(lockedDoc, "Document does not exist in the database: " + uri);
 
                     readAndVerify(broker, lockedDoc.getDocument(), file, dbFilename);
                 }

@@ -26,54 +26,55 @@
  */
 package org.exist.extensions.exquery.restxq.impl;
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.exist.xmldb.XmldbURI;
-import static org.junit.Assert.assertEquals;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Tests for ResourceFunctionFactory
  * 
  * @author <a href="mailto:adam.retter@googlemail.com">Adam Retter</a>
  */
-@RunWith(ParallelRunner.class)
-public class ExistXqueryRegistryTest {
-    
+@Execution(ExecutionMode.CONCURRENT)
+class ExistXqueryRegistryTest {
+
     @Test
-    public void getAbsoluteModuleHint_relative() {
+    void getAbsoluteModuleHint_relative() {
         
         final String absoluteModulePath = ExistXqueryRegistry.getInstance().getAbsoluteModuleHint("b.xqm", XmldbURI.create("/db/code/a.xqm"));
         
         assertEquals("/db/code/b.xqm", absoluteModulePath);
     }
-    
+
     @Test
-    public void getAbsoluteModuleHint_relativeParent() {
+    void getAbsoluteModuleHint_relativeParent() {
         
         final String absoluteModulePath = ExistXqueryRegistry.getInstance().getAbsoluteModuleHint("../b.xqm", XmldbURI.create("/db/code/a.xqm"));
         
         assertEquals("/db/b.xqm", absoluteModulePath);
     }
-    
+
     @Test
-    public void getAbsoluteModuleHint_absoluteEmbedded() {
+    void getAbsoluteModuleHint_absoluteEmbedded() {
         
         final String absoluteModulePath = ExistXqueryRegistry.getInstance().getAbsoluteModuleHint("xmldb:exist://embedded-eXist-server/db/code/b.xqm", XmldbURI.create("/db/code/a.xqm"));
         
         assertEquals("/db/code/b.xqm", absoluteModulePath);
     }
-    
+
     @Test
-    public void getAbsoluteModuleHint_absoluteLocal() {
+    void getAbsoluteModuleHint_absoluteLocal() {
         
         final String absoluteModulePath = ExistXqueryRegistry.getInstance().getAbsoluteModuleHint("xmldb:exist:///db/code/b.xqm", XmldbURI.create("/db/code/a.xqm"));
         
         assertEquals("/db/code/b.xqm", absoluteModulePath);
     }
-    
+
     @Test
-    public void getAbsoluteModuleHint_absoluteSimple() {
+    void getAbsoluteModuleHint_absoluteSimple() {
         
         final String absoluteModulePath = ExistXqueryRegistry.getInstance().getAbsoluteModuleHint("/db/b.xqm", XmldbURI.create("/db/code/a.xqm"));
         

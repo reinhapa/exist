@@ -50,9 +50,9 @@ import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TermRangeQuery;
 import org.apache.lucene.search.WildcardQuery;
 import org.apache.lucene.util.BytesRef;
-import org.apache.lucene.util.automaton.Automaton;
-import org.apache.lucene.util.automaton.ByteRunAutomaton;
+import org.apache.lucene.util.automaton.CompiledAutomaton;
 import org.apache.lucene.util.automaton.LevenshteinAutomata;
+import org.apache.lucene.util.automaton.Operations;
 import org.apache.lucene.util.automaton.RunAutomaton;
 import org.apache.lucene.util.automaton.UTF32ToUTF8;
 import org.exist.util.Configuration;
@@ -67,12 +67,17 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Parses the XML representation of a Lucene query and transforms
  * it into a tree of {@link org.apache.lucene.search.Query} objects.
  */
 public class XMLToQuery {
+
+    /** an escaped character, or wildcards */
+    private static final Pattern WILDCARDS = Pattern.compile("(\\\\.)|([?*]+)");
 
     private final LuceneIndex index;
 
@@ -137,7 +142,7 @@ public class XMLToQuery {
             String text = getText(elem);
             if (text.indexOf('?') > -1 || text.indexOf('*') > -1) {
                 try {
-                    Term[] expanded = expandTerms(field, text);
+                    Term[] expanded = expandTerms(field, text, analyzer);
                     if (expanded.length > 0)
                         builder.add(expanded);
                 } catch (IOException e) {
@@ -272,62 +277,32 @@ public class XMLToQuery {
         return -1;
     }
 
-    private Term[] expandTerms(String field, String queryStr) throws XPathException, IOException {
-        return expandTerms(field, (CharSequence) queryStr);
-    }
+    private Term[] expandTerms(String field, String queryStr, Analyzer analyzer) throws XPathException, IOException {
+        final String pattern = analyzer == null ? queryStr : normalizeMultiTermPattern(field, queryStr, analyzer);
+        final Term wildcardTerm = new Term(field, pattern);
+        final CompiledAutomaton wildcardAutomaton = new CompiledAutomaton(
+                WildcardQuery.toAutomaton(wildcardTerm, Operations.DEFAULT_DETERMINIZE_WORK_LIMIT));
 
-    // Extracted overload to allow more flexible callers while retaining original signature
-    private Term[] expandTerms(String field, CharSequence wildcardPattern) throws XPathException, IOException {
         return index.withReader(reader -> {
-            final ByteRunAutomaton run = buildWildcardRunAutomaton(wildcardPattern.toString());
-
             final List<Term> termList = new ArrayList<>(8);
             for (LeafReaderContext ctx : reader.leaves()) {
                 final Terms terms = ctx.reader().terms(field);
                 if (terms == null) {
                     continue;
                 }
-                collectMatchingTermsForLeaf(field, run, terms, termList);
+                collectMatchingTermsForLeaf(field, wildcardAutomaton, terms, termList);
             }
             return termList.toArray(new Term[0]);
         });
     }
 
-    // Build RunAutomaton from a wildcard pattern using RegExp
-    private ByteRunAutomaton buildWildcardRunAutomaton(String wildcardPattern) {
-        // Convert wildcard (*, ?) to a RegExp that matches the same semantics
-        // Escape other regex meta characters to treat them literally
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < wildcardPattern.length(); i++) {
-            char c = wildcardPattern.charAt(i);
-            switch (c) {
-                case '*' -> sb.append(".*");
-                case '?' -> sb.append(".");
-                case '\\' -> sb.append("\\\\");
-                case '.', '+', '(', ')', '[', ']', '{', '}', '^', '$', '|' -> sb.append('\\').append(c);
-                default -> sb.append(c);
-            }
-        }
-        final String regex = sb.toString();
-        final Automaton wildcardAutomaton =
-                new org.apache.lucene.util.automaton.RegExp(regex).toAutomaton();
-        return new ByteRunAutomaton(wildcardAutomaton);
-    }
-
-    // Extracted to simplify expandTerms loop body
-    private void collectMatchingTermsForLeaf(String field, ByteRunAutomaton run, Terms terms, List<Term> out) throws IOException {
-        final TermsEnum te = terms.iterator();
+    private void collectMatchingTermsForLeaf(
+            String field, CompiledAutomaton automaton, Terms terms, List<Term> out) throws IOException {
+        final TermsEnum te = automaton.getTermsEnum(terms);
         BytesRef term;
         while ((term = te.next()) != null) {
-            if (matchesWildcard(run, term)) {
-                out.add(new Term(field, term.utf8ToString()));
-            }
+            out.add(new Term(field, term.utf8ToString()));
         }
-    }
-
-    // Extracted and clarified name; delegates to run.run with BytesRef slices
-    private static boolean matchesWildcard(ByteRunAutomaton run, BytesRef utf8Term) {
-        return run.run(utf8Term.bytes, utf8Term.offset, utf8Term.length);
     }
 
     private Query termQuery(String field, Element node, Analyzer analyzer) throws XPathException {
@@ -382,21 +357,24 @@ public class XMLToQuery {
     }
     
     /**
-     * Normalizes the pattern with the analyzer so it matches index terms.
-     * For prefix patterns (ending with * and no other wildcards), analyzes the stem.
-     * For other patterns, uses raw text (analyzer may alter wildcards undesirably).
+     * Normalizes the literal parts of a pattern with the analyzer so they match index terms, as the query string
+     * parser does: a pattern isn't a word, so it is folded but not stemmed.
      */
-    private String normalizeMultiTermPattern(String field, String pattern, Analyzer analyzer) throws XPathException {
-        if (analyzer == null) return pattern;
-        int lastStar = pattern.lastIndexOf('*');
-        int lastQ = pattern.lastIndexOf('?');
-        boolean isSimplePrefix = lastStar == pattern.length() - 1 && lastQ < 0 && pattern.indexOf('*') == lastStar;
-        if (isSimplePrefix) {
-            String stem = pattern.substring(0, lastStar);
-            String term = getTerm(field, stem, analyzer);
-            return term != null ? term + "*" : pattern;
+    private static String normalizeMultiTermPattern(final String field, final String pattern, final Analyzer analyzer) {
+        final StringBuilder normalized = new StringBuilder();
+        final Matcher wildcards = WILDCARDS.matcher(pattern);
+        int last = 0;
+        while (wildcards.find()) {
+            if (wildcards.start() > last) {
+                normalized.append(analyzer.normalize(field, pattern.substring(last, wildcards.start())).utf8ToString());
+            }
+            normalized.append(wildcards.group());
+            last = wildcards.end();
         }
-        return pattern;
+        if (last < pattern.length()) {
+            normalized.append(analyzer.normalize(field, pattern.substring(last)).utf8ToString());
+        }
+        return normalized.toString();
     }
 
     private Query wildcardQuery(String field, Element node, Analyzer analyzer, QueryOptions options) throws XPathException {
@@ -412,13 +390,12 @@ public class XMLToQuery {
     /**
      * Prefix queries must use the analyzer to normalize the prefix so it matches
      * index terms (e.g. "rüssels" normalizes to "russels" when the index uses
-     * NoDiacriticsStandardAnalyzer).
+     * NoDiacriticsStandardAnalyzer). A prefix isn't a word, so it is not stemmed.
      */
     private Query prefixQuery(String field, Element node, Analyzer analyzer, QueryOptions options) throws XPathException {
         String prefix = getText(node);
         if (analyzer != null) {
-            String term = getTerm(field, prefix, analyzer);
-            if (term != null) prefix = term;
+            prefix = analyzer.normalize(field, prefix).utf8ToString();
         }
         PrefixQuery query = new PrefixQuery(new Term(field, prefix));
         setRewriteMethod(query, node, options);

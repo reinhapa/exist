@@ -26,10 +26,13 @@ import net.jcip.annotations.NotThreadSafe;
 import org.exist.EXistException;
 import org.exist.Resource;
 import org.exist.collections.Collection;
+import org.exist.collections.Collection.CollectionEntry;
 import org.exist.collections.LockedCollection;
 import org.exist.dom.QName;
 import org.exist.dom.QName.IllegalQNameException;
 import org.exist.dom.memtree.DocumentFragmentImpl;
+import org.exist.indexing.IndexController;
+import org.exist.indexing.StreamListener.ReindexMode;
 import org.exist.numbering.NodeId;
 import org.exist.security.SecurityManager;
 import org.exist.security.*;
@@ -39,6 +42,7 @@ import org.exist.storage.io.VariableByteOutputStream;
 import org.exist.storage.lock.EnsureContainerLocked;
 import org.exist.storage.lock.EnsureLocked;
 import org.exist.storage.txn.Txn;
+import org.exist.util.ByteArrayPool;
 import org.exist.util.MimeType;
 import org.exist.util.XMLString;
 import org.exist.xmldb.XmldbURI;
@@ -48,9 +52,10 @@ import org.exist.xquery.NameTest;
 import org.exist.xquery.value.Type;
 import org.w3c.dom.*;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.XMLConstants;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Optional;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -82,6 +87,8 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
 
     public static final byte NO_DOCTYPE = 0;
     public static final byte HAS_DOCTYPE = 1;
+    /** A document type that also keeps the attribute types its internal subset declares, see {@link DocumentTypeImpl#getInternalSubset()}. */
+    public static final byte HAS_DOCTYPE_WITH_SUBSET = 2;
 
     public static final byte NO_LOCKTOKEN = 0;
     public static final byte HAS_LOCKTOKEN = 2;
@@ -440,7 +447,12 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
             if (collection == null) {
                 uri = (XmldbURI) fileURI.clone();
             } else {
-                uri = collection.getURI().append(fileURI);
+                // a document's name is normally a single path segment in canonical form, which can be appended without
+                // parsing the path again; any other name is parsed as before, so that its URI, the document's lock key,
+                // is the same whichever way it is made
+                final String name = fileURI.getRawCollectionPath();
+                uri = name.isEmpty() || name.indexOf('/') >= 0 || !XmldbURI.isCanonicalSegment(name)
+                        ? collection.getURI().append(fileURI) : collection.getURI().appendInternal(fileURI);
             }
         }
         return uri;
@@ -561,6 +573,16 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
     }
 
     /**
+     * Gets the permissions without the READ_LOCK that {@link #getPermissions()} requires, for a caller
+     * which excludes concurrent changes to them otherwise.
+     *
+     * @return the permissions of the document.
+     */
+    public Permission getPermissionsNoLock() {
+        return permissions;
+    }
+
+    /**
      * The method <code>setMode</code>
      *
      * @param perm a <code>Permission</code> value
@@ -631,7 +653,7 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
      *     we will copy the mode, ACL, and birth time from the existing document.
      * @throws PermissionDeniedException in case user has not sufficient privileges
      */
-    public void copyOf(final DBBroker broker, final DocumentImpl other, @Nullable final Collection.CollectionEntry prev) throws PermissionDeniedException {
+    public void copyOf(final DBBroker broker, final DocumentImpl other, @Nullable final CollectionEntry prev) throws PermissionDeniedException {
         copyOf(broker, other, prev == null ? null : new Tuple2<>(prev.getPermissions(), prev.getCreated()));
     }
 
@@ -688,12 +710,11 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
     private void copyModeAcl(final DBBroker broker, final Permission srcPermissions, final Permission destPermissions) throws PermissionDeniedException {
         PermissionFactory.chmod(broker, destPermissions, Optional.of(srcPermissions.getMode()), Optional.empty());
 
-        if (srcPermissions instanceof SimpleACLPermission srcAclPermissions && destPermissions instanceof SimpleACLPermission destAclPermissions) {
-            if (!destAclPermissions.equalsAcl(srcAclPermissions)) {
-                PermissionFactory.chacl(destAclPermissions, newAcl ->
-                    ((SimpleACLPermission)newAcl).copyAclOf(srcAclPermissions)
-                );
-            }
+        if (srcPermissions instanceof SimpleACLPermission srcAclPermissions && destPermissions instanceof SimpleACLPermission destAclPermissions
+                && !destAclPermissions.equalsAcl(srcAclPermissions)) {
+            PermissionFactory.chacl(destAclPermissions, newAcl ->
+                ((SimpleACLPermission)newAcl).copyAclOf(srcAclPermissions)
+            );
         }
     }
 
@@ -782,7 +803,8 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
      * @return a <code>Node</code> value
      */
     public Node getNode(final NodeProxy p) {
-        if(p.getNodeId().getTreeLevel() == 1) {
+        if(NodeId.DOCUMENT_NODE.equals(p.getNodeId())) {
+            // callers such as the XML:DB API ask for the document's content through the document node
             return getDocumentElement();
         }
         try(final DBBroker broker = pool.getBroker()) {
@@ -858,17 +880,47 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
         } else {
             ostream.writeByte(NO_XMLDECL);
         }
-        if (docType != null) {
-            ostream.writeByte(HAS_DOCTYPE);
-            ((DocumentTypeImpl) docType).write(ostream);
-        } else {
-            ostream.writeByte(NO_DOCTYPE);
-        }
+        writeDocType(ostream, docType);
         if (lockToken != null) {
             ostream.writeByte(HAS_LOCKTOKEN);
             lockToken.write(ostream);
         } else {
             ostream.writeByte(NO_LOCKTOKEN);
+        }
+    }
+
+    /**
+     * Reads the document type of a document, behind the flag that says how it was written.
+     *
+     * @param istream the input
+     * @return the document type, or null if the document has none
+     * @throws IOException if the document type cannot be read
+     */
+    @Nullable
+    static DocumentTypeImpl readDocType(final VariableByteInput istream) throws IOException {
+        final byte flag = istream.readByte();
+        if (flag == HAS_DOCTYPE) {
+            return DocumentTypeImpl.read(istream);
+        } else if (flag == HAS_DOCTYPE_WITH_SUBSET) {
+            return DocumentTypeImpl.readWithInternalSubset(istream);
+        }
+        return null;
+    }
+
+    /**
+     * Writes the document type of a document, behind the flag that says how it is written: with the declarations of
+     * its internal subset, or without.
+     *
+     * @param ostream the output
+     * @param docType the document type, or null if the document has none
+     * @throws IOException if the document type cannot be written
+     */
+    static void writeDocType(final VariableByteOutputStream ostream, @Nullable final DocumentType docType) throws IOException {
+        if (docType != null) {
+            ostream.writeByte(docType.getInternalSubset() != null ? HAS_DOCTYPE_WITH_SUBSET : HAS_DOCTYPE);
+            ((DocumentTypeImpl) docType).write(ostream);
+        } else {
+            ostream.writeByte(NO_DOCTYPE);
         }
     }
 
@@ -907,12 +959,7 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
         } else {
             xmlDecl = null;
         }
-        final DocumentTypeImpl docType;
-        if (istream.readByte() == HAS_DOCTYPE) {
-            docType = DocumentTypeImpl.read(istream);
-        } else {
-            docType = null;
-        }
+        final DocumentTypeImpl docType = readDocType(istream);
         final LockToken lockToken;
         if (istream.readByte() == HAS_LOCKTOKEN) {
             lockToken = LockToken.read(istream);
@@ -946,44 +993,308 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
         }
     }
 
+    /**
+     * Update a child of the document: the document element, or a comment or processing instruction
+     * around it. Only the child itself is updated, not its descendants.
+     *
+     * The new node is written directly after the old one, which is then removed, so a child with no
+     * previous sibling can be updated too.
+     */
     @Override
+    @EnsureContainerLocked(mode=WRITE_LOCK)
     public IStoredNode updateChild(final Txn transaction, final Node oldChild, final Node newChild) throws DOMException {
+        if(!(oldChild instanceof IStoredNode<?> oldNode) || !(newChild instanceof IStoredNode<?> newNode)) {
+            throw new DOMException(DOMException.WRONG_DOCUMENT_ERR, "Node does not belong to this document");
+        }
+        checkOneDocumentElement(oldChild, newChild);
+        final int index = childIndex(oldNode);
+        try(final DBBroker broker = pool.getBroker()) {
+            final NodePath oldPath = oldNode.getPath();
+            if(oldNode.getNodeType() == ELEMENT_NODE) {
+                replaceDocumentElement(transaction, broker, oldNode, oldPath, newNode, oldNode, index);
+            } else {
+                replaceStoredChild(transaction, broker, oldNode, oldPath, newNode, oldNode, index);
+            }
+            broker.flush();
+        } catch(final EXistException e) {
+            throw new DOMException(DOMException.INVALID_STATE_ERR, e.getMessage());
+        }
+        return newNode;
+    }
+
+    /**
+     * A document has exactly one document element: it can only be replaced by an element, and
+     * nothing else can be replaced by one.
+     */
+    private static void checkOneDocumentElement(final Node oldChild, final Node newChild) throws DOMException {
+        if(oldChild.getNodeType() == ELEMENT_NODE && newChild.getNodeType() != ELEMENT_NODE) {
+            throw new DOMException(DOMException.INVALID_MODIFICATION_ERR,
+                    "A node replacing the document root needs to be an element");
+        }
+        if(oldChild.getNodeType() != ELEMENT_NODE && newChild.getNodeType() == ELEMENT_NODE) {
+            throw new DOMException(DOMException.INVALID_MODIFICATION_ERR,
+                    "A document can have only one document element");
+        }
+    }
+
+    /**
+     * Replace the document element. Its descendants are indexed under its name: remove them from the
+     * indexes, and index them again under the new element, as {@link ElementImpl#updateChild} does.
+     */
+    private void replaceDocumentElement(final Txn transaction, final DBBroker broker, final IStoredNode<?> oldNode,
+            final NodePath oldPath, final IStoredNode<?> newNode, final IStoredNode<?> after, final int index) {
+        final IndexController indexes = broker.getIndexController();
+        final NativeValueIndex valueIndex = broker.getValueIndex();
+        indexes.setDocument(this);
+        indexes.setMode(ReindexMode.REMOVE_SOME_NODES);
+        indexes.reindex(transaction, oldNode, ReindexMode.REMOVE_SOME_NODES);
+        final IStoredNode<?> valueReindexRoot = valueIndex.getReindexRoot(oldNode, oldPath);
+        valueIndex.reindex(valueReindexRoot);
+
+        final NodePath path = replaceStoredChild(transaction, broker, oldNode, oldPath, newNode, after, index);
+        broker.endElement(newNode, path, null);
+
+        indexes.reindex(transaction, newNode, ReindexMode.STORE);
+        // at the top level, the value index's reindex root can only be the document element itself
+        valueIndex.reindex(valueReindexRoot == null ? null : newNode);
+    }
+
+    /**
+     * Write the new child after {@code after}, which is the old child itself or a node stored after it, then
+     * remove the old child, so that a child with no previous sibling can be replaced too.
+     *
+     * @return the path of the new child
+     */
+    private NodePath replaceStoredChild(final Txn transaction, final DBBroker broker, final IStoredNode<?> oldNode,
+            final NodePath oldPath, final IStoredNode<?> newNode, final IStoredNode<?> after, final int index) {
+        final long oldAddress = oldNode.getInternalAddress();
+        newNode.setNodeId(oldNode.getNodeId());
+        broker.insertNodeAfter(transaction, after, newNode);
+        oldNode.setInternalAddress(oldAddress);
+        broker.removeNode(transaction, oldNode, oldPath, null);
+        broker.endRemove(transaction);
+        final NodePath path = newNode.getPath();
+        broker.indexNode(transaction, newNode, path);
+        childAddress[index] = newNode.getInternalAddress();
+        return path;
+    }
+
+    /**
+     * Insert comments and processing instructions before a child of the document.
+     */
+    @Override
+    @EnsureContainerLocked(mode=WRITE_LOCK)
+    public void insertBefore(final Txn transaction, final NodeList nodes, final Node refChild) throws DOMException {
+        insertChildren(transaction, nodes, childIndex(storedChild(refChild)));
+    }
+
+    /**
+     * Insert comments and processing instructions after a child of the document.
+     */
+    @Override
+    @EnsureContainerLocked(mode=WRITE_LOCK)
+    public void insertAfter(final Txn transaction, final NodeList nodes, final Node refChild) throws DOMException {
+        insertChildren(transaction, nodes, childIndex(storedChild(refChild)) + 1);
+    }
+
+    private static IStoredNode<?> storedChild(final Node child) throws DOMException {
+        if(!(child instanceof final IStoredNode<?> storedChild)) {
+            throw new DOMException(DOMException.WRONG_DOCUMENT_ERR, "Node does not belong to this document");
+        }
+        return storedChild;
+    }
+
+    /**
+     * Insert comments and processing instructions as children of the document, from position {@code index}.
+     *
+     * The nodes are stored in document order, after the last descendant of the child before them. The first
+     * child of a document is also the first node stored for it, which is where, for example,
+     * {@link org.exist.storage.NativeBroker#defragXMLResource} starts to free the document's pages. So to
+     * insert before the first child, the nodes are stored after it, and its own record is then moved after
+     * them: for the document element, that is the element itself, not its descendants.
+     */
+    private void insertChildren(final Txn transaction, final NodeList nodes, final int index) throws DOMException {
+        checkInsertableChildren(nodes);
+        final int count = nodes.getLength();
+        if(count == 0) {
+            return;
+        }
+        try(final DBBroker broker = pool.getBroker()) {
+            final IStoredNode<?> previous = index > 0 ? storedChildAt(broker, index - 1) : null;
+            final IStoredNode<?> following = index < children ? storedChildAt(broker, index) : null;
+            final NodeId followingId = following == null ? null : following.getNodeId();
+            final NodeId firstId = previous == null ? followingId.insertBefore() : previous.getNodeId().insertNode(followingId);
+            final IStoredNode<?> after = previous instanceof final StoredNode<?> storedPrevious ? storedPrevious.getLastNode(previous) : following;
+            final IStoredNode<?> last = storeNewChildren(transaction, broker, nodes, firstId, followingId, after, index);
+
+            if(previous == null) {
+                // the old first child is still stored before the new nodes: move its own record after them
+                moveRecordAfter(transaction, broker, following, last, index + count);
+            }
+            broker.flush();
+        } catch(final EXistException e) {
+            throw new DOMException(DOMException.INVALID_STATE_ERR, e.getMessage());
+        }
+    }
+
+    /**
+     * Store new children of the document after {@code after}, and record them as its children from
+     * position {@code index}.
+     *
+     * @return the last of the new children
+     */
+    private IStoredNode<?> storeNewChildren(final Txn transaction, final DBBroker broker, final NodeList nodes,
+            final NodeId firstId, @Nullable final NodeId followingId, final IStoredNode<?> after, final int index) {
+        final int count = nodes.getLength();
+        final long[] newChildAddress = new long[children + count];
+        System.arraycopy(childAddress, 0, newChildAddress, 0, index);
+        System.arraycopy(childAddress, index, newChildAddress, index + count, children - index);
+
+        IStoredNode<?> last = after;
+        NodeId nodeId = firstId;
+        for(int i = 0; i < count; i++) {
+            final IStoredNode<?> node = newDocumentChild(nodes.item(i), nodeId);
+            broker.insertNodeAfter(transaction, last, node);
+            broker.indexNode(transaction, node, node.getPath());
+            newChildAddress[index + i] = node.getInternalAddress();
+            last = node;
+            nodeId = nextSiblingId(nodeId, followingId);
+        }
+        childAddress = newChildAddress;
+        children += count;
+        return last;
+    }
+
+    /**
+     * A document can have only one document element, and a stored document has no text at its top level.
+     */
+    private static void checkInsertableChildren(final NodeList nodes) throws DOMException {
+        for(int i = 0; i < nodes.getLength(); i++) {
+            switch(nodes.item(i).getNodeType()) {
+                case COMMENT_NODE, PROCESSING_INSTRUCTION_NODE -> { }
+                case ELEMENT_NODE -> throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR,
+                        "A document can have only one document element");
+                default -> throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR,
+                        "Only comments and processing instructions can be inserted around the document element");
+            }
+        }
+    }
+
+    private IStoredNode<?> storedChildAt(final DBBroker broker, final int index) {
+        return broker.objectWith(new NodeProxy(getExpression(), this, NodeId.DOCUMENT_NODE, childAddress[index]));
+    }
+
+    private IStoredNode<?> newDocumentChild(final Node node, final NodeId nodeId) {
+        final IStoredNode<?> child;
+        if(node.getNodeType() == COMMENT_NODE) {
+            final CommentImpl comment = new CommentImpl(getExpression(), ((Comment) node).getData());
+            comment.setNodeId(nodeId);
+            child = comment;
+        } else {
+            final ProcessingInstruction pi = (ProcessingInstruction) node;
+            child = new ProcessingInstructionImpl(getExpression(), nodeId, pi.getTarget(), pi.getData());
+        }
+        child.setOwnerDocument(this);
+        return child;
+    }
+
+    /**
+     * The id of the next sibling, which must stay before the following node's.
+     */
+    private static NodeId nextSiblingId(final NodeId nodeId, @Nullable final NodeId followingId) {
+        final NodeId next = nodeId.nextSibling();
+        return followingId != null && next.equals(followingId) ? nodeId.insertNode(followingId) : next;
+    }
+
+    /**
+     * Move the record of a child of the document after {@code after}, keeping its node id.
+     */
+    private void moveRecordAfter(final Txn transaction, final DBBroker broker, final IStoredNode<?> child,
+            final IStoredNode<?> after, final int index) {
+        final byte[] data = child.serialize();
+        final IStoredNode<?> copy = StoredNode.deserialize(data, 0, data.length, this);
+        ByteArrayPool.releaseByteArray(data);
+        copy.setOwnerDocument(this);
+        final NodePath path = child.getPath();
+        if(child.getNodeType() == ELEMENT_NODE) {
+            replaceDocumentElement(transaction, broker, child, path, copy, after, index);
+        } else {
+            replaceStoredChild(transaction, broker, child, path, copy, after, index);
+        }
+    }
+
+    /**
+     * Remove a comment or processing instruction around the document element. A stored document always has a
+     * document element: it can be replaced, but not removed.
+     */
+    @Override
+    @EnsureContainerLocked(mode=WRITE_LOCK)
+    public Node removeChild(final Txn transaction, final Node oldChild) throws DOMException {
         if(!(oldChild instanceof IStoredNode<?> oldNode)) {
             throw new DOMException(DOMException.WRONG_DOCUMENT_ERR, "Node does not belong to this document");
         }
-        final IStoredNode<?> newNode = (IStoredNode<?>) newChild;
-        final IStoredNode<?> previousNode = (IStoredNode<?>) oldNode.getPreviousSibling();
-        if(previousNode == null) {
-            throw new DOMException(DOMException.NOT_FOUND_ERR, "No previous sibling for the old child");
+        if(oldNode.getNodeType() == ELEMENT_NODE) {
+            throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR,
+                    "The document element of a stored document cannot be removed, only replaced");
         }
+        final int index = childIndex(oldNode);
         try(final DBBroker broker = pool.getBroker()) {
-            if(oldChild.getNodeType() == Node.ELEMENT_NODE) {
-                // replace the document-element
-                //TODO : be more precise in the type test -pb
-                if(newChild.getNodeType() != Node.ELEMENT_NODE) {
-                    throw new DOMException(
-                        DOMException.INVALID_MODIFICATION_ERR,
-                        "A node replacing the document root needs to be an element");
-                }
-                broker.removeNode(transaction, oldNode, oldNode.getPath(), null);
-                broker.endRemove(transaction);
-                newNode.setNodeId(oldNode.getNodeId());
-                broker.insertNodeAfter(null, previousNode, newNode);
-                final NodePath path = newNode.getPath();
-                broker.indexNode(transaction, newNode, path);
-                broker.endElement(newNode, path, null);
-                broker.flush();
-            } else {
-                broker.removeNode(transaction, oldNode, oldNode.getPath(), null);
-                broker.endRemove(transaction);
-                newNode.setNodeId(oldNode.getNodeId());
-                broker.insertNodeAfter(transaction, previousNode, newNode);
-            }
+            final IndexController indexes = broker.getIndexController();
+            indexes.setDocument(this);
+            indexes.setMode(ReindexMode.REMOVE_SOME_NODES);
+            broker.removeAllNodes(transaction, oldNode, oldNode.getPath(), indexes.getStreamListener());
+            broker.endRemove(transaction);
+            broker.flush();
         } catch(final EXistException e) {
-            LOG.warn("Exception while updating child node: {}", e.getMessage(), e);
-            //TODO : thow exception ?
+            throw new DOMException(DOMException.INVALID_STATE_ERR, e.getMessage());
         }
-        return newNode;
+        System.arraycopy(childAddress, index + 1, childAddress, index, children - index - 1);
+        children--;
+        childAddress = Arrays.copyOf(childAddress, children);
+        return oldChild;
+    }
+
+    /**
+     * The child of this document after or before {@code child}, in the order the children are recorded in.
+     *
+     * Nodes inserted around the document element get node ids in between those of their siblings, so a
+     * sibling cannot be found by computing its node id from the child's.
+     *
+     * @param child a child of this document
+     * @param next true for the child after it, false for the one before it
+     * @return the sibling, or null if there is none
+     */
+    @Nullable IStoredNode<?> getSiblingOfChild(final IStoredNode<?> child, final boolean next) {
+        final int childIndex = findChildIndex(child);
+        try(final DBBroker broker = pool.getBroker()) {
+            if(childIndex < 0) {
+                // a node without the address of a recorded child: fall back to computing the sibling's id
+                final NodeId siblingId = next ? child.getNodeId().nextSibling() : child.getNodeId().precedingSibling();
+                return broker.objectWith(this, siblingId);
+            }
+            final int index = childIndex + (next ? 1 : -1);
+            return index < 0 || index >= children ? null : storedChildAt(broker, index);
+        } catch(final EXistException e) {
+            LOG.error("Internal error while reading a sibling of a document child: {}", e.getMessage(), e);
+            return null;
+        }
+    }
+
+    private int childIndex(final IStoredNode<?> child) {
+        final int index = findChildIndex(child);
+        if(index < 0) {
+            throw new DOMException(DOMException.NOT_FOUND_ERR, "Node is not a child of this document");
+        }
+        return index;
+    }
+
+    private int findChildIndex(final IStoredNode<?> child) {
+        for(int i = 0; i < children; i++) {
+            if(StorageAddress.equals(childAddress[i], child.getInternalAddress())) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     @Override
@@ -1001,9 +1312,23 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
         return null;
     }
 
+    @Override
+    @EnsureContainerLocked(mode=READ_LOCK)
+    public Node getLastChild() {
+        if(children == 0) {
+            return null;
+        }
+        try(final DBBroker broker = pool.getBroker()) {
+            return storedChildAt(broker, children - 1);
+        } catch(final EXistException e) {
+            LOG.warn("Exception while reading the last child of the document: {}", e.getMessage(), e);
+        }
+        return null;
+    }
+
     @EnsureContainerLocked(mode=READ_LOCK)
     protected NodeProxy getFirstChildProxy() {
-        return new NodeProxy(getExpression(), this, NodeId.ROOT_NODE, Node.ELEMENT_NODE, childAddress[0]);
+        return new NodeProxy(getExpression(), this, NodeId.ROOT_NODE, ELEMENT_NODE, childAddress[0]);
     }
 
     /**
@@ -1181,7 +1506,7 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
      */
     @Override
     public short getNodeType() {
-        return Node.DOCUMENT_NODE;
+        return DOCUMENT_NODE;
     }
 
     /**
@@ -1358,7 +1683,7 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
     public Element getDocumentElement() {
         final NodeList cl = getChildNodes();
         for(int i = 0; i < cl.getLength(); i++) {
-            if(cl.item(i).getNodeType() == Node.ELEMENT_NODE) {
+            if(cl.item(i).getNodeType() == ELEMENT_NODE) {
                 return (Element) cl.item(i);
             }
         }
@@ -1442,11 +1767,7 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
     @EnsureContainerLocked(mode=READ_LOCK)
     public boolean isSameNode(final Node other) {
         // This function is used by Saxon in some circumstances, and this partial implementation is required for proper Saxon operation.
-        if(other instanceof DocumentImpl impl) {
-            return this.docId == impl.getDocId();
-        } else {
-            return false;
-        }
+        return other instanceof DocumentImpl impl && this.docId == impl.getDocId();
     }
 
     @Override
@@ -1487,7 +1808,7 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
     }
 
     @Override
-    public org.w3c.dom.DOMImplementation getImplementation() {
+    public DOMImplementation getImplementation() {
         return new DOMImplementationImpl();
     }
 
@@ -1528,6 +1849,7 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
 
     @Override
     public void setXmlStandalone(final boolean xmlStandalone) throws DOMException {
+        // not supported: the standalone flag is not recorded from the XML document, see getXmlStandalone()
     }
 
     @Override
@@ -1537,6 +1859,7 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
 
     @Override
     public void setXmlVersion(final String xmlVersion) throws DOMException {
+        // not supported: the XML version is not recorded from the XML document, see getXmlVersion()
     }
 
     @Override
@@ -1582,11 +1905,11 @@ public class DocumentImpl extends NodeImpl<DocumentImpl> implements Resource, Do
 
     @Override
     public Node appendChild(final Node newChild) throws DOMException {
-        if(newChild.getNodeType() != Node.DOCUMENT_NODE && newChild.getOwnerDocument() != this) {
+        if(newChild.getNodeType() != DOCUMENT_NODE && !equals(newChild.getOwnerDocument())) {
             throw new DOMException(DOMException.WRONG_DOCUMENT_ERR, "Owning document IDs do not match");
         }
 
-        if(newChild == this) {
+        if(equals(newChild)) {
             throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR,
                     "Cannot append a document to itself");
         }

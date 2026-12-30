@@ -29,9 +29,8 @@ import org.exist.storage.BrokerPool;
 import org.exist.util.Configuration;
 import org.exist.util.FileUtils;
 import org.exist.util.ReadOnlyException;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -45,18 +44,24 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.easymock.EasyMock.*;
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author <a href="mailto:adam@evolvedbinary.com">Adam Retter</a>
  */
 public class JournalTest {
 
-    @ClassRule
-    public static final TemporaryFolder TEMPORARY_FOLDER = new TemporaryFolder();
+    @TempDir
+    Path TEMPORARY_FOLDER;
 
     @Test
-    public void getFileName() {
+    void getFileName() {
         assertEquals("0000000000.log", Journal.getFileName((short)0));
         assertEquals("0000000001.log", Journal.getFileName((short)1));
         assertEquals("0000000002.log", Journal.getFileName((short)2));
@@ -71,18 +76,20 @@ public class JournalTest {
         assertEquals("0000007fff.log", Journal.getFileName(Short.MAX_VALUE));
     }
 
-    @Test(expected = IllegalArgumentException.class)
-    public void getFileNameWithFileNumShortMinValueRaisesException() {
-        Journal.getFileName(Short.MIN_VALUE);
-    }
-
-    @Test(expected = IllegalArgumentException.class)
-    public void getFileNameWithFileNumMinusOneRaisesException() {
-        Journal.getFileName((short)-1);
+    @Test
+    void getFileNameWithFileNumShortMinValueRaisesException() {
+        assertThrows(IllegalArgumentException.class, () ->
+            Journal.getFileName(Short.MIN_VALUE));
     }
 
     @Test
-    public void journalFileNum() {
+    void getFileNameWithFileNumMinusOneRaisesException() {
+        assertThrows(IllegalArgumentException.class, () ->
+            Journal.getFileName((short) -1));
+    }
+
+    @Test
+    void journalFileNum() {
         assertEquals(0, Journal.journalFileNum(Path.of("0000000000.log")));
         assertEquals(1, Journal.journalFileNum(Path.of("0000000001.log")));
         assertEquals(2, Journal.journalFileNum(Path.of("0000000002.log")));
@@ -97,20 +104,22 @@ public class JournalTest {
         assertEquals(Short.MAX_VALUE, Journal.journalFileNum(Path.of("0000007fff.log")));
     }
 
-    @Test(expected = IllegalArgumentException.class)
-    public void journalFileNumWithPathShortMinValueRaisesException() {
+    @Test
+    void journalFileNumWithPathShortMinValueRaisesException() {
         final String fileName = "%010x".formatted(Short.MIN_VALUE) + '.' + Journal.LOG_FILE_SUFFIX;
-        Journal.journalFileNum(Path.of(fileName));
-    }
-
-    @Test(expected = IllegalArgumentException.class)
-    public void journalFileNumWithPathMinusOneRaisesException() {
-        final String fileName = "%010x".formatted(-1) + '.' + Journal.LOG_FILE_SUFFIX;
-        Journal.journalFileNum(Path.of(fileName));
+        assertThrows(IllegalArgumentException.class, () ->
+            Journal.journalFileNum(Path.of(fileName)));
     }
 
     @Test
-    public void findLastFile() {
+    void journalFileNumWithPathMinusOneRaisesException() {
+        final String fileName = "%010x".formatted(-1) + '.' + Journal.LOG_FILE_SUFFIX;
+        assertThrows(IllegalArgumentException.class, () ->
+            Journal.journalFileNum(Path.of(fileName)));
+    }
+
+    @Test
+    void findLastFile() {
         try (final Stream<Path> paths = Stream.of(
                 Path.of(Journal.getFileName((short)1)),
                 Path.of(Journal.getFileName((short)31)),
@@ -167,7 +176,7 @@ public class JournalTest {
     }
 
     @Test
-    public void getFiles() throws IOException {
+    void getFiles() throws IOException {
         List<String> input = Arrays.asList(new String[]{ "0000000001.log" });
         Path mockJournalDir = createTempDirWithFiles(input);
         List<String> actual = Journal.getFiles(mockJournalDir).map(FileUtils::fileName).collect(Collectors.toList());
@@ -187,7 +196,7 @@ public class JournalTest {
     }
 
     @Test
-    public void getFile() throws IOException {
+    void getFile() throws IOException {
         List<String> input = Arrays.asList(new String[]{ "0000000001.log" });
         Path mockJournalDir = createTempDirWithFiles(input);
 
@@ -239,19 +248,21 @@ public class JournalTest {
         assertEquals(input.get(3), FileUtils.fileName(journalFile));
     }
 
-    @Test(expected = IllegalArgumentException.class)
-    public void getFileWithFileNumShortMinValueRaisesException() throws IOException {
-        Journal.getFile(TEMPORARY_FOLDER.newFolder().toPath(), Short.MIN_VALUE);
+    @Test
+    void getFileWithFileNumShortMinValueRaisesException() throws IOException {
+        assertThrows(IllegalArgumentException.class, () ->
+            Journal.getFile(Files.createDirectories(TEMPORARY_FOLDER.resolve("junit")), Short.MIN_VALUE));
     }
 
-    @Test(expected = IllegalArgumentException.class)
-    public void getFileWithFileNumMinusOneRaisesException() throws IOException {
-        Journal.getFile(TEMPORARY_FOLDER.newFolder().toPath(), (short)-1);
+    @Test
+    void getFileWithFileNumMinusOneRaisesException() throws IOException {
+        assertThrows(IllegalArgumentException.class, () ->
+            Journal.getFile(Files.createDirectories(TEMPORARY_FOLDER.resolve("junit")), (short) -1));
     }
 
 
     @Test
-    public void writeJournalHeader() throws IOException {
+    void writeJournalHeader() throws IOException {
         final SeekableByteChannel mockSeekableByteChannel = mock(SeekableByteChannel.class);
         final Capture<ByteBuffer> captureByteBuffer = newCapture(CaptureType.FIRST);
         expect(mockSeekableByteChannel.write(capture(captureByteBuffer))).andReturn(Journal.JOURNAL_HEADER_LEN);
@@ -277,7 +288,7 @@ public class JournalTest {
     }
 
     @Test
-    public void switchFiles() throws EXistException, IOException, ReadOnlyException, InterruptedException {
+    void switchFiles() throws EXistException, IOException, ReadOnlyException, InterruptedException {
         final BrokerPool mockBrokerPool = mock(BrokerPool.class);
         final Configuration mockConfiguration = mock(Configuration.class);
         final Scheduler mockScheduler = createNiceMock(Scheduler.class);
@@ -290,7 +301,7 @@ public class JournalTest {
 
         replay(mockBrokerPool, mockConfiguration);
 
-        final Path tempJournalDir = TEMPORARY_FOLDER.newFolder().toPath();
+        final Path tempJournalDir = Files.createDirectories(TEMPORARY_FOLDER.resolve("junit"));
         Files.createDirectories(tempJournalDir);
         assertTrue(Files.exists(tempJournalDir));
 
@@ -321,7 +332,7 @@ public class JournalTest {
     }
 
     @Test
-    public void switchFilesBacksUpOldFileFirst() throws EXistException, IOException, ReadOnlyException {
+    void switchFilesBacksUpOldFileFirst() throws EXistException, IOException, ReadOnlyException {
         final BrokerPool mockBrokerPool = mock(BrokerPool.class);
         final Configuration mockConfiguration = mock(Configuration.class);
         final Scheduler mockScheduler = createNiceMock(Scheduler.class);
@@ -334,7 +345,7 @@ public class JournalTest {
 
         replay(mockBrokerPool, mockConfiguration);
 
-        final Path tempJournalDir = TEMPORARY_FOLDER.newFolder().toPath();
+        final Path tempJournalDir = Files.createDirectories(TEMPORARY_FOLDER.resolve("junit"));
         Files.createDirectories(tempJournalDir);
         assertTrue(Files.exists(tempJournalDir));
 
@@ -363,7 +374,7 @@ public class JournalTest {
     }
 
     @Test
-    public void switchFilesWrapsCurrentJournalFileNumberAround() throws EXistException, IOException, ReadOnlyException {
+    void switchFilesWrapsCurrentJournalFileNumberAround() throws EXistException, IOException, ReadOnlyException {
         final BrokerPool mockBrokerPool = mock(BrokerPool.class);
         final Configuration mockConfiguration = mock(Configuration.class);
         final Scheduler mockScheduler = createNiceMock(Scheduler.class);
@@ -376,7 +387,7 @@ public class JournalTest {
 
         replay(mockBrokerPool, mockConfiguration);
 
-        final Path tempJournalDir = TEMPORARY_FOLDER.newFolder().toPath();
+        final Path tempJournalDir = Files.createDirectories(TEMPORARY_FOLDER.resolve("junit"));
         Files.createDirectories(tempJournalDir);
         assertTrue(Files.exists(tempJournalDir));
 
@@ -411,13 +422,13 @@ public class JournalTest {
         verify(mockBrokerPool, mockConfiguration);
     }
 
-    private static Path createTempDirWithFiles(final List<String> fileNames) throws IOException {
-        final Path tempFolder = TEMPORARY_FOLDER.newFolder().toPath();
-        Files.createDirectories(tempFolder);
+    private Path createTempDirWithFiles(final List<String> fileNames) throws IOException {
+        final Path tempFolder = Files.createTempDirectory(TEMPORARY_FOLDER, "junit");
         for (final String fileName : fileNames) {
             final Path file = Files.createFile(tempFolder.resolve(fileName));
             assertTrue(Files.exists(file));
         }
         return tempFolder;
     }
+
 }

@@ -55,10 +55,10 @@ import org.exist.storage.lock.Lock.LockMode;
 import org.exist.storage.lock.Lock.LockType;
 import org.exist.storage.sync.Sync;
 import org.exist.storage.txn.Txn;
-import org.exist.util.Configuration;
 import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.XMLReaderObjectFactory;
+import org.exist.util.XMLReaderPool;
 import org.exist.util.XMLReaderObjectFactory.VALIDATION_SETTING;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
 import org.exist.util.serializer.DOMStreamer;
@@ -70,7 +70,7 @@ import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import static org.exist.storage.lock.Lock.LockMode.*;
 
@@ -117,6 +117,15 @@ public class MutableCollection implements Collection {
     private volatile boolean isTempCollection;
     private final Permission permissions;
     @Deprecated private CollectionMetadata collectionMetadata = null;
+
+    /**
+     * Discards all cached XSD 1.1 schema-by-namespace resolutions -- called alongside
+     * {@code Jaxp.clearXsd11DetectionCache()} by {@code validation:clear-grammar-cache()}
+     * so one admin action clears both XSD-1.1-detection caches, not just the schemaLocation-hint one.
+     */
+    public static void clearXsd11SchemaByNamespaceCache() {
+        Xsd11ValidationHelper.clearSchemaCache();
+    }
 
     /**
      * Constructs a Collection Object (not yet persisted)
@@ -235,7 +244,11 @@ public class MutableCollection implements Collection {
     }
 
     private static Iterator<DocumentImpl> stableDocumentIterator(final LinkedHashMap<String, DocumentImpl> documents) {
-        return new ArrayList<>(documents.values()).iterator();
+        return stableDocuments(documents).iterator();
+    }
+
+    private static List<DocumentImpl> stableDocuments(final LinkedHashMap<String, DocumentImpl> documents) {
+        return new ArrayList<>(documents.values());
     }
 
     private static Iterator<String> stableDocumentNameIterator(final LinkedHashMap<String, DocumentImpl> documents) {
@@ -443,20 +456,22 @@ public class MutableCollection implements Collection {
         XmldbURI[] subColls = null;
         try(final ManagedCollectionLock collectionLock = lockManager.acquireCollectionReadLock(path)) {
             if (getPermissionsNoLock().validate(broker.getCurrentSubject(), Permission.READ)) {
-                //Add all docs in this collection to the returned set
-                getDocuments(broker, docs);
-                //Get a list of sub-collection URIs. We will process them
+                //Add all docs in this collection to the returned set; we already hold the lock and have checked the permission that getDocuments would
+                docs.addCollection(this);
+                final List<DocumentImpl> stableDocuments = stableDocuments(documents);
+                if (!addReadableDocumentsWithoutLocks(broker.getCurrentSubject(), stableDocuments, docs)) {
+                    addReadableDocumentsWithLocks(broker.getCurrentSubject(), stableDocuments, docs);
+                }
+                //Get a list of sub-collection names. We will process them
                 //after unlocking this collection. otherwise we may deadlock ourselves
-                subColls = subCollections.stream()
-                        .map(path::appendInternal)
-                        .toArray(XmldbURI[]::new);
+                subColls = subCollections.toArray(XmldbURI[]::new);
             }
         }
 
         if(recursive && subColls != null) {
             // process the child collections
             for(final XmldbURI subCol : subColls) {
-                try(final Collection child = broker.openCollection(subCol, NO_LOCK)) {      // NOTE: the recursive call below to child.addDocs will take a lock
+                try(final Collection child = broker.openChildCollection(this, subCol, NO_LOCK)) {      // NOTE: the recursive call below to child.addDocs will take a lock
                     //A collection may have been removed in the meantime, so check first
                     if(child != null) {
                         child.allDocs(broker, docs, recursive, lockMap);
@@ -467,7 +482,7 @@ public class MutableCollection implements Collection {
                     // a partial document set, not an error.
                     if (LOG.isDebugEnabled()) {
                         LOG.debug("Skipping sub-collection {} during allDocs traversal of {}: {}",
-                                subCol, path, pde.getMessage());
+                                path.appendInternal(subCol), path, pde.getMessage());
                     }
                 }
             }
@@ -487,16 +502,14 @@ public class MutableCollection implements Collection {
                 //Get a list of sub-collection URIs. We will process them
                 //after unlocking this collection.
                 //otherwise we may deadlock ourselves
-                uris = subCollections.stream()
-                        .map(path::appendInternal)
-                        .toArray(XmldbURI[]::new);
+                uris = subCollections.toArray(XmldbURI[]::new);
             }
         }
 
         if(recursive && uris != null) {
             //Process the child collections
             for (final XmldbURI uri : uris) {
-                try(final Collection child = broker.openCollection(uri, NO_LOCK)) {     // NOTE: the recursive call below to child.addDocs will take a lock
+                try(final Collection child = broker.openChildCollection(this, uri, NO_LOCK)) {     // NOTE: the recursive call below to child.addDocs will take a lock
                     // a collection may have been removed in the meantime, so check first
                     if (child != null) {
                         child.allDocs(broker, docs, recursive, lockMap, lockType);
@@ -507,7 +520,7 @@ public class MutableCollection implements Collection {
                     // a partial document set, not an error.
                     if (LOG.isDebugEnabled()) {
                         LOG.debug("Skipping sub-collection {} during allDocs traversal of {}: {}",
-                                uri, path, pde.getMessage());
+                                path.appendInternal(uri), path, pde.getMessage());
                     }
                 }
             }
@@ -519,24 +532,29 @@ public class MutableCollection implements Collection {
     public DocumentSet
     getDocuments(final DBBroker broker, final MutableDocumentSet docs)
             throws PermissionDeniedException, LockException {
-        final Iterator<DocumentImpl> documentIterator;
+        final List<DocumentImpl> stableDocuments;
         try(final ManagedCollectionLock collectionLock = lockManager.acquireCollectionReadLock(path)) {
             if(!getPermissionsNoLock().validate(broker.getCurrentSubject(), Permission.READ)) {
                 throw new PermissionDeniedException("Permission denied to read collection: " + path);
             }
-            documentIterator = stableDocumentIterator(documents);
+            stableDocuments = stableDocuments(documents);
             docs.addCollection(this);
+            if (addReadableDocumentsWithoutLocks(broker.getCurrentSubject(), stableDocuments, docs)) {
+                return docs;
+            }
         }
-        addDocumentsToSet(broker, documentIterator, docs);
-        
+        // take the documents' locks after releasing the collection's, as before
+        addReadableDocumentsWithLocks(broker.getCurrentSubject(), stableDocuments, docs);
+
         return docs;
     }
 
     @Override
     public DocumentSet getDocumentsNoLock(final DBBroker broker, final MutableDocumentSet docs) {
-        final Iterator<DocumentImpl> documentIterator = stableDocumentIterator(documents);
+        final List<DocumentImpl> stableDocuments = stableDocuments(documents);
         docs.addCollection(this);
-        addDocumentsToSet(broker, documentIterator, docs);
+        // the caller may not hold this collection's lock, which the optimistic read needs
+        addReadableDocumentsWithLocks(broker.getCurrentSubject(), stableDocuments, docs);
         return docs;
     }
 
@@ -579,17 +597,78 @@ public class MutableCollection implements Collection {
     	}
     }
     
-    private void addDocumentsToSet(final DBBroker broker, final Iterator<DocumentImpl> documentIterator, final MutableDocumentSet docs) {
-        while (documentIterator.hasNext()) {
-            final DocumentImpl doc = documentIterator.next();
+    /**
+     * Adds each of the documents that the subject may read to the set, without the documents' locks.
+     *
+     * Must be called while holding this collection's READ_LOCK, which stops documents from being added
+     * to it, removed from it, or moved out of it. When path locks are used for documents, that lock also
+     * excludes any WRITE_LOCK on its documents, so their permissions can be read directly. Otherwise they
+     * are read optimistically, which is much faster for a large number of documents, and are valid only
+     * if no WRITE_LOCK on a document in the collection was held or taken during the read; see
+     * {@link LockManager#tryOptimisticDocumentRead(XmldbURI)}.
+     *
+     * @return true if the documents were added, or false if they must be added with
+     *     {@link #addReadableDocumentsWithLocks(Subject, List, MutableDocumentSet)} instead.
+     */
+    private boolean addReadableDocumentsWithoutLocks(final Subject subject, final List<DocumentImpl> documents, final MutableDocumentSet docs) {
+        if (lockManager.isUsingPathLocksForDocuments()) {
+            for (final DocumentImpl doc : documents) {
+                if (doc.getPermissionsNoLock().validate(subject, Permission.READ)) {
+                    docs.add(doc);
+                }
+            }
+            return true;
+        }
+
+        final long stamp = lockManager.tryOptimisticDocumentRead(path);
+        if (stamp == LockManager.NO_OPTIMISTIC_DOCUMENT_READ) {
+            return false;
+        }
+        final List<DocumentImpl> readable = readableDocumentsOptimistically(subject, documents);
+        if (readable == null || !lockManager.validateOptimisticDocumentRead(path, stamp)) {
+            return false;
+        }
+        for (final DocumentImpl doc : readable) {
+            docs.add(doc);
+        }
+        return true;
+    }
+
+    /**
+     * Adds each of the documents that the subject may read to the set, checking each document's
+     * permissions under its READ_LOCK.
+     */
+    private void addReadableDocumentsWithLocks(final Subject subject, final List<DocumentImpl> documents, final MutableDocumentSet docs) {
+        for (final DocumentImpl doc : documents) {
             try(final ManagedDocumentLock lockedDoc = lockManager.acquireDocumentReadLock(doc.getURI())) {
-                if(doc.getPermissions().validate(broker.getCurrentSubject(), Permission.READ)) {
+                if(doc.getPermissions().validate(subject, Permission.READ)) {
                     docs.add(doc);
                 }
             } catch (final LockException e) {
                 LOG.error(e.getMessage(), e);
             }
         }
+    }
+
+    /**
+     * Checks the documents' permissions without their locks, for an optimistic read.
+     *
+     * @return the documents that the subject may read, or null if a permission could not be checked
+     *     because it was being changed; the result is only valid if the optimistic read is.
+     */
+    private static @Nullable List<DocumentImpl> readableDocumentsOptimistically(final Subject subject, final List<DocumentImpl> documents) {
+        final List<DocumentImpl> readable = new ArrayList<>(documents.size());
+        try {
+            for (final DocumentImpl doc : documents) {
+                if (doc.getPermissionsNoLock().validate(subject, Permission.READ)) {
+                    readable.add(doc);
+                }
+            }
+        } catch (final RuntimeException e) {
+            // an inconsistent read of permissions that were being changed, which validation would reject anyway
+            return null;
+        }
+        return readable;
     }
 
     @Override
@@ -804,11 +883,18 @@ public class MutableCollection implements Collection {
      */
     @Override
     public XmldbURI getParentURI() {
-        if(path.equals(XmldbURI.ROOT_COLLECTION_URI)) {
+        if (path.equalsInternal(XmldbURI.ROOT_COLLECTION_URI)) {
             return null;
         }
-        //TODO : resolve URI against ".." !
-         return path.removeLastSegment();
+        // a Collection's path is absolute and normalized, so its parent is everything before the last '/', if its
+        // segments are in canonical form; otherwise it is parsed as before, so that the parent's lock key is unchanged
+        final String collectionPath = path.getRawCollectionPath();
+        final int lastSlash = collectionPath.lastIndexOf('/');
+        if (lastSlash <= 0) {
+            return path.removeLastSegment();
+        }
+        final String parentPath = collectionPath.substring(0, lastSlash);
+        return XmldbURI.isCanonicalPath(parentPath.substring(1)) ? XmldbURI.createInternal(parentPath) : path.removeLastSegment();
     }
 
     @Override
@@ -994,6 +1080,22 @@ public class MutableCollection implements Collection {
         }
     }
 
+    /**
+     * Releases the WRITE_LOCK on a Document that the transaction stored or removed or, if the transaction holds
+     * Document locks until it ends (see {@link Txn#setHoldDocumentLocksUntilEnd(boolean)}), hands it to the
+     * transaction, which releases it when it commits or aborts.
+     *
+     * @param transaction the transaction, or null
+     * @param documentLock the WRITE_LOCK on the Document
+     */
+    private static void releaseOrHoldUntilEnd(@Nullable final Txn transaction, final ManagedDocumentLock documentLock) {
+        if (transaction != null && transaction.isHoldDocumentLocksUntilEnd()) {
+            transaction.holdDocumentLock(documentLock);
+        } else {
+            documentLock.close();
+        }
+    }
+
     @Override
     public void removeResource(final Txn transaction, final DBBroker broker, final DocumentImpl doc)
             throws PermissionDeniedException, LockException, IOException, TriggerException {
@@ -1019,7 +1121,8 @@ public class MutableCollection implements Collection {
                 throw new PermissionDeniedException("Permission denied to write collection: " + path);
             }
 
-            try(final ManagedDocumentLock docUpdateLock = lockManager.acquireDocumentWriteLock(path.append(name.lastSegment()))) {
+            final ManagedDocumentLock docUpdateLock = lockManager.acquireDocumentWriteLock(path.append(name.lastSegment()));
+            try {
 
                 final DocumentImpl doc = documents.get(name.lastSegmentString());
 
@@ -1059,6 +1162,8 @@ public class MutableCollection implements Collection {
 
                 // NOTE: early release of Collection lock inline with Asymmetrical Locking scheme
                 collectionLock.close();
+            } finally {
+                releaseOrHoldUntilEnd(transaction, docUpdateLock);
             }
         }
     }
@@ -1071,12 +1176,15 @@ public class MutableCollection implements Collection {
                 throw new PermissionDeniedException("Permission denied to write collection: " + path);
             }
 
-            try(final ManagedDocumentLock docLock = lockManager.acquireDocumentWriteLock(path.append(name.lastSegment()))) {
+            final ManagedDocumentLock docLock = lockManager.acquireDocumentWriteLock(path.append(name.lastSegment()));
+            try {
                 final DocumentImpl doc = getDocument(broker, name);
                 removeBinaryResource(transaction, broker, doc);
 
                 // NOTE: early release of Collection lock inline with Asymmetrical Locking scheme
                 collectionLock.close();
+            } finally {
+                releaseOrHoldUntilEnd(transaction, docLock);
             }
         }
     }
@@ -1099,7 +1207,8 @@ public class MutableCollection implements Collection {
                 throw new PermissionDeniedException("document " + doc.getFileURI() + " is not a binary object");
             }
 
-            try(final ManagedDocumentLock docUpdateLock = lockManager.acquireDocumentWriteLock(doc.getURI())) {
+            final ManagedDocumentLock docUpdateLock = lockManager.acquireDocumentWriteLock(doc.getURI());
+            try {
                 try {
                     final DocumentTriggers trigger = new DocumentTriggers(broker, transaction, null, this, broker.isTriggersEnabled() ? getConfiguration(broker) : null);
 
@@ -1128,6 +1237,8 @@ public class MutableCollection implements Collection {
 
                 // NOTE: early release of Collection lock inline with Asymmetrical Locking scheme
                 collectionLock.close();
+            } finally {
+                releaseOrHoldUntilEnd(transaction, docUpdateLock);
             }
         }
     }
@@ -1147,9 +1258,8 @@ public class MutableCollection implements Collection {
             // Store XML Document
 
             final BiConsumer2E<XMLReader, IndexInfo, SAXException, EXistException> validatorFn = (xmlReader1, validateIndexInfo) -> {
-                validateIndexInfo.setReader(xmlReader1, null);
                 try {
-                      xmlReader1.parse(source);
+                    Xsd11ValidationHelper.parseOrValidateXmlSource(broker, xmlReader1, validateIndexInfo, source);
                 } catch(final SAXException e) {
                     throw new SAXException("The XML parser reported a problem: " + e.getMessage(), e);
                 } catch(final IOException e) {
@@ -1159,8 +1269,7 @@ public class MutableCollection implements Collection {
 
             final BiConsumer2E<XMLReader, IndexInfo, SAXException, EXistException> parserFn = (xmlReader1, storeIndexInfo) -> {
                 try {
-                    storeIndexInfo.setReader(xmlReader1, null);
-                    xmlReader1.parse(source);
+                    Xsd11ValidationHelper.parseOrValidateXmlSource(broker, xmlReader1, storeIndexInfo, source);
                 } catch(final IOException e) {
                     throw new EXistException(e);
                 }
@@ -1397,13 +1506,18 @@ public class MutableCollection implements Collection {
             parserFn.accept(info);
             broker.storeXMLResource(transaction, document);
             broker.flush();
-            broker.closeDocument();
             //broker.checkTree(document);
             LOG.debug("document stored.");
         } finally {
-            //This lock has been acquired in validateXMLResourceInternal()
-            info.getDocumentLock().close();
-            broker.getBrokerPool().getProcessMonitor().endJob();
+            try {
+                // Also when parsing or indexing failed: otherwise the broker keeps the failed document's last page
+                // as its current DOM page, and the next document it writes continues on that page.
+                broker.closeDocument();
+            } finally {
+                //This lock has been acquired in validateXMLResourceInternal()
+                releaseOrHoldUntilEnd(transaction, info.getDocumentLock());
+                broker.getBrokerPool().getProcessMonitor().endJob();
+            }
         }
         
         if(info.isCreating()) {
@@ -1785,21 +1899,24 @@ public class MutableCollection implements Collection {
 
         final XmldbURI uri = getURI().append(name.lastSegment());
 
-        try(final ManagedCollectionLock collectionLock = lockManager.acquireCollectionWriteLock(path);
-            final ManagedDocumentLock docLock = lockManager.acquireDocumentWriteLock(uri)) {
+        try(final ManagedCollectionLock collectionLock = lockManager.acquireCollectionWriteLock(path)) {
+            final ManagedDocumentLock docLock = lockManager.acquireDocumentWriteLock(uri);
+            try {
+                final DocumentImpl oldDoc = getDocument(broker, name);
 
-            final DocumentImpl oldDoc = getDocument(broker, name);
+                final int docId = broker.getNextResourceId(transaction);
+                final BinaryDocument blob;
+                if (oldDoc != null) {
+                    blob = new BinaryDocument(null, docId, oldDoc);
+                } else {
+                    blob = new BinaryDocument(null, broker.getBrokerPool(), this, docId, name);
+                }
 
-            final int docId = broker.getNextResourceId(transaction);
-            final BinaryDocument blob;
-            if (oldDoc != null) {
-                blob = new BinaryDocument(null, docId, oldDoc);
-            } else {
-                blob = new BinaryDocument(null, broker.getBrokerPool(), this, docId, name);
+                return addBinaryResource(db, transaction, broker, blob, is, mimeType, size, created, modified, permission,
+                        DBBroker.PreserveType.DEFAULT, oldDoc, collectionLock);
+            } finally {
+                releaseOrHoldUntilEnd(transaction, docLock);
             }
-
-            return addBinaryResource(db, transaction, broker, blob, is, mimeType, size, created, modified, permission,
-                    DBBroker.PreserveType.DEFAULT, oldDoc, collectionLock);
         }
     }
 
@@ -1830,13 +1947,16 @@ public class MutableCollection implements Collection {
 
         final XmldbURI docUri = blob.getFileURI();
 
-        try(final ManagedCollectionLock collectionLock = lockManager.acquireCollectionWriteLock(path);
-                final ManagedDocumentLock docLock = lockManager.acquireDocumentWriteLock(blob.getURI())) {
+        try(final ManagedCollectionLock collectionLock = lockManager.acquireCollectionWriteLock(path)) {
+            final ManagedDocumentLock docLock = lockManager.acquireDocumentWriteLock(blob.getURI());
+            try {
+                final DocumentImpl oldDoc = getDocument(broker, docUri);
 
-            final DocumentImpl oldDoc = getDocument(broker, docUri);
-
-            return addBinaryResource(db, transaction, broker, blob, is, mimeType, size, created, modified, null, preserve,
-                    oldDoc, collectionLock);
+                return addBinaryResource(db, transaction, broker, blob, is, mimeType, size, created, modified, null, preserve,
+                        oldDoc, collectionLock);
+            } finally {
+                releaseOrHoldUntilEnd(transaction, docLock);
+            }
         }
     }
 
@@ -1943,7 +2063,8 @@ public class MutableCollection implements Collection {
     }
 
     /** 
-     * Get XML Reader from ReaderPool and setup validation when needed.
+     * Get XML Reader from ReaderPool and setup validation when needed: the validation mode of the collection
+     * configuration if it sets one, else the one of the server.
      *
      * @param broker The database broker
      * @param validation true if validation should be enabled
@@ -1953,38 +2074,34 @@ public class MutableCollection implements Collection {
      */
     private XMLReader getReader(final DBBroker broker, final boolean validation, final CollectionConfiguration collectionConf) {
         // Get reader from readerpool.
-        final XMLReader reader = broker.getBrokerPool().getXmlReaderPool().borrowXMLReader();
-        
-        // If Collection configuration exists (try to) get validation mode
-        // and setup reader with this information.
+        final XMLReaderPool xmlReaderPool = broker.getBrokerPool().getXmlReaderPool();
+        final XMLReader reader = xmlReaderPool.borrowXMLReader();
+
+        // If the Collection configuration sets a validation mode, use it. A configuration
+        // that does not (the default one, or one with only an index configuration) leaves
+        // the reader in the validation mode of the server, as the pool set it up.
         if (!validation) {
-            XMLReaderObjectFactory.setReaderValidationMode(XMLReaderObjectFactory.VALIDATION_SETTING.DISABLED, reader);
-            
-        } else if(collectionConf != null) {
+            xmlReaderPool.setValidationMode(reader, XMLReaderObjectFactory.VALIDATION_SETTING.DISABLED);
+
+        } else if (collectionConf != null) {
             final VALIDATION_SETTING mode = collectionConf.getValidationMode();
-            XMLReaderObjectFactory.setReaderValidationMode(mode, reader);
+            if (mode != VALIDATION_SETTING.UNKNOWN) {
+                xmlReaderPool.setValidationMode(reader, mode);
+            }
         }
         // Return configured reader.
         return reader;
     }
 
     /**
-     * Reset validation mode of reader and return reader to reader pool.
+     * Return the XML Reader to the reader pool. The pool configures the
+     * validation mode of the server again when the reader is next borrowed.
      *
      * @param broker The database broker
      * @param reader The XML Reader to release
-     */    
+     */
     private void releaseReader(final DBBroker broker, final XMLReader reader) {
-        // Get validation mode from static configuration
-        final Configuration config = broker.getConfiguration();
-        final String optionValue = (String) config.getProperty(XMLReaderObjectFactory.PROPERTY_VALIDATION_MODE);
-        final VALIDATION_SETTING validationMode = XMLReaderObjectFactory.VALIDATION_SETTING.fromOption(optionValue);
-        
-        // Restore default validation mode
-        XMLReaderObjectFactory.setReaderValidationMode(validationMode, reader);
-        
-        // Return reader
-        broker.getBrokerPool().getParserPool().returnXMLReader(reader);
+        broker.getBrokerPool().getXmlReaderPool().returnXMLReader(reader);
     }
 
     @Override

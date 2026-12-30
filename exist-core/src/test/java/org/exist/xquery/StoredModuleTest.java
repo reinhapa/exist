@@ -22,7 +22,6 @@
 package org.exist.xquery;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.rules.TemporaryFolder;
 import org.xmldb.api.base.Resource;
 
 import java.io.*;
@@ -31,7 +30,7 @@ import java.nio.file.Path;
 
 import org.exist.xmldb.EXistResource;
 import org.exist.xmldb.XmldbURI;
-
+import org.junit.jupiter.api.io.TempDir;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.CompiledExpression;
@@ -40,9 +39,13 @@ import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.BinaryResource;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XQueryService;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
-import org.junit.*;
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 /**
  * @author wolf
@@ -50,11 +53,11 @@ import static org.junit.Assert.*;
  */
 public class StoredModuleTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
-    @ClassRule
-    public static final TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    Path temporaryFolder;
 
     private final static String MODULE =
             """
@@ -90,7 +93,7 @@ public class StoredModuleTest {
     }
 
     @Test
-    public void testQuery() throws Exception {
+    void testQuery() throws Exception {
 
         Collection c = createCollection("test");
         writeModule(c, "test.xqm", MODULE);
@@ -108,12 +111,12 @@ public class StoredModuleTest {
         for (String col : cols) {
             xqService.declareVariable("itg-modules:coll", col);
             ResourceSet result = xqService.execute(compiledQuery);
-            result.getResource(0).getContent();
+            assertDoesNotThrow(() -> result.getResource(0).getContent());
         }
     }
 
     @Test
-    public void testModule1() throws Exception {
+    void testModule1() throws Exception {
         String collectionName = "module1";
         String module = "module namespace mod1 = 'urn:module1';" +
                 "declare function mod1:showMe() as xs:string {" +
@@ -168,8 +171,8 @@ public class StoredModuleTest {
 //    "concat('hi from module 5: ',$mod5:testvar)" +
 //    "};";
 
-    @Test(expected=XMLDBException.class)
-    public void testModule23_missingRelativeContext() throws XMLDBException {
+    @Test
+    void testModule23MissingRelativeContext() throws XMLDBException {
         String collection2Name = "module2";
         String collection3Name = "module2/module3";
 
@@ -183,13 +186,11 @@ public class StoredModuleTest {
         Collection c3 = createCollection(collection3Name);
         writeModule(c3, "module3.xqm", module3a);
 
-        ResourceSet rs = existEmbeddedServer.executeQuery(query);
-        String r = (String) rs.getResource(0).getContent();
-        assertEquals("hi from module 3a", r);
+        assertThrows(XMLDBException.class, () -> existEmbeddedServer.executeQuery(query));
     }
 
-    @Test 
-    public void testRelativeImportDb() throws Exception {
+    @Test
+    void testRelativeImportDb() throws Exception {
         String collection2Name = "module2";
         String collection3Name = "module2/module3";
 
@@ -220,12 +221,12 @@ public class StoredModuleTest {
         assertEquals("hi from module 4", r);
     }
 
-    @Test 
-    public void testRelativeImportFile() throws Exception {
+    @Test
+    void testRelativeImportFile() throws Exception {
         final String collection2Name = "module2";
         final String collection3Name = "module3";
 
-        final Path tempDir = temporaryFolder.newFolder("testRelativeImportFile").toPath();
+        final Path tempDir = Files.createDirectories(temporaryFolder.resolve("testRelativeImportFile"));
         final Path c2 = tempDir.resolve(collection2Name);
         Files.createDirectories(c2);
         // note c3 is a sub-directory of c2, i.e. module2/module3
@@ -257,7 +258,7 @@ public class StoredModuleTest {
     }
 
     @Test
-    public void testCircularImports() throws XMLDBException {
+    void testCircularImports() throws XMLDBException {
         
         final String index_module = 
                 "import module namespace module1 = \"http://test/module1\" at \"xmldb:exist:///db/testCircular/module1.xqy\";" +
@@ -305,11 +306,11 @@ public class StoredModuleTest {
         writeModule(testHome, "impl.xqy", impl_module);
         writeModule(testHome, "controller.xqy", controller_module);
 
-        existEmbeddedServer.executeQuery(index_module);
+        assertDoesNotThrow(() -> existEmbeddedServer.executeQuery(index_module));
     }
 
     @Test
-    public void testLocalVariableDeclarationCallsLocalFunction() throws XMLDBException {
+    void testLocalVariableDeclarationCallsLocalFunction() throws XMLDBException {
         final String index_module =
             "xquery version \"1.0\";" +
             "import module namespace xqmvc = \"http://scholarsportal.info/xqmvc/core\" at \"xmldb:exist:///db/testLocalVariableDeclaration/module1.xqm\";" +
@@ -329,11 +330,11 @@ public class StoredModuleTest {
         Collection testHome = createCollection("testLocalVariableDeclaration");
         writeModule(testHome, "module1.xqm", module1_module);
 
-        existEmbeddedServer.executeQuery(index_module);
+        assertDoesNotThrow(() -> existEmbeddedServer.executeQuery(index_module));
     }
-    
+
     @Test
-    public void dyanmicModuleImport_for_same_namespace() throws XMLDBException {
+    void dyanmicModuleImportForSameNamespace() throws XMLDBException {
         
         Collection testHome = createCollection("testDynamicModuleImport");
         
@@ -404,4 +405,5 @@ public class StoredModuleTest {
             writer.print(module);
         }
     }
+
 }

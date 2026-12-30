@@ -47,6 +47,13 @@
 
     <properties>
         <assemble.dir>${project.build.directory}/${project.artifactId}-dir</assemble.dir>
+
+        <!-- Defaults for the explicitly invoked xqts-compare goal (see README.md) -->
+        <previous-result/>
+        <current-result/>
+        <previous-label>previous</previous-label>
+        <current-label>current</current-label>
+        <comparison-output-dir>${project.build.directory}/xqts-comparison</comparison-output-dir>
     </properties>
 
     <dependencies>
@@ -54,7 +61,7 @@
         <dependency>
             <groupId>org.exist-db</groupId>
             <artifactId>exist-xqts-runner_2.13</artifactId>
-            <version>2.0.0-RC3</version>
+            <version>2.0.0-RC4</version>
             <exclusions>
                 <!-- use the exist-core version of this project instead -->
                 <exclusion>
@@ -71,6 +78,30 @@
             <version>${project.version}</version>
         </dependency>
 
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>exist-core</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- exist-xqts-runner uses exist-core's org.exist.test.ExistEmbeddedServer (which implements
+             the JUnit Jupiter extension callbacks) and loads JUnit classes (junit.framework.Test)
+             at startup, but it declares neither library. They used to arrive transitively via
+             exist-core's main jar, which no longer has them. The test support classes it uses (such as ExistEmbeddedServer)
+             are in the exist-core test-jar, added below. -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
         <!-- needed for the AppAssembler booter approach -->
         <dependency>
             <groupId>org.codehaus.mojo.appassembler</groupId>
@@ -83,6 +114,28 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>ban-junit4</id>
+                        <configuration>
+                            <rules combine.self="override">
+                                <bannedDependencies>
+                                    <excludes>
+                                        <!-- junit:junit is allowed here: the external exist-xqts-runner brings it (via ant-junit) and needs it at runtime -->
+                                        <exclude>org.junit.vintage</exclude>
+                                        <exclude>com.googlecode.junit-toolbox</exclude>
+                                    </excludes>
+                                    <searchTransitive>true</searchTransitive>
+                                    <message>The Vintage engine and junit-toolbox must not be used; write tests with JUnit Jupiter.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>appassembler-maven-plugin</artifactId>
@@ -130,6 +183,47 @@
                                     </platforms>
                                 </daemon>
                             </daemons>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <executions>
+                    <!--
+                        Compares the results of two exist-xqts-runner runs and writes
+                        comparison-results.xml plus its GitHub-flavoured Markdown
+                        rendering comparison-results.md to ${comparison-output-dir}:
+
+                            mvn -pl exist-xqts exec:exec@xqts-compare \
+                                -Dprevious-result=<dir> -Dcurrent-result=<dir>
+
+                        phase=none is deliberate: the comparison must NOT run on an
+                        ordinary `mvn package`/`mvn install`, only when invoked
+                        directly. See README.md for the arguments.
+                    -->
+                    <execution>
+                        <id>xqts-compare</id>
+                        <phase>none</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${java.home}/bin/java</executable>
+                            <arguments>
+                                <argument>-classpath</argument>
+                                <!-- Saxon and its xmlresolver, provided via exist-core -->
+                                <classpath/>
+                                <argument>net.sf.saxon.Transform</argument>
+                                <argument>-xsl:${project.basedir}/src/main/xslt/compare.xslt</argument>
+                                <argument>-it:compare</argument>
+                                <argument>-o:${comparison-output-dir}/comparison-results.xml</argument>
+                                <argument>previous-result=${previous-result}</argument>
+                                <argument>current-result=${current-result}</argument>
+                                <argument>previous-label=${previous-label}</argument>
+                                <argument>current-label=${current-label}</argument>
+                            </arguments>
                         </configuration>
                     </execution>
                 </executions>

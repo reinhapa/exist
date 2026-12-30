@@ -50,11 +50,14 @@ import org.exist.storage.blob.BlobId;
 import org.exist.storage.blob.BlobStore;
 import org.exist.storage.btree.*;
 import org.exist.storage.dom.DOMFile;
+import org.exist.storage.dom.EntryPlanner;
+import org.exist.storage.dom.EntryPolicy;
 import org.exist.storage.dom.DOMTransaction;
 import org.exist.storage.dom.NodeIterator;
 import org.exist.storage.dom.RawNodeIterator;
 import org.exist.storage.index.BFile;
 import org.exist.storage.index.CollectionStore;
+import org.exist.storage.vector.VectorStoreImpl;
 import org.exist.storage.io.VariableByteInput;
 import org.exist.storage.io.VariableByteOutputStream;
 import org.exist.storage.lock.*;
@@ -75,13 +78,12 @@ import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
 import org.exist.util.io.InputStreamUtil;
 import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.TerminatedException;
-import org.exist.xquery.value.Type;
 import org.w3c.dom.Document;
 import org.w3c.dom.DocumentType;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.stream.XMLStreamException;
 import java.io.*;
 import java.net.URI;
@@ -130,8 +132,10 @@ public class NativeBroker implements DBBroker {
 
     public static final String PAGE_SIZE_ATTRIBUTE = "pageSize";
     public static final String INDEX_DEPTH_ATTRIBUTE = "index-depth";
+    public static final String INDEX_SCAN_LIMIT_ATTRIBUTE = "index-scan-limit";
 
     public static final String PROPERTY_INDEX_DEPTH = "indexer.index-depth";
+    public static final String PROPERTY_INDEX_SCAN_LIMIT = "indexer.index-scan-limit";
     private static final byte[] ALL_STORAGE_FILES = {
         COLLECTIONS_DBX_ID, VALUES_DBX_ID, DOM_DBX_ID
     };
@@ -144,7 +148,8 @@ public class NativeBroker implements DBBroker {
     }
 
     public static final String DEFAULT_DATA_DIR = "data";
-    public static final int DEFAULT_INDEX_DEPTH = 1;
+    public static final int DEFAULT_INDEX_DEPTH = 5;
+    public static final int DEFAULT_INDEX_SCAN_LIMIT = 64;
 
     /** check available memory after storing DEFAULT_NODES_BEFORE_MEMORY_CHECK nodes */
     public static final int DEFAULT_NODES_BEFORE_MEMORY_CHECK = 500;
@@ -195,7 +200,8 @@ public class NativeBroker implements DBBroker {
 
     private final IndexSpec indexConfiguration;
 
-    private int defaultIndexDepth;
+    private EntryPolicy entryPolicy;
+    private EntryPlanner entryPlanner;
 
     private final XmlSerializerPool xmlSerializerPool;
 
@@ -221,6 +227,32 @@ public class NativeBroker implements DBBroker {
 
     private ObjectLinkedOpenHashSet<Txn> currentTransactions = new ObjectLinkedOpenHashSet(4);  // 4 - we don't expect many concurrent transactions per-broker!
 
+    /**
+     * Returns the {@code index-depth} of a configuration: the levels of elements that get an entry in the DOM index.
+     *
+     * @param config the configuration
+     * @return the configured depth, or the default if there is none
+     */
+    public static int configuredIndexDepth(final Configuration config) {
+        return integerOrDefault(config, PROPERTY_INDEX_DEPTH, DEFAULT_INDEX_DEPTH);
+    }
+
+    /**
+     * Returns the {@code index-scan-limit} of a configuration: the most records a lookup of a node by its id reads from the
+     * nearest entry in the DOM index before it.
+     *
+     * @param config the configuration
+     * @return the configured limit, or the default if there is none; 0 means no anchors
+     */
+    public static int configuredIndexScanLimit(final Configuration config) {
+        return integerOrDefault(config, PROPERTY_INDEX_SCAN_LIMIT, DEFAULT_INDEX_SCAN_LIMIT);
+    }
+
+    private static int integerOrDefault(final Configuration config, final String property, final int defaultValue) {
+        final int value = config.getInteger(property);
+        return value < 0 ? defaultValue : value;
+    }
+
     // initialize database; read configuration, etc.
     public NativeBroker(final BrokerPool pool, final Configuration config) throws EXistException {
         this.config = config;
@@ -237,10 +269,10 @@ public class NativeBroker implements DBBroker {
             nodesCountThreshold = nodesCountThreshold * 1000;
         }
 
-        defaultIndexDepth = config.getInteger(PROPERTY_INDEX_DEPTH);
-        if(defaultIndexDepth < 0) {
-            defaultIndexDepth = DEFAULT_INDEX_DEPTH;
-        }
+        final int indexDepth = configuredIndexDepth(config);
+        final int indexScanLimit = configuredIndexScanLimit(config);
+        this.entryPolicy = new EntryPolicy(indexDepth, indexScanLimit);
+        this.entryPlanner = new EntryPlanner(entryPolicy);
 
         this.indexConfiguration = (IndexSpec) config.getProperty(Indexer.PROPERTY_INDEXER_CONFIG);
         this.xmlSerializerPool = new XmlSerializerPool(this, config, 5);
@@ -562,6 +594,8 @@ public class NativeBroker implements DBBroker {
             case DOM_DBX_ID -> domDb;
             case COLLECTIONS_DBX_ID -> collectionsDb;
             case VALUES_DBX_ID -> valueIndex.dbValues;
+            // vector.dbx is recoverable too, so recovery must be able to find it by its id
+            case VectorStoreImpl.VECTOR_DBX_ID -> pool.getVectorStore() instanceof final VectorStoreImpl vectorStore ? vectorStore.getFile() : null;
             default -> null;
         };
     }
@@ -570,8 +604,24 @@ public class NativeBroker implements DBBroker {
         return ALL_STORAGE_FILES;
     }
 
+    /**
+     * Returns the index depth.
+     *
+     * @return the number of levels whose elements have an entry in the DOM B-tree
+     * @deprecated ask {@link #getEntryPolicy()} whether a node gets an entry instead of comparing levels with the depth
+     */
+    @Deprecated
     public int getDefaultIndexDepth() {
-        return defaultIndexDepth;
+        return entryPolicy.getIndexDepth();
+    }
+
+    /**
+     * Returns the rule that decides which nodes get an entry in the DOM B-tree.
+     *
+     * @return the entry policy
+     */
+    public EntryPolicy getEntryPolicy() {
+        return entryPolicy;
     }
 
     @Override
@@ -729,7 +779,7 @@ public class NativeBroker implements DBBroker {
                     .map(h -> h.resolve("etc").resolve(INIT_COLLECTION_CONFIG))
                     .orElse(Path.of("etc").resolve(INIT_COLLECTION_CONFIG));
             if (Files.exists(fInitCollectionConfig)) {
-                return Files.readString(fInitCollectionConfig, UTF_8);
+                return Files.readString(fInitCollectionConfig);
             }
 
             // 2) fallback to attempting to load from classpath
@@ -989,6 +1039,18 @@ public class NativeBroker implements DBBroker {
 
     @Override
     public Collection openCollection(final XmldbURI uri, final LockMode lockMode) throws PermissionDeniedException {
+        return openCollection(uri, lockMode, true);
+    }
+
+    @Override
+    public Collection openChildCollection(final Collection parent, final XmldbURI childName, final LockMode lockMode)
+            throws PermissionDeniedException {
+        // opening the parent checked its ancestors and itself, which are the child's ancestors
+        return openCollection(parent.getURI().appendInternal(childName), lockMode, false);
+    }
+
+    private @Nullable Collection openCollection(final XmldbURI uri, final LockMode lockMode, final boolean checkAncestors)
+            throws PermissionDeniedException {
         final XmldbURI collectionUri = prepend(uri.toCollectionPathURI().normalizeCollectionPath());
 
         final ManagedCollectionLock collectionLock;
@@ -1029,15 +1091,17 @@ public class NativeBroker implements DBBroker {
         }
 
         // Must ALSO perform a security check up the collection hierarchy to ensure that we have Permission.EXECUTE all the way
-        try {
-            checkCollectionAncestorPermissions(collectionsCache, collection);
-        } catch (final IllegalStateException | PermissionDeniedException e) {
-            unlockFn.run();
-            throw e;
-        } catch (final LockException e) {
-            unlockFn.run();
-            LOG.error("Failed to acquire lock on Collection: {}", collectionUri);
-            return null;
+        if (checkAncestors) {
+            try {
+                checkCollectionAncestorPermissions(collectionsCache, collection);
+            } catch (final IllegalStateException | PermissionDeniedException e) {
+                unlockFn.run();
+                throw e;
+            } catch (final LockException e) {
+                unlockFn.run();
+                LOG.error("Failed to acquire lock on Collection: {}", collectionUri);
+                return null;
+            }
         }
 
         return new LockedCollection(collectionLock, collection);
@@ -1756,7 +1820,17 @@ public class NativeBroker implements DBBroker {
         // WRITE LOCK the collection's parent (as we will remove this collection from it)
         final XmldbURI parentCollectionUri = collection.getParentURI() == null ? XmldbURI.ROOT_COLLECTION_URI : collection.getParentURI();
         try(final ManagedCollectionLock parentCollectionLock = writeLockCollection(parentCollectionUri)) {
-            return _removeCollection(transaction, collection);
+
+            // check the permissions of the whole tree before locking any document, so that whoever may not remove the
+            // Collection is refused without waiting for its readers, and before removing anything
+            @Nullable final Collection parentCollection = collection.getParentURI() == null ? null : getCollection(collection.getParentURI());  // NOTE: we already have a WRITE lock on the parent of the Collection we set out to remove
+            checkPermissionsForRemove(parentCollection, collection);
+
+            // WRITE_LOCK every document to be removed: a reader holds only the document's lock once it has found
+            // the document, so without it the document could be removed while it is being read
+            try(final ManagedLocks<ManagedDocumentLock> documentLocks = new ManagedLocks<>(lockDescendantDocuments(collection, lockManager::acquireDocumentWriteLock))) {
+                return _removeCollection(transaction, collection);
+            }
         } catch(final LockException e) {
             LOG.error("Unable to lock Collection: {}", collection.getURI(), e);
             return false;
@@ -1908,6 +1982,7 @@ public class NativeBroker implements DBBroker {
             docTrigger.afterDeleteDocument(this, transaction, doc.getURI());
 
             //Make doc's id available again
+            pool.getDocumentRestructures().forget(doc.getDocId());
             collectionsDb.freeResourceId(doc.getDocId());
         }
     }
@@ -1915,6 +1990,36 @@ public class NativeBroker implements DBBroker {
     private void removeCollectionBinary(final Txn transaction, final BinaryDocument doc) throws IOException {
         final BlobStore blobStore = pool.getBlobStore();
         blobStore.remove(transaction, doc.getBlobId());
+    }
+
+    /**
+     * Checks all permissions in the tree to ensure that a remove operation
+     * will not fail due to a lack of rights
+     *
+     * NOTE: only the permissions of the Collections are involved, so no document locks are needed
+     *
+     * @param parentCollection The parent of the Collection to remove, or null if it is the root Collection
+     * @param collection The Collection to remove
+     *
+     * @throws PermissionDeniedException If the current user may not remove the Collection or one of its descendants
+     * @throws IOException If a sub-Collection cannot be found
+     */
+    private void checkPermissionsForRemove(
+            @Nullable @EnsureLocked(mode=LockMode.READ_LOCK) final Collection parentCollection,
+            @EnsureLocked(mode=LockMode.READ_LOCK) final Collection collection) throws PermissionDeniedException, IOException {
+        if(!checkRemoveCollectionPermissions(parentCollection, collection)) {
+            throw new PermissionDeniedException("Account '" + getCurrentSubject().getName() + "' is not allowed to remove collection '" + collection.getURI() + "'");
+        }
+
+        final XmldbURI collectionUri = collection.getURI();
+        for (final Iterator<XmldbURI> subCollectionName = collection.collectionIteratorNoLock(this); subCollectionName.hasNext(); ) {   // NOTE: we already have a lock on the Collection's parent, which implies the sub-tree
+            final XmldbURI subCollectionUri = collectionUri.append(subCollectionName.next());
+            final Collection subCollection = getCollection(subCollectionUri);
+            if(subCollection == null) {
+                throw new IOException("Child collection " + subCollectionUri + " not found");
+            }
+            checkPermissionsForRemove(collection, subCollection);
+        }
     }
 
     /**
@@ -2277,22 +2382,26 @@ public class NativeBroker implements DBBroker {
                     permission.setMode(Permission.DEFAULT_TEMPORARY_DOCUMENT_PERM);
                     final DocumentImpl targetDoc = new DocumentImpl(null, pool, temp, tmpDocId, docName, permission, 0, null, System.currentTimeMillis(), null, null, null);
 
-                    //index the temporary document
-                    final DOMIndexer indexer = new DOMIndexer(this, transaction, doc, targetDoc);
-                    indexer.scan();
-                    indexer.store();
-                    //store the temporary document
-                    temp.addDocument(transaction, this, targetDoc);
+                    try {
+                        //index the temporary document
+                        final DOMIndexer indexer = new DOMIndexer(this, transaction, doc, targetDoc);
+                        indexer.scan();
+                        indexer.store();
+                        //store the temporary document
+                        temp.addDocument(transaction, this, targetDoc);
 
-                    storeXMLResource(transaction, targetDoc);
+                        storeXMLResource(transaction, targetDoc);
 
-                    saveCollection(transaction, temp);
+                        saveCollection(transaction, temp);
 
-                    // NOTE: early release of Collection lock inline with Asymmetrical Locking scheme
-                    temp.close();
+                        // NOTE: early release of Collection lock inline with Asymmetrical Locking scheme
+                        temp.close();
 
-                    flush();
-                    closeDocument();
+                        flush();
+                    } finally {
+                        // also when storing failed: do not leave the failed document's page as the current page
+                        closeDocument();
+                    }
                     //commit the transaction
                     transact.commit(transaction);
                     return targetDoc;
@@ -2906,6 +3015,7 @@ public class NativeBroker implements DBBroker {
 
                 // TODO(AR) do we need a freeId flag to control this?
                 // recycle the id
+                pool.getDocumentRestructures().forget(oldDoc.getDocId());
                 collectionsDb.freeResourceId(oldDoc.getDocId());
 
                 // The Collection object oldDstDoc is now an empty husk which is
@@ -2973,16 +3083,20 @@ public class NativeBroker implements DBBroker {
         }
         final long start = System.currentTimeMillis();
         final StreamListener listener = getIndexController().getStreamListener(newDoc, ReindexMode.STORE);
-        final NodeList nodes = oldDoc.getChildNodes();
-        for(int i = 0; i < nodes.getLength(); i++) {
-            final IStoredNode<?> node = (IStoredNode<?>) nodes.item(i);
-            try(final INodeIterator iterator = getNodeIterator(node)) {
-                iterator.next();
-                copyNodes(transaction, iterator, node, new NodePath2(), newDoc, false, listener);
+        try {
+            final NodeList nodes = oldDoc.getChildNodes();
+            for(int i = 0; i < nodes.getLength(); i++) {
+                final IStoredNode<?> node = (IStoredNode<?>) nodes.item(i);
+                try(final INodeIterator iterator = getNodeIterator(node)) {
+                    iterator.next();
+                    copyNodes(transaction, iterator, node, new NodePath2(), newDoc, false, listener);
+                }
             }
+            flush();
+        } finally {
+            // also when copying failed: do not leave the failed copy's page as the current page
+            closeDocument();
         }
-        flush();
-        closeDocument();
         if (LOG.isDebugEnabled()) {
             LOG.debug("Copy took {} ms.", (System.currentTimeMillis() - start));
         }
@@ -3129,6 +3243,7 @@ public class NativeBroker implements DBBroker {
             removeResourceMetadata(transaction, document);
 
             if(freeDocId) {
+                pool.getDocumentRestructures().forget(document.getDocId());
                 collectionsDb.freeResourceId(document.getDocId());
                 trigger.afterDeleteDocument(this, transaction, document.getURI());
             }
@@ -3381,12 +3496,17 @@ public class NativeBroker implements DBBroker {
             doc.setPageCount(tempDoc.getPageCount());
             // store defragmented document
             storeXMLResource(transaction, doc);
-            closeDocument();
             if (LOG.isDebugEnabled()) {
                 LOG.debug("Defragmentation took {} ms.", (System.currentTimeMillis() - start));
             }
         } catch(final IOException e) {
             LOG.error(e);
+        } finally {
+            // the nodes have other ids now, or are in an unknown state if defragmenting failed: whoever selected nodes of this
+            // document before it got the lock must select them again
+            pool.getDocumentRestructures().restructured(doc.getDocId());
+            // also when defragmenting failed: do not leave the half-written copy's page as the current page
+            closeDocument();
         }
     }
 
@@ -3476,13 +3596,10 @@ public class NativeBroker implements DBBroker {
             @Override
             public Object start() throws ReadOnlyException {
                 final long address;
-                if(nodeType == Node.TEXT_NODE
-                    || nodeType == Node.ATTRIBUTE_NODE
-                    || nodeType == Node.CDATA_SECTION_NODE
-                    || node.getNodeId().getTreeLevel() > defaultIndexDepth) {
-                    address = domDb.add(transaction, data);
-                } else {
+                if(entryPlanner.nextRecord(doc.getDocId(), nodeType, node.getNodeId().getTreeLevel())) {
                     address = domDb.put(transaction, new NodeRef(doc.getDocId(), node.getNodeId()), data);
+                } else {
+                    address = domDb.add(transaction, data);
                 }
                 if(address == BFile.UNKNOWN_ADDRESS) {
                     LOG.error("address is missing");
@@ -3682,25 +3799,7 @@ public class NativeBroker implements DBBroker {
                 //Strange : does it mean that the node is added 2 times under 2 different identities ?
                 final AttrImpl attr;
                 attr = (AttrImpl) node;
-                switch(attr.getType()) {
-                    case AttrImpl.ID:
-                        valueIndex.setDocument(doc);
-                        valueIndex.storeAttribute(attr, attr.getValue(), Type.ID, NativeValueIndex.IndexType.GENERIC, false);
-                        break;
-                    case AttrImpl.IDREF:
-                        valueIndex.setDocument(doc);
-                        valueIndex.storeAttribute(attr, attr.getValue(), Type.IDREF, NativeValueIndex.IndexType.GENERIC, false);
-                        break;
-                    case AttrImpl.IDREFS:
-                        valueIndex.setDocument(doc);
-                        final StringTokenizer tokenizer = new StringTokenizer(attr.getValue(), " ");
-                        while(tokenizer.hasMoreTokens()) {
-                            valueIndex.storeAttribute(attr, tokenizer.nextToken(),Type.IDREF, NativeValueIndex.IndexType.GENERIC, false);
-                        }
-                        break;
-                    default:
-                        // do nothing special
-                }
+                valueIndex.storeIdEntries(doc, attr, false);
                 final RangeIndexSpec spec2 = doc.getCollection().getIndexByPathConfiguration(this, currentPath);
                 if(spec2 != null) {
                     valueIndex.setDocument(doc);
@@ -4019,6 +4118,11 @@ public class NativeBroker implements DBBroker {
         LOG.info("Reindexing database files ...");
         //Reindex from root collection
         reindexCollection(null, getCollection(XmldbURI.ROOT_COLLECTION_URI), IndexMode.REPAIR);
+        try {
+            pool.getIndexManager().markRebuilt();
+        } catch(final DBException e) {
+            LOG.error("Failed to record that the indexes were rebuilt: {}", e.getMessage(), e);
+        }
     }
 
     @Override
@@ -4411,28 +4515,7 @@ public class NativeBroker implements DBBroker {
                     node.setQName(new QName(qname, ElementValue.ATTRIBUTE));
                     final AttrImpl attr = (AttrImpl) node;
                     attr.setIndexType(indexType);
-                    switch(attr.getType()) {
-                        case AttrImpl.ID:
-                            valueIndex.setDocument(doc);
-                            valueIndex.storeAttribute(attr, attr.getValue(), Type.ID, NativeValueIndex.IndexType.GENERIC, indexMode == IndexMode.REMOVE);
-                            break;
-
-                        case AttrImpl.IDREF:
-                            valueIndex.setDocument(doc);
-                            valueIndex.storeAttribute(attr, attr.getValue(), Type.IDREF, NativeValueIndex.IndexType.GENERIC, indexMode == IndexMode.REMOVE);
-                            break;
-
-                        case AttrImpl.IDREFS:
-                            valueIndex.setDocument(doc);
-                            final StringTokenizer tokenizer = new StringTokenizer(attr.getValue(), " ");
-                            while(tokenizer.hasMoreTokens()) {
-                                valueIndex.storeAttribute(attr, tokenizer.nextToken(), Type.IDREF, NativeValueIndex.IndexType.GENERIC, indexMode == IndexMode.REMOVE);
-                            }
-                            break;
-
-                        default:
-                            // do nothing special
-                    }
+                    valueIndex.storeIdEntries(doc, attr, indexMode == IndexMode.REMOVE);
                     if(currentPath != null) {
                         currentPath.removeLastComponent();
                     }
@@ -4449,8 +4532,8 @@ public class NativeBroker implements DBBroker {
          */
         public void store() {
             final DocumentImpl doc = node.getOwnerDocument();
-            // we store all nodes at level 1 (see - https://github.com/eXist-db/exist/issues/1691), and only element nodes after!
-            if(indexMode == IndexMode.STORE && (level == 1 || (node.getNodeType() == Node.ELEMENT_NODE && level <= defaultIndexDepth))) {
+            // which records get an entry, the head and the anchors, is decided in EntryPlanner
+            if(indexMode == IndexMode.STORE && entryPlanner.nextRecord(doc.getDocId(), node.getNodeType(), level)) {
                 //TODO : used to be this, but NativeBroker.this avoids an owner change
                 new DOMTransaction(NativeBroker.this, domDb, () -> lockManager.acquireBtreeWriteLock(domDb.getLockName())) {
                     @Override

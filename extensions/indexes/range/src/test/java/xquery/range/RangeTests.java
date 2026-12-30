@@ -21,12 +21,13 @@
  */
 package xquery.range;
 
-import org.exist.test.runner.XSuite;
-import org.junit.runner.RunWith;
+import org.exist.test.xqsuite.XQSuite;
 
-@RunWith(XSuite.class)
-@XSuite.XSuiteFiles({
+/**
+ * The files of this suite run concurrently, see {@link org.exist.test.xqsuite.XQSuite#parallel()} for what they must not share.
+ */
+@XQSuite(value = {
     "src/test/xquery/range"
-})
+}, parallel = true)
 public class RangeTests {
 }

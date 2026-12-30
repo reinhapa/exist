@@ -22,13 +22,16 @@
 package org.exist.xquery.functions.fn;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XQueryService;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assume.assumeTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Performance benchmark for fn:not() predicate evaluation.
@@ -51,14 +54,14 @@ public class FunNotBenchmark {
     private static final int MEASURED_ITERATIONS = 500;
     private static final String DOC = "doc('/db/" + COLLECTION_NAME + "/data.xml')";
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer server =
             new ExistXmldbEmbeddedServer(false, true, true);
 
-    @BeforeClass
-    public static void setUp() throws XMLDBException {
-        assumeTrue("Benchmark skipped (pass -Dexist.run.benchmarks=true to enable)",
-                Boolean.getBoolean("exist.run.benchmarks"));
+    @BeforeAll
+    static void setUp() throws XMLDBException {
+        assumeTrue(Boolean.getBoolean("exist.run.benchmarks"),
+                "Benchmark skipped (pass -Dexist.run.benchmarks=true to enable)");
 
         final CollectionManagementService cms =
                 server.getRoot().getService(CollectionManagementService.class);
@@ -89,8 +92,8 @@ public class FunNotBenchmark {
         col.close();
     }
 
-    @AfterClass
-    public static void tearDown() throws XMLDBException {
+    @AfterAll
+    static void tearDown() throws XMLDBException {
         try {
             final CollectionManagementService cms =
                     server.getRoot().getService(CollectionManagementService.class);
@@ -104,35 +107,35 @@ public class FunNotBenchmark {
 
     /** Set-difference optimization: child axis */
     @Test
-    public void notChild() throws XMLDBException {
+    void notChild() throws XMLDBException {
         runBenchmark("not(child)",
                 DOC + "//item[not(child)]");
     }
 
     /** Set-difference optimization: attribute axis */
     @Test
-    public void notAttribute() throws XMLDBException {
+    void notAttribute() throws XMLDBException {
         runBenchmark("not(@attr)",
                 DOC + "//item[not(@attr)]");
     }
 
     /** Set-difference optimization: descendant axis */
     @Test
-    public void notDescendant() throws XMLDBException {
+    void notDescendant() throws XMLDBException {
         runBenchmark("not(descendant::x)",
                 DOC + "//item[not(descendant::x)]");
     }
 
     /** Boolean fallback: general comparison inside not() */
     @Test
-    public void notComparison() throws XMLDBException {
+    void notComparison() throws XMLDBException {
         runBenchmark("not(@id > 100)",
                 DOC + "//item[not(@id > 100)]");
     }
 
     /** Boolean fallback: not(.) on in-memory nodes */
     @Test
-    public void notDotOnNodes() throws XMLDBException {
+    void notDotOnNodes() throws XMLDBException {
         runBenchmark("not(.) on nodes",
                 DOC + "//item[not(.)]");
     }

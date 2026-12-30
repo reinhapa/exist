@@ -21,18 +21,25 @@
  */
 package org.exist.http.urlrewrite;
 
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import com.github.benmanes.caffeine.cache.Cache;
 import org.easymock.EasyMock;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.w3c.dom.Element;
 import jakarta.servlet.http.HttpServletRequest;
-import org.exist.http.urlrewrite.XQueryURLRewrite.RequestWrapper;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertArrayEquals;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
@@ -41,11 +48,11 @@ import static org.easymock.EasyMock.verify;
  *
  * @author aretter
  */
-@RunWith(ParallelRunner.class)
-public class XQueryURLRewriteTest
+@Execution(ExecutionMode.CONCURRENT)
+class XQueryURLRewriteTest
 {
     @Test
-    public void adjustPathForSourceLookup_fullXmldbUri() {
+    void adjustPathForSourceLookup_fullXmldbUri() {
         XQueryURLRewrite rewriter = new XQueryURLRewrite();
 
 
@@ -54,11 +61,11 @@ public class XQueryURLRewriteTest
 
         String adjustedPath = rewriter.adjustPathForSourceLookup(basePath, path);
 
-        assertEquals(adjustedPath, "blog/entries/some-entry.xml?edit");
+        assertEquals("blog/entries/some-entry.xml?edit", adjustedPath);
     }
 
     @Test
-    public void adjustPathForSourceLookup_dbUri() {
+    void adjustPathForSourceLookup_dbUri() {
         XQueryURLRewrite rewriter = new XQueryURLRewrite();
 
 
@@ -67,11 +74,11 @@ public class XQueryURLRewriteTest
 
         String adjustedPath = rewriter.adjustPathForSourceLookup(basePath, path);
 
-        assertEquals(adjustedPath, "adamretter.org.uk/blog/entries/some-entry.xml?edit");
+        assertEquals("adamretter.org.uk/blog/entries/some-entry.xml?edit", adjustedPath);
     }
 
     @Test
-    public void adjustPathForSourceLookup_fsUri() {
+    void adjustPathForSourceLookup_fsUri() {
         XQueryURLRewrite rewriter = new XQueryURLRewrite();
 
 
@@ -80,11 +87,11 @@ public class XQueryURLRewriteTest
 
         String adjustedPath = rewriter.adjustPathForSourceLookup(basePath, path);
 
-        assertEquals(adjustedPath, "xquery/functions.xql");
+        assertEquals("xquery/functions.xql", adjustedPath);
     }
 
     @Test
-    public void requestWrapper_copiesRequestParams() {
+    void requestWrapper_copiesRequestParams() {
 
         final Map<String, String[]> testParameterMap = new HashMap<String, String[]>();
         testParameterMap.put("paramName1", new String[] {"value1", "value1.1"});
@@ -100,7 +107,7 @@ public class XQueryURLRewriteTest
 
 
         replay(mockHttpServletRequest);
-        RequestWrapper wrapper = new RequestWrapper(mockHttpServletRequest);
+        ControllerRequestWrapper wrapper = new ControllerRequestWrapper(mockHttpServletRequest);
         verify(mockHttpServletRequest);
 
         assertEquals(testParameterMap.size(), wrapper.getParameterMap().size());
@@ -111,7 +118,7 @@ public class XQueryURLRewriteTest
     }
 
     @Test
-    public void requestWrapper_addsParamAftercopiesRequestParams() {
+    void requestWrapper_addsParamAftercopiesRequestParams() {
 
         final Map<String, String[]> testParameterMap = new HashMap<String, String[]>();
         testParameterMap.put("paramName1", new String[] {"value1", "value1.1"});
@@ -130,7 +137,7 @@ public class XQueryURLRewriteTest
 
 
         replay(mockHttpServletRequest);
-        RequestWrapper wrapper = new RequestWrapper(mockHttpServletRequest);
+        ControllerRequestWrapper wrapper = new ControllerRequestWrapper(mockHttpServletRequest);
         wrapper.addParameter(newRequestParamName, newRequestParamValue);
         verify(mockHttpServletRequest);
 
@@ -143,5 +150,124 @@ public class XQueryURLRewriteTest
         for(String paramName : newTestParameterMap.keySet()) {
             assertArrayEquals(newTestParameterMap.get(paramName), wrapper.getParameterMap().get(paramName));
         }
+    }
+
+    @Test
+    void getServletPathSafelyReturnsServletPath() {
+        HttpServletRequest mockHttpServletRequest = EasyMock.createMock(HttpServletRequest.class);
+
+        // XQueryURLRewrite is always mapped with url-pattern "/*" (see web.xml), a
+        // path-prefix mapping with an empty prefix, so getServletPath() is "" in practice.
+        expect(mockHttpServletRequest.getServletPath()).andReturn("");
+
+        replay(mockHttpServletRequest);
+        String servletPath = XQueryURLRewrite.getServletPathSafely(mockHttpServletRequest);
+        verify(mockHttpServletRequest);
+
+        assertEquals("", servletPath);
+    }
+
+    /**
+     * Under Jetty 12's EE10 servlet module, {@code getServletPath()} throws
+     * {@link IllegalArgumentException} for a request whose URI carries a
+     * recorded ambiguity violation (e.g. a real '/' next to an encoded
+     * '%2F'). This must not propagate and fail the whole request. Since
+     * XQueryURLRewrite is always mapped with url-pattern "/*", the answer
+     * Jetty refuses to give is always "" anyway (see getServletPathSafely's
+     * javadoc) -- see https://github.com/eXist-db/exist/issues/6618.
+     */
+    @Test
+    void getServletPathSafelyToleratesAmbiguousUriException() {
+        HttpServletRequest mockHttpServletRequest = EasyMock.createMock(HttpServletRequest.class);
+
+        expect(mockHttpServletRequest.getServletPath())
+                .andThrow(new IllegalArgumentException("400: Ambiguous URI encoding"));
+        expect(mockHttpServletRequest.getRequestURI()).andReturn("/exist/apps/foo/bar%2Fbaz");
+
+        replay(mockHttpServletRequest);
+        String servletPath = XQueryURLRewrite.getServletPathSafely(mockHttpServletRequest);
+        verify(mockHttpServletRequest);
+
+        assertEquals("", servletPath);
+    }
+
+    private static ControllerForward root(final String serverName) throws ParserConfigurationException {
+        final Element config = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument().createElement("root");
+        config.setAttribute("pattern", "/apps");
+        config.setAttribute("path", "xmldb:exist:///db/apps");
+        final ControllerForward root = new ControllerForward(config, "/apps/test/index.html");
+        root.setServerName(serverName);
+        return root;
+    }
+
+    @Test
+    void urlCacheKey_isMethodPathAndQueryString() throws ParserConfigurationException {
+        assertEquals("GET /apps/test/index.html", XQueryURLRewrite.urlCacheKey(null, "GET", "/apps/test/index.html", null));
+        assertEquals("GET /apps/test/index.html", XQueryURLRewrite.urlCacheKey(root(null), "GET", "/apps/test/index.html", null));
+        assertEquals("HEAD /apps/test/index.html", XQueryURLRewrite.urlCacheKey(null, "HEAD", "/apps/test/index.html", null));
+        assertEquals("GET /apps/test/index.html?a=1&b=2", XQueryURLRewrite.urlCacheKey(null, "GET", "/apps/test/index.html", "a=1&b=2"));
+        assertEquals("GET /apps/test/index.html?", XQueryURLRewrite.urlCacheKey(null, "GET", "/apps/test/index.html", ""));
+    }
+
+    @Test
+    void urlCacheKey_hasTheServerNameOfTheRoot() throws ParserConfigurationException {
+        // the name which controller-config.xml binds the root to, not the Host header of the request
+        final ControllerForward root = root("Example1.COM");
+        assertEquals("GET example1.com/apps/test/index.html", XQueryURLRewrite.urlCacheKey(root, "GET", "/apps/test/index.html", null));
+        assertEquals("GET example1.com/apps/test/index.html?a=1", XQueryURLRewrite.urlCacheKey(root.copy(), "GET", "/apps/test/index.html", "a=1"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "GET", "HEAD" })
+    void urlCache_isUsedForRequestsWhichRead(final String method) {
+        assertTrue(XQueryURLRewrite.usesUrlCache(method));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "PROPFIND" })
+    void urlCache_isNotUsedForOtherRequests(final String method) {
+        assertFalse(XQueryURLRewrite.usesUrlCache(method));
+    }
+
+    @Test
+    void urlCache_isBoundedForManyUrls() {
+        final Cache<String, Object> cache = XQueryURLRewrite.newUrlCache();
+        final Object value = new Object();
+        final long fits = XQueryURLRewrite.URL_CACHE_MAX_WEIGHT / XQueryURLRewrite.URL_CACHE_ENTRY_WEIGHT;
+
+        for (long i = 0; i < 2 * fits; i++) {
+            cache.put("/apps/test/" + i, value);
+        }
+        cache.cleanUp();
+
+        assertTrue(cache.estimatedSize() <= fits, "entries: " + cache.estimatedSize());
+        assertTrue(cache.estimatedSize() > 0, "entries: " + cache.estimatedSize());
+    }
+
+    @Test
+    void urlCache_isBoundedForLongUrls() {
+        final Cache<String, Object> cache = XQueryURLRewrite.newUrlCache();
+        final Object value = new Object();
+        final String longPath = "/apps/test/" + "a".repeat(8000);
+        final long fits = XQueryURLRewrite.URL_CACHE_MAX_WEIGHT / longPath.length();
+
+        for (long i = 0; i < 2 * fits; i++) {
+            cache.put(longPath + i, value);
+        }
+        cache.cleanUp();
+
+        final long cached = cache.asMap().keySet().stream().mapToLong(String::length).sum();
+        assertTrue(cached <= XQueryURLRewrite.URL_CACHE_MAX_WEIGHT, "characters: " + cached);
+    }
+
+    @Test
+    void urlCache_returnsWhatWasPut() {
+        final Cache<String, Object> cache = XQueryURLRewrite.newUrlCache();
+        final Object value = new Object();
+        cache.put("/apps/test/index.html", value);
+
+        assertNotNull(cache.getIfPresent("/apps/test/index.html"));
+        cache.invalidateAll();
+        assertEquals(0, cache.asMap().size());
     }
 }

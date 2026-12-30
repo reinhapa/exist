@@ -24,6 +24,7 @@ package org.exist.xquery;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.exist.dom.persistent.DocumentSet;
+import org.exist.dom.persistent.NodeSet;
 import org.exist.dom.persistent.VirtualNodeSet;
 import org.exist.xquery.util.ExpressionDumper;
 import org.exist.xquery.value.*;
@@ -236,6 +237,8 @@ public class PathExpr extends AbstractExpression implements CompiledXQuery,
             //To prevent processing nodes after atomic values...
             //TODO : let the parser do it ? -pb
             boolean gotAtomicResult = false;
+            // whether currentContext is the result of a previous step, i.e. E1 of E1/E2
+            boolean contextFromPreviousStep = false;
             Expression prev = null;
             for (int stepIdx = 0; stepIdx < steps.size(); stepIdx++) {
                 final Expression step = steps.get(stepIdx);
@@ -299,19 +302,27 @@ public class PathExpr extends AbstractExpression implements CompiledXQuery,
                                 currentContext != null && !currentContext.isEmpty())) {
                     Sequence exprResult = new ValueSequence(Type.subTypeOf(expr.returnsType(), Type.NODE));
                     ((ValueSequence) exprResult).keepUnOrdered(unordered);
-                    //Restore a position which may have been modified by inner expressions 
-                    int p = context.getContextPosition();
-                    final Sequence seq = context.getContextSequence();
-                    for (final SequenceIterator iterInner = currentContext.iterate(); iterInner.hasNext(); p++) {
-                        context.setContextSequencePosition(p, seq);
-                        context.getWatchDog().proceed(expr);
-                        final Item current = iterInner.nextItem();
-                        //0 or 1 item
-                        if (!currentContext.hasMany()) {
-                            exprResult = expr.eval(currentContext, current);
-                        } else {
-                            exprResult.addAll(expr.eval(currentContext, current));
+                    // Each item of E1 provides the focus for E2: its position in E1 and the size of E1.
+                    // Otherwise, such as for the expression of a predicate, keep the focus of the enclosing
+                    // expression.
+                    final int outerPosition = context.getContextPosition();
+                    final Sequence outerSequence = context.getContextSequence();
+                    final Sequence focusSequence = contextFromPreviousStep ? currentContext : outerSequence;
+                    int p = contextFromPreviousStep ? 0 : outerPosition;
+                    try {
+                        for (final SequenceIterator iterInner = currentContext.iterate(); iterInner.hasNext(); p++) {
+                            context.setContextSequencePosition(p, focusSequence);
+                            context.getWatchDog().proceed(expr);
+                            final Item current = iterInner.nextItem();
+                            //0 or 1 item
+                            if (!currentContext.hasMany()) {
+                                exprResult = expr.eval(currentContext, current);
+                            } else {
+                                exprResult.addAll(expr.eval(currentContext, current));
+                            }
                         }
+                    } finally {
+                        context.setContextSequencePosition(outerPosition, outerSequence);
                     }
                     result = exprResult;
                 } else {
@@ -337,11 +348,14 @@ public class PathExpr extends AbstractExpression implements CompiledXQuery,
                             !Type.subTypeOf(result.getItemType(), Type.NODE)) {
                         gotAtomicResult = true;
                     }
-                    if (hasSlash && !result.isEmpty()
-                            && Type.subTypeOf(result.getItemType(), Type.NODE)) {
-                        // remove duplicate nodes if this is a path
-                        // expression with more than one step
-                        result.removeDuplicates();
+                    if (isPathOperatorResult(stepIdx, result)) {
+                        if (!(result instanceof NodeSet) && result.isPersistentSet()) {
+                            // removeDuplicates() does not sort stored nodes; toNodeSet() returns them in document order
+                            // and leaves the sequence, which may be the value of a variable, unchanged
+                            result = result.toNodeSet();
+                        } else {
+                            result.removeDuplicates();
+                        }
                     }
 
                     /**
@@ -361,6 +375,7 @@ public class PathExpr extends AbstractExpression implements CompiledXQuery,
 
                 if (!staticContext && (!(step instanceof VariableDeclaration))) {
                     currentContext = result;
+                    contextFromPreviousStep = true;
                 }
             }
 
@@ -413,6 +428,38 @@ public class PathExpr extends AbstractExpression implements CompiledXQuery,
 
     public Expression getLastExpression() {
         return steps.isEmpty() ? null : steps.getLast();
+    }
+
+    /**
+     * Whether the result of a step is the result of a path operator, whose duplicate nodes must be removed.
+     *
+     * The result of the first step is E1 of the leftmost E1/E2, not the result of a path operator, unless it is
+     * the last step. Each of its items provides the focus for E2 in turn, so its order and duplicates must be
+     * kept. Not sorting it also spares a large sequence, such as the documents of fn:collection(), a sort
+     * before the next step.
+     *
+     * @param stepIdx the index of the step
+     * @param result the result of the step
+     * @return true if the duplicate nodes of the result must be removed
+     */
+    private boolean isPathOperatorResult(final int stepIdx, final Sequence result) {
+        final int firstStepIdx = getFirstStepIndex();
+        return hasSlash && (stepIdx > firstStepIdx || stepIdx == steps.size() - 1) && !result.isEmpty()
+                && Type.subTypeOf(result.getItemType(), Type.NODE);
+    }
+
+    /**
+     * Get the index of the first step of the path. The path of a main module's body follows the variable
+     * declarations of its prolog.
+     *
+     * @return the index of the first step that is not a variable declaration
+     */
+    private int getFirstStepIndex() {
+        int idx = 0;
+        while (idx < steps.size() - 1 && steps.get(idx) instanceof VariableDeclaration) {
+            idx++;
+        }
+        return idx;
     }
 
     /**
@@ -531,7 +578,7 @@ public class PathExpr extends AbstractExpression implements CompiledXQuery,
     }
 
     @Override
-    public int getDependencies() {
+    protected int ownDependencies() {
         int deps = 0;
         for (final Expression step : steps) {
             deps = deps | step.getDependencies();

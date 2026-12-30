@@ -21,14 +21,13 @@
  */
 package org.exist.xquery.value;
 
-import org.junit.Test;
-
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.Assert.assertTrue;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
  * Guards the Object.equals/hashCode contract across {@link AtomicValue} subclasses
@@ -40,68 +39,68 @@ import static org.junit.Assert.assertTrue;
  * and xs:boolean. The xs:duration family is closed by PR #6333. The string and
  * date/time clusters already satisfy the contract (covered here as guards).
  */
-public class HashCodeContractTest {
+class HashCodeContractTest {
 
     // --- Numeric same-key cluster: cross-type spec equality must imply hash equality ---
 
     @Test
-    public void integerEqualsDecimalSharesHashCode() {
+    void integerEqualsDecimalSharesHashCode() {
         final AtomicValue i = new IntegerValue(BigInteger.ONE);
         final AtomicValue d = new DecimalValue(new BigDecimal("1"));
-        assertTrue(i.equals(d));
+        assertEquals(i, d);
         assertEquals(i.hashCode(), d.hashCode());
     }
 
     @Test
-    public void integerEqualsDecimalWithTrailingZerosSharesHashCode() {
+    void integerEqualsDecimalWithTrailingZerosSharesHashCode() {
         final AtomicValue i = new IntegerValue(BigInteger.ONE);
         final AtomicValue d = new DecimalValue(new BigDecimal("1.0"));
-        assertTrue(i.equals(d));
+        assertEquals(i, d);
         assertEquals(i.hashCode(), d.hashCode());
     }
 
     @Test
-    public void integerEqualsDoubleSharesHashCode() {
+    void integerEqualsDoubleSharesHashCode() {
         final AtomicValue i = new IntegerValue(BigInteger.ONE);
         final AtomicValue dbl = new DoubleValue(1.0);
-        assertTrue(i.equals(dbl));
+        assertEquals(i, dbl);
         assertEquals(i.hashCode(), dbl.hashCode());
     }
 
     @Test
-    public void decimalEqualsDoubleSharesHashCode() {
+    void decimalEqualsDoubleSharesHashCode() {
         final AtomicValue d = new DecimalValue(new BigDecimal("1.0"));
         final AtomicValue dbl = new DoubleValue(1.0);
-        assertTrue(d.equals(dbl));
+        assertEquals(d, dbl);
         assertEquals(d.hashCode(), dbl.hashCode());
     }
 
     @Test
-    public void doubleEqualsFloatSharesHashCode() {
+    void doubleEqualsFloatSharesHashCode() {
         final AtomicValue dbl = new DoubleValue(1.0);
         final AtomicValue f = new FloatValue(1.0f);
-        assertTrue(dbl.equals(f));
+        assertEquals(dbl, f);
         assertEquals(dbl.hashCode(), f.hashCode());
     }
 
     @Test
-    public void positiveInfinitySharesHashCodeAcrossDoubleAndFloat() {
+    void positiveInfinitySharesHashCodeAcrossDoubleAndFloat() {
         final AtomicValue dbl = new DoubleValue(Double.POSITIVE_INFINITY);
         final AtomicValue f = new FloatValue(Float.POSITIVE_INFINITY);
-        assertTrue(dbl.equals(f));
+        assertEquals(dbl, f);
         assertEquals(dbl.hashCode(), f.hashCode());
     }
 
     @Test
-    public void negativeInfinitySharesHashCodeAcrossDoubleAndFloat() {
+    void negativeInfinitySharesHashCodeAcrossDoubleAndFloat() {
         final AtomicValue dbl = new DoubleValue(Double.NEGATIVE_INFINITY);
         final AtomicValue f = new FloatValue(Float.NEGATIVE_INFINITY);
-        assertTrue(dbl.equals(f));
+        assertEquals(dbl, f);
         assertEquals(dbl.hashCode(), f.hashCode());
     }
 
     @Test
-    public void distinctIntegersHaveDistinctHashCodes() {
+    void distinctIntegersHaveDistinctHashCodes() {
         // Probabilistic: distinct small integers should not collide.
         assertNotEquals(new IntegerValue(BigInteger.valueOf(1)).hashCode(),
                 new IntegerValue(BigInteger.valueOf(2)).hashCode());
@@ -110,7 +109,7 @@ public class HashCodeContractTest {
     }
 
     @Test
-    public void integerHashCodeIsDeterministicAcross100Iterations() {
+    void integerHashCodeIsDeterministicAcross100Iterations() {
         final int reference = new IntegerValue(BigInteger.valueOf(12345)).hashCode();
         for (int i = 0; i < 100; i++) {
             assertEquals(reference, new IntegerValue(BigInteger.valueOf(12345)).hashCode());
@@ -118,7 +117,7 @@ public class HashCodeContractTest {
     }
 
     @Test
-    public void doubleHashCodeIsDeterministicAcross100Iterations() {
+    void doubleHashCodeIsDeterministicAcross100Iterations() {
         final int reference = new DoubleValue(3.14159).hashCode();
         for (int i = 0; i < 100; i++) {
             assertEquals(reference, new DoubleValue(3.14159).hashCode());
@@ -128,33 +127,33 @@ public class HashCodeContractTest {
     // --- Boolean: non-singleton instances must hash by value, not identity ---
 
     @Test
-    public void newBooleanInstancesShareHashCode() {
+    void newBooleanInstancesShareHashCode() {
         final AtomicValue a = new BooleanValue(true);
         final AtomicValue b = new BooleanValue(true);
-        assertTrue(a.equals(b));
+        assertEquals(a, b);
         assertEquals(a.hashCode(), b.hashCode());
     }
 
     @Test
-    public void booleanSingletonAndNewInstanceShareHashCode() {
+    void booleanSingletonAndNewInstanceShareHashCode() {
         final AtomicValue a = BooleanValue.TRUE;
         final AtomicValue b = new BooleanValue(true);
-        assertTrue(a.equals(b));
+        assertEquals(a, b);
         assertEquals(a.hashCode(), b.hashCode());
     }
 
     @Test
-    public void booleanTrueAndFalseHaveDistinctHashCodes() {
+    void booleanTrueAndFalseHaveDistinctHashCodes() {
         assertNotEquals(BooleanValue.TRUE.hashCode(), BooleanValue.FALSE.hashCode());
     }
 
     // --- Codepoint same-key cluster (regression guard) ---
 
     @Test
-    public void stringEqualsStringSharesHashCode() {
+    void stringEqualsStringSharesHashCode() {
         final AtomicValue a = new StringValue("foo");
         final AtomicValue b = new StringValue("foo");
-        assertTrue(a.equals(b));
+        assertEquals(a, b);
         assertEquals(a.hashCode(), b.hashCode());
     }
 }

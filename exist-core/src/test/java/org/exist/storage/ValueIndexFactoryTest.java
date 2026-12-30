@@ -24,19 +24,27 @@ package org.exist.storage;
 import java.math.BigDecimal;
 
 import org.exist.EXistException;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 
 import org.exist.storage.btree.Value;
 import org.exist.xquery.value.DecimalValue;
 import org.exist.xquery.value.DoubleValue;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+import org.exist.xquery.value.StringValue;
+
+import java.util.Locale;
 
 
-public class ValueIndexFactoryTest {
+class ValueIndexFactoryTest {
 
     @Test
-    public void negativeNumbersComparison() throws EXistException {
+    void negativeNumbersComparison() throws EXistException {
 
         // -8.6...
         final byte[] data1 = encodeDouble(-8.612328);
@@ -45,11 +53,11 @@ public class ValueIndexFactoryTest {
         final byte[] data2 = encodeDouble(1.0);
 
         // -8.6 < 1.0
-        assertTrue("v1 < v2", new Value(data1).compareTo(new Value(data2)) < 0);
+        assertTrue(new Value(data1).compareTo(new Value(data2)) < 0, "v1 < v2");
     }
 
     @Test
-    public void numbersComparison() throws EXistException {
+    void numbersComparison() throws EXistException {
 
         // 8.6...
         final byte[] data1 = encodeDouble(8.612328);
@@ -58,11 +66,11 @@ public class ValueIndexFactoryTest {
         final byte[] data2 = encodeDouble(1.0);
 
         // 8.6 > 1.0
-        assertTrue("v1 > v2", new Value(data1).compareTo(new Value(data2)) > 0);
+        assertTrue(new Value(data1).compareTo(new Value(data2)) > 0, "v1 > v2");
     }
 
     @Test
-    public void negativeNumbersComparison2() throws EXistException {
+    void negativeNumbersComparison2() throws EXistException {
 
         // 8.6...
         final byte[] data1 = encodeDouble(8.612328);
@@ -71,34 +79,34 @@ public class ValueIndexFactoryTest {
         final byte[] data2 = encodeDouble(-1.0);
 
         // 8.6 > -1.0
-        assertTrue("v1 > v2", new Value(data1).compareTo(new Value(data2)) > 0);
+        assertTrue(new Value(data1).compareTo(new Value(data2)) > 0, "v1 > v2");
     }
 
     @Test
-    public void roundTripDecimal() throws EXistException {
+    void roundTripDecimal() throws EXistException {
         BigDecimal dec = new BigDecimal("123456789123456789123456789123456789.123456789123456789123456789");
 
         byte data[] = ValueIndexFactory.serialize(new DecimalValue(dec), 0);
 
         Indexable value = ValueIndexFactory.deserialize(data, 0, data.length);
-        assertTrue(value instanceof DecimalValue);
+        assertInstanceOf(DecimalValue.class, value);
 
         assertEquals(dec, ((DecimalValue)value).getValue());
     }
 
     @Test
-    public void roundTripDouble() throws EXistException {
+    void roundTripDouble() throws EXistException {
         final double[] values = {-8.612328, -1.0, 0.0, 1.0, 8.612328};
         for (final double d : values) {
             final byte[] data = ValueIndexFactory.serialize(new DoubleValue(d), 0);
             final Indexable value = ValueIndexFactory.deserialize(data, 0, data.length);
-            assertTrue(value instanceof DoubleValue);
+            assertInstanceOf(DoubleValue.class, value);
             assertEquals(d, ((DoubleValue) value).getValue(), 0.0);
         }
     }
 
     @Test
-    public void doubleOrderingComprehensive() throws EXistException {
+    void doubleOrderingComprehensive() throws EXistException {
         final double[] ordered = {-8.612328, -1.0, 0.0, 1.0, 8.612328};
         final byte[][] encoded = new byte[ordered.length][];
         for (int i = 0; i < ordered.length; i++) {
@@ -106,9 +114,25 @@ public class ValueIndexFactoryTest {
         }
         for (int i = 0; i < ordered.length; i++) {
             for (int j = i + 1; j < ordered.length; j++) {
-                assertTrue(ordered[i] + " < " + ordered[j],
-                        new Value(encoded[i]).compareTo(new Value(encoded[j])) < 0);
+                assertTrue(new Value(encoded[i]).compareTo(new Value(encoded[j])) < 0,
+                        ordered[i] + " < " + ordered[j]);
             }
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.LOCALE)
+    void caseInsensitiveStringKeyDoesNotDependOnDefaultLocale() throws EXistException {
+        final byte[] expected = ValueIndexFactory.serialize(new StringValue("title"), 0, false);
+
+        final Locale previous = Locale.getDefault();
+        try {
+            // Turkish lower-cases "I" to a dotless i with the default locale
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            final byte[] actual = ValueIndexFactory.serialize(new StringValue("TITLE"), 0, false);
+            assertEquals(new Value(expected).toString(), new Value(actual).toString());
+        } finally {
+            Locale.setDefault(previous);
         }
     }
 

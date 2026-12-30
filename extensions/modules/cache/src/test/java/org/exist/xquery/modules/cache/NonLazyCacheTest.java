@@ -30,35 +30,39 @@ import org.exist.test.ExistEmbeddedServer;
 import org.exist.xquery.ErrorCodes;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.value.Sequence;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.*;
 
 public class NonLazyCacheTest {
 
-    private static Path getLazyConfig() {
+    @RegisterExtension
+    public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(null, getConfig(), null, true, true);
+
+    /**
+     * Generated conf with no cache {@code <module>} entry — SPI registers CacheModule
+     * without parameters, so enableLazyCreation defaults to false.
+     */
+    private static Path getConfig() {
         try {
-            return Path.of(NonLazyCacheTest.class.getResource("/non-lazy-cache-conf.xml").toURI());
+            return Path.of(NonLazyCacheTest.class.getResource("/non-lazy-cache/conf.xml").toURI());
         } catch (final URISyntaxException e) {
-            throw new IllegalStateException("Unable to find: non-lazy-cache-conf.xml");
+            throw new IllegalStateException("Unable to find: /non-lazy-cache/conf.xml");
         }
     }
 
-    @ClassRule
-    public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(null, getLazyConfig(), null, true, true);
-
     @Test
-    public void putOnNonLazilyCreatedCacheWithoutExplicitCreation() throws XPathException, PermissionDeniedException, EXistException {
+    void putOnNonLazilyCreatedCacheWithoutExplicitCreation() throws XPathException, PermissionDeniedException, EXistException {
         try {
             executeQuery("cache:put('foo', 'bar', 'baz1')");
             fail("Should not be able to lazily create a cache when lazy creation is disabled");
         } catch (final XPathException e) {
             final ErrorCodes.ErrorCode errorCode = e.getErrorCode();
-            assertEquals("Expected lazy creation disabled error", CacheModule.LAZY_CREATION_DISABLED, errorCode);
+            assertEquals(CacheModule.LAZY_CREATION_DISABLED, errorCode, "Expected lazy creation disabled error");
         }
     }
 

@@ -25,8 +25,10 @@ import com.evolvedbinary.j8fu.tuple.Tuple2;
 import org.apache.commons.lang3.SystemUtils;
 import org.exist.http.AbstractHttpTest;
 import org.exist.test.ExistWebServer;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.exist.management.client.JMXTokenProvider;
+import org.exist.management.client.JMXtoXML;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -36,28 +38,44 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.HashMap;
 import java.util.Map;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static com.evolvedbinary.j8fu.tuple.Tuple.Tuple;
 import static org.exist.management.client.JMXtoXML.JMX_NAMESPACE;
 import static org.exist.management.client.JMXtoXML.JMX_PREFIX;
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assume.assumeTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.xmlunit.matchers.HasXPathMatcher.hasXPath;
-
 public class JmxRemoteTest extends AbstractHttpTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer = new ExistWebServer(true, false, true, true, false);
+
+    private static String token;
+
+    @BeforeAll
+    static void readToken() {
+        final JMXtoXML client = new JMXtoXML();
+        client.connect();
+        token = new JMXTokenProvider(client, null).getToken().orElseThrow();
+    }
 
     private static String getServerUri() {
         return "http://localhost:" + existWebServer.getPort() + "/exist/status";
     }
 
+    /**
+     * @return the URI of the full report, which needs the token
+     */
+    private static String getServerUriWithToken(final String query) {
+        return getServerUri() + "?" + (query.isEmpty() ? "" : query + "&") + "token=" + token;
+    }
+
     @Test
-    public void checkContent() throws IOException {
+    void checkContent() throws IOException {
         // Get content
-        final HttpRequest request = HttpRequest.newBuilder(URI.create(getServerUri())).GET().build();
+        final HttpRequest request = HttpRequest.newBuilder(URI.create(getServerUriWithToken(""))).GET().build();
         final String jmxXml = withHttpClient(client ->
                 AbstractHttpTest.executeForStatusAndBody(client, request).body());
 
@@ -84,6 +102,7 @@ public class JmxRemoteTest extends AbstractHttpTest {
         assertThat(jmxXml, hasXPath("//jmx:LockTable").withNamespaceContext(prefix2Uri));
         assertThat(jmxXml, hasXPath("//jmx:SanityReport").withNamespaceContext(prefix2Uri));
         assertThat(jmxXml, hasXPath("//jmx:Database").withNamespaceContext(prefix2Uri));
+        assertThat(jmxXml, hasXPath("//jmx:NodeLookups").withNamespaceContext(prefix2Uri));
 
         // Regression guard for https://github.com/eXist-db/exist/issues/6379:
         // PerInstanceMBean must expose InstanceId as a JMX attribute, which depends on the
@@ -96,11 +115,35 @@ public class JmxRemoteTest extends AbstractHttpTest {
         assertThat(jmxXml, hasXPath("//jmx:CollectionCache/jmx:InstanceId").withNamespaceContext(prefix2Uri));
         assertThat(jmxXml, hasXPath("//jmx:LockTable/jmx:InstanceId").withNamespaceContext(prefix2Uri));
         assertThat(jmxXml, hasXPath("//jmx:SanityReport/jmx:InstanceId").withNamespaceContext(prefix2Uri));
+        assertThat(jmxXml, hasXPath("//jmx:NodeLookups/jmx:InstanceId").withNamespaceContext(prefix2Uri));
+    }
+
+    /**
+     * Monex asks for one category at a time, as in {@code ?c=processes}: the category has to exist, the default one is a wildcard.
+     * The category is not one of those reported without the token, so the request sends it, as monex does.
+     */
+    @Test
+    void nodeLookupsCategoryIncludesNodeLookups() throws IOException {
+        final HttpRequest request = HttpRequest.newBuilder(URI.create(getServerUriWithToken("c=nodelookups"))).GET().build();
+        final String jmxXml = withHttpClient(client ->
+                AbstractHttpTest.executeForStatusAndBody(client, request).body());
+
+        final Map<String, String> prefix2Uri = new HashMap<>();
+        prefix2Uri.put(JMX_PREFIX, JMX_NAMESPACE);
+
+        assertThat(jmxXml, hasXPath("//jmx:NodeLookups").withNamespaceContext(prefix2Uri));
+        assertThat(jmxXml, hasXPath("//jmx:NodeLookups/jmx:IndexDepth").withNamespaceContext(prefix2Uri));
+        assertThat(jmxXml, hasXPath("//jmx:NodeLookups/jmx:IndexScanLimit").withNamespaceContext(prefix2Uri));
+        assertThat(jmxXml, hasXPath("//jmx:NodeLookups/jmx:Statistics/jmx:exactHits").withNamespaceContext(prefix2Uri));
+        assertThat(jmxXml, hasXPath("//jmx:NodeLookups/jmx:Statistics/jmx:buckets/jmx:beyondLimit").withNamespaceContext(prefix2Uri));
+        assertThat(jmxXml, hasXPath("//jmx:NodeLookups/jmx:DocumentStatistics").withNamespaceContext(prefix2Uri));
+        // the category holds the one bean, not the others
+        assertThat(jmxXml, org.hamcrest.Matchers.not(hasXPath("//jmx:LockTable").withNamespaceContext(prefix2Uri)));
     }
 
     @Test
-    public void vectorCategoryIncludesVectorStore() throws IOException {
-        final HttpRequest request = HttpRequest.newBuilder(URI.create(getServerUri() + "?c=vector")).GET().build();
+    void vectorCategoryIncludesVectorStore() throws IOException {
+        final HttpRequest request = HttpRequest.newBuilder(URI.create(getServerUriWithToken("c=vector"))).GET().build();
         final String jmxXml = withHttpClient(client ->
                 AbstractHttpTest.executeForStatusAndBody(client, request).body());
 
@@ -116,10 +159,10 @@ public class JmxRemoteTest extends AbstractHttpTest {
     }
 
     @Test
-    public void vectorCategoryIncludesVectorEmbeddingWhenExtensionPresent() throws IOException {
-        assumeTrue("Vector extension not on classpath", isVectorExtensionPresent());
+    void vectorCategoryIncludesVectorEmbeddingWhenExtensionPresent() throws IOException {
+        assumeTrue(isVectorExtensionPresent(), "Vector extension not on classpath");
 
-        final HttpRequest request = HttpRequest.newBuilder(URI.create(getServerUri() + "?c=vector")).GET().build();
+        final HttpRequest request = HttpRequest.newBuilder(URI.create(getServerUriWithToken("c=vector"))).GET().build();
         final String jmxXml = withHttpClient(client ->
                 AbstractHttpTest.executeForStatusAndBody(client, request).body());
 
@@ -132,7 +175,7 @@ public class JmxRemoteTest extends AbstractHttpTest {
     }
 
     @Test
-    public void checkBasicRequest() throws IOException {
+    void checkBasicRequest() throws IOException {
         final HttpRequest request = HttpRequest.newBuilder(URI.create(getServerUri()))
                 .header("Accept", "application/xml")
                 .GET()

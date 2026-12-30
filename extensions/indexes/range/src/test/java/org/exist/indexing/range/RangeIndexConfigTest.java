@@ -24,7 +24,7 @@ package org.exist.indexing.range;
 import nl.altindag.log.LogCaptor;
 import org.apache.logging.log4j.Logger;
 import org.easymock.Capture;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -37,15 +37,16 @@ import static org.easymock.EasyMock.*;
 import static org.exist.collections.CollectionConfiguration.DEFAULT_COLLECTION_CONFIG_FILE;
 import static org.exist.indexing.lucene.LuceneIndexConfig.MATCH_ATTR;
 import static org.exist.indexing.lucene.LuceneIndexConfig.QNAME_ATTR;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-public class RangeIndexConfigTest {
+class RangeIndexConfigTest {
 
     /**
      * {@see https://github.com/eXist-db/exist/issues/1339}
      */
     @Test
-    public void errorsHaveSourceContext() {
+    void errorsHaveSourceContext() {
         final String badCreateQName = "tei:persName "; // Note the trailing
         final String mockCollectionXConfUri = "/db/system/conf/db/mock/" + DEFAULT_COLLECTION_CONFIG_FILE;
 
@@ -74,7 +75,8 @@ public class RangeIndexConfigTest {
 
         expect(mockCreate.getAttribute(MATCH_ATTR)).andReturn("");
         expect(mockCreate.hasAttribute(QNAME_ATTR)).andReturn(true);
-        expect(mockCreate.getAttribute(QNAME_ATTR)).andReturn(badCreateQName);
+        // read to parse it, and again to name the definition in the problem it is reported as
+        expect(mockCreate.getAttribute(QNAME_ATTR)).andReturn(badCreateQName).times(2);
 
         expect(mockCreate.getOwnerDocument()).andReturn(mockCreateDocument);
         expect(mockCreateDocument.getDocumentURI()).andReturn(mockCollectionXConfUri);
@@ -98,6 +100,9 @@ public class RangeIndexConfigTest {
 
             assertTrue(logCaptor.getLogs().getFirst()
                     .contains("(" + mockCollectionXConfUri + ")"));
+
+            assertEquals("create qname=\"" + badCreateQName + "\"",
+                    config.getConfigurationProblems().getFirst().definition());
         }
 
         verify(mockConfigNodes, mockConfigNode, mockCreates, mockCreateDocument, mockCreate, mockEmptyNodeList);

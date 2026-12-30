@@ -43,19 +43,26 @@ import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.util.io.InputStreamUtil;
 import org.exist.xmldb.XmldbURI;
-import org.junit.*;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.io.TempDir;
 import org.xml.sax.SAXException;
 
 import javax.xml.transform.OutputKeys;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.*;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
+import java.nio.file.Files;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.exist.test.TestConstants.TEST_COLLECTION_URI;
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 
 /**
  * @author <a href="mailto:shabanovd@gmail.com">Dmitriy Shabanov</a>
@@ -73,7 +80,7 @@ public class SystemExportFiltersTest {
     private static final XmldbURI doc02uri = TEST_COLLECTION_URI.append("test2.xml");
     private static final XmldbURI doc03uri = TEST_COLLECTION_URI.append("test3.xml");
     private static final XmldbURI doc11uri = TEST_COLLECTION_URI.append("test.binary");
-    
+
     private static final String XML1 = "<test attr=\"test\"/>";
     private static final String XML1_BACKUP = "<test attr=\"test\">test</test>";
     private static final String XML2 =
@@ -93,14 +100,14 @@ public class SystemExportFiltersTest {
 
     private static final String BINARY = "test";
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
-    @ClassRule
-    public static final TemporaryFolder tempFolder = new TemporaryFolder();
+    @TempDir
+    Path tempFolder;
 
-    @BeforeClass
-    public static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, CollectionConfigurationException, LockException {
+    @BeforeAll
+    static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, CollectionConfigurationException, LockException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
@@ -122,7 +129,7 @@ public class SystemExportFiltersTest {
     }
 
     @Test
-    public void exportImport() throws Exception {
+    void exportImport() throws Exception {
         Path file;
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
@@ -138,7 +145,7 @@ public class SystemExportFiltersTest {
 
             boolean direct = true;
             final SystemExport sysexport = new SystemExport(broker, transaction, null, null, direct);
-            final Path backupDir = tempFolder.newFolder().toPath();
+            final Path backupDir = Files.createDirectories(tempFolder.resolve("junit"));
             file = sysexport.export(backupDir.toAbsolutePath().toString(), false, false, null);
 
             transaction.commit();
@@ -166,7 +173,7 @@ public class SystemExportFiltersTest {
             assertEquals(XML3_PROPER, serializer(broker, doc));
 
             doc = getDoc(broker, test, doc11uri.lastSegment());
-            assertTrue(doc instanceof BinaryDocument);
+            assertInstanceOf(BinaryDocument.class, doc);
             try (final InputStream is = broker.getBinaryResource(transaction, ((BinaryDocument)doc))) {
                 assertEquals(BINARY, InputStreamUtil.readString(is, UTF_8));
             }
@@ -210,4 +217,5 @@ public class SystemExportFiltersTest {
     private static void storeXMLDocument(final Txn txn, final DBBroker broker, final Collection col, final XmldbURI name, final String data) throws LockException, SAXException, PermissionDeniedException, EXistException, IOException {
         broker.storeDocument(txn, name, new StringInputSource(data), MimeType.XML_TYPE, col);
     }
+
 }

@@ -96,7 +96,6 @@ public class LocalCollection extends AbstractLocal implements EXistCollection {
         defaultProperties.setProperty(EXistOutputKeys.PROCESS_XSL_PI, "no");
         defaultProperties.setProperty(NORMALIZE_HTML, "no");
         defaultProperties.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
-        defaultProperties.setProperty(EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION, "no");
         defaultProperties.setProperty(EXistOutputKeys.OUTPUT_DOCTYPE, "yes");
     }
 
@@ -477,6 +476,7 @@ public class LocalCollection extends AbstractLocal implements EXistCollection {
         }
 
         modify().apply((collection, broker, transaction) -> {
+            holdDocumentLockUntilEnd(transaction);
             //Check that the document exists
             try(final LockedDocument lockedDocument = collection.getDocumentWithLock(broker, resURI, LockMode.WRITE_LOCK)) {
                 if (lockedDocument == null) {
@@ -575,6 +575,7 @@ public class LocalCollection extends AbstractLocal implements EXistCollection {
         }
 
         modify().apply((collection, broker, transaction) -> {
+            holdDocumentLockUntilEnd(transaction);
             try {
                 final String strMimeType = res.getMimeType(broker, transaction);
                 final MimeType mimeType = strMimeType != null ? MimeTable.getInstance().getContentType(strMimeType) : null;
@@ -600,6 +601,7 @@ public class LocalCollection extends AbstractLocal implements EXistCollection {
         }
 
         modify().apply((collection, broker, transaction) -> {
+            holdDocumentLockUntilEnd(transaction);
             String uri = null;
             if(res.file != null) {
                 uri = res.file.toUri().toASCIIString();

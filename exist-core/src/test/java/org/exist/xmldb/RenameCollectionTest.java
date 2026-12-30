@@ -21,44 +21,43 @@
  */
 package org.exist.xmldb;
 
+import java.util.stream.Stream;
 import org.exist.TestUtils;
 import org.exist.test.ExistWebServer;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.CollectionManagementService;
 
-import java.util.Arrays;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static com.ibm.icu.impl.Assert.fail;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-
-@RunWith(Parameterized.class)
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+@ParameterizedClass(name = "{0}")
+@MethodSource("data")
 public class RenameCollectionTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer = new ExistWebServer(true, false, true, true);
     private static final String PORT_PLACEHOLDER = "${PORT}";
 
-    @Parameterized.Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        return Arrays.asList(new Object[][] {
-                { "local", "xmldb:exist://" },
-                { "remote", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc" }
-        });
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("local", "xmldb:exist://"),
+            Arguments.of("remote", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc")
+        );
     }
-
-    @Parameterized.Parameter
+    @Parameter(0)
     public String apiName;
-
-    @Parameterized.Parameter(value = 1)
+    @Parameter(1)
     public String baseUri;
 
     private static final String TEST_COLLECTION_NAME = "testRename";
@@ -72,7 +71,7 @@ public class RenameCollectionTest {
     }
 
     @Test
-    public void rename_sameName() throws XMLDBException {
+    void renameSameName() throws XMLDBException {
         /*
          * Create the collections:
          *
@@ -105,7 +104,7 @@ public class RenameCollectionTest {
     }
 
     @Test
-    public void rename_differentName() throws XMLDBException {
+    void renameDifferentName() throws XMLDBException {
         /*
          * Create the collections:
          *
@@ -131,16 +130,16 @@ public class RenameCollectionTest {
         service.move(XmldbURI.create(ZERO_COLLECTION_NAME), null, newName);
     }
 
-    @Before
-    public void setUp() throws XMLDBException {
+    @BeforeEach
+    void setUp() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(getBaseUri() + "/db", TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
         final CollectionManagementService service = root.getService(CollectionManagementService.class);
         testCollection = service.createCollection(TEST_COLLECTION_NAME);
         assertNotNull(testCollection);
     }
 
-    @After
-    public void tearDown() throws XMLDBException {
+    @AfterEach
+    void tearDown() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(getBaseUri() + "/db", TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
         final CollectionManagementService service = root.getService(CollectionManagementService.class);
         service.removeCollection(TEST_COLLECTION_NAME);

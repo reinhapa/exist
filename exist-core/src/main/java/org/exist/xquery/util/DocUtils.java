@@ -36,6 +36,7 @@ import org.exist.dom.persistent.DocumentImpl;
 import org.exist.dom.persistent.LockedDocument;
 import org.exist.dom.persistent.NodeProxy;
 import org.exist.dom.memtree.SAXAdapter;
+import org.exist.security.ExternalAccess;
 import org.exist.security.Permission;
 import org.exist.security.PermissionDeniedException;
 import org.exist.storage.BrokerPool;
@@ -57,7 +58,7 @@ import org.xml.sax.SAXNotRecognizedException;
 import org.xml.sax.SAXNotSupportedException;
 import org.xml.sax.XMLReader;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import static com.evolvedbinary.j8fu.Try.Try;
 
@@ -162,6 +163,9 @@ public class DocUtils {
     }
 
     private static Sequence getDocumentByPathFromURL(final XQueryContext context, final String path, final Expression expression, final boolean resolvedFromBaseUri) throws XPathException, PermissionDeniedException {
+        // outside the database: read on behalf of the calling user
+        ExternalAccess.check(context.getBroker(), path, ExternalAccess.Mode.READ);
+
         try {
             // Only use direct file: access for URIs resolved from a relative path
             // against a file: base URI. Absolute file: URIs go through SourceFactory
@@ -218,7 +222,14 @@ public class DocUtils {
         // check if the loaded documents should remain locked
         final LockMode lockType = context.lockDocumentsOnLoad() ? LockMode.WRITE_LOCK : LockMode.READ_LOCK;
         try {
-            final XmldbURI baseURI = context.getBaseURI().toXmldbURI();
+            final XmldbURI baseURI;
+            try {
+                baseURI = context.getBaseURI().toXmldbURI();
+            } catch (final XPathException e) {
+                // an unusable static base URI means $uri cannot be resolved to a valid URI
+                throw new XPathException(expression, ErrorCodes.FODC0005,
+                        "Cannot resolve '" + path + "' against the static base URI: " + e.getMessage(), e);
+            }
             final XmldbURI pathUri;
             if (baseURI != null && !(baseURI.equals("") || baseURI.equals("/db"))) {
                 // relative collection Path: add the current base URI

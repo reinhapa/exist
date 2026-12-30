@@ -186,7 +186,7 @@ declare variable $ot:DATA_SR_WITH_DIACRITICS :=
 declare variable $ot:COLLECTION_NAME := "optimizertest";
 declare variable $ot:COLLECTION := "/db/" || $ot:COLLECTION_NAME;
 
-(: Minimal config for range-test-range (placeName only) – ot:equality-field-nested-explicit uses this; rt:equality-field-nested passes here. :)
+(: Minimal config for range-optimizer-copy (placeName only) – ot:equality-field-nested-explicit uses this; rt:equality-field-nested passes here. :)
 declare variable $ot:RANGE_TEST_CONFIG :=
     <collection xmlns="http://exist-db.org/collection-config/1.0">
         <index xmlns:xs="http://www.w3.org/2001/XMLSchema"
@@ -201,6 +201,12 @@ declare variable $ot:RANGE_TEST_CONFIG :=
         </index>
     </collection>;
 
+(:~ Name of the collection of this file, unique among the files of the suite. :)
+declare variable $ot:COPY_COLLECTION_NAME := "range-optimizer-copy";
+
+(:~ Full path of the collection of this file. :)
+declare variable $ot:COPY_COLLECTION := "/db/" || $ot:COPY_COLLECTION_NAME;
+
 declare
     %test:setUp
 function ot:setup() {
@@ -213,12 +219,12 @@ function ot:setup() {
      xmldb:store($ot:COLLECTION, "nested.xml", $ot:DATA_NESTED),
      xmldb:store($ot:COLLECTION, "diacritics.xml", $ot:DATA_SR_WITH_DIACRITICS),
      xmldb:reindex($ot:COLLECTION),
-     (: range-test-range for ot:equality-field-nested-explicit – rt:equality-field-nested passes here :)
-     xmldb:create-collection("/db/system/config/db", "range-test-range"),
-     xmldb:create-collection("/db", "range-test-range"),
-     xmldb:store("/db/system/config/db/range-test-range", "collection.xconf", $ot:RANGE_TEST_CONFIG),
-     xmldb:store("/db/range-test-range", "nested.xml", $ot:DATA_NESTED),
-     xmldb:reindex("/db/range-test-range"))
+     (: range-optimizer-copy for ot:equality-field-nested-explicit – rt:equality-field-nested passes here :)
+     xmldb:create-collection("/db/system/config/db", $ot:COPY_COLLECTION_NAME),
+     xmldb:create-collection("/db", $ot:COPY_COLLECTION_NAME),
+     xmldb:store("/db/system/config/db/" || $ot:COPY_COLLECTION_NAME, "collection.xconf", $ot:RANGE_TEST_CONFIG),
+     xmldb:store($ot:COPY_COLLECTION, "nested.xml", $ot:DATA_NESTED),
+     xmldb:reindex($ot:COPY_COLLECTION))
 };
 
 declare
@@ -226,8 +232,8 @@ declare
 function ot:cleanup() {
     xmldb:remove($ot:COLLECTION),
     xmldb:remove("/db/system/config/db/" || $ot:COLLECTION_NAME),
-    xmldb:remove("/db/range-test-range"),
-    xmldb:remove("/db/system/config/db/range-test-range")
+    xmldb:remove($ot:COPY_COLLECTION),
+    xmldb:remove("/db/system/config/db/" || $ot:COPY_COLLECTION_NAME)
 };
 
 declare
@@ -604,7 +610,7 @@ function ot:optimize-lt-field-nested($email as xs:string) {
     collection($ot:COLLECTION)//address[contact/email < $email]
 };
 
-(: Path form: @type, @subtype, [.=$name] should optimize to range:field-eq. Uses range-test-range (same config/data as explicit). :)
+(: Path form: @type, @subtype, [.=$name] should optimize to range:field-eq. Uses range-optimizer-copy (same config/data as explicit). :)
 declare
     %test:args("main", "official", "Hofthiergarten")
     %test:assertEquals("Hofthiergarten")
@@ -613,7 +619,7 @@ declare
     %test:args("main", "official", "Dorfprozelten")
     %test:assertEquals("Dorfprozelten")
 function ot:equality-field-nested($type as xs:string, $subtype as xs:string, $name as xs:string) {
-    collection("/db/range-test-range")//tei:placeName[@type = $type][@subtype = $subtype][. = $name]/text()
+    collection($ot:COPY_COLLECTION)//tei:placeName[@type = $type][@subtype = $subtype][. = $name]/text()
 };
 
 (:~
@@ -621,7 +627,7 @@ function ot:equality-field-nested($type as xs:string, $subtype as xs:string, $na
  : Uses explicit range:field-eq; path form in ot:equality-field-nested should optimize to this.
  : @see ot:equality-field-nested (path form)
  : @see rt:equality-field-nested in range.xql (explicit form on range-test-range)
- : Uses range-test-range (same config/data) to verify the pattern; optimizertest may not have placeName indexed yet when this runs.
+ : Uses range-optimizer-copy (same config/data) to verify the pattern; optimizertest may not have placeName indexed yet when this runs.
  :)
 declare
     %test:args("main", "official", "Hofthiergarten")
@@ -631,8 +637,8 @@ declare
     %test:args("main", "official", "Dorfprozelten")
     %test:assertEquals("Dorfprozelten")
 function ot:equality-field-nested-explicit($type as xs:string, $subtype as xs:string, $name as xs:string) {
-    (: Use range-test-range: same placeName config and DATA_NESTED as ot; rt:equality-field-nested passes there :)
-    collection("/db/range-test-range")//range:field-eq(("type", "subtype", "name"), $type, $subtype, $name)/text()
+    (: Use range-optimizer-copy: same placeName config and DATA_NESTED as ot; rt:equality-field-nested passes there :)
+    collection($ot:COPY_COLLECTION)//range:field-eq(("type", "subtype", "name"), $type, $subtype, $name)/text()
 };
 
 (:~
@@ -646,8 +652,8 @@ declare
     %test:args("main", "official", "Dorfprozelten")
     %test:assertEquals("Dorfprozelten", "Dorfprozelten")
 function ot:equality-field-nested-path-equals-explicit($type as xs:string, $subtype as xs:string, $name as xs:string) {
-    let $path-result := collection("/db/range-test-range")//tei:placeName[@type = $type][@subtype = $subtype][. = $name]/text()
-    let $explicit-result := collection("/db/range-test-range")//range:field-eq(("type", "subtype", "name"), $type, $subtype, $name)/text()
+    let $path-result := collection($ot:COPY_COLLECTION)//tei:placeName[@type = $type][@subtype = $subtype][. = $name]/text()
+    let $explicit-result := collection($ot:COPY_COLLECTION)//range:field-eq(("type", "subtype", "name"), $type, $subtype, $name)/text()
     return ($path-result, $explicit-result)
 };
 
@@ -827,6 +833,44 @@ function ot:nested-element-rewrite-bug() {
       count($dita/topic/prolog//data[@name eq 'topicType']/@value)
 };
 
+(: fn:matches with a flag the index has no equivalent of, given at run time: the XPath answer, through fn:matches
+ : (the q flag: the pattern is a literal string) :)
+declare
+    %test:args("q", "^baz$")
+    %test:assertEquals(0)
+function ot:matches-run-time-flags-the-index-cannot-serve($flags as xs:string, $pattern as xs:string) {
+    count(collection($ot:COLLECTION)//foo[matches(@bar, $pattern, $flags)])
+};
+
+(: an alternation at the top level: the anchors apply to one branch each, so fn:matches answers :)
+declare
+    %test:assertEquals(3)
+function ot:matches-top-level-alternation() {
+    count(collection($ot:COLLECTION)//foo[matches(@bar, "^ba|ux$")])
+};
+
+(: range:matches takes Lucene's regular-expression syntax, its operators included: @ is any string :)
+declare
+    %test:assertEquals(2)
+function ot:range-matches-lucene-syntax() {
+    count(collection($ot:COLLECTION)//foo[range:matches(@bar, "ba@")])
+};
+
+(: a bare anchor matches every string; the range index serves it, as .* :)
+declare
+    %test:stats
+    %test:assertXPath("$result//stats:index[@type eq 'new-range'][@optimization-level eq 'OPTIMIZED']")
+function ot:optimize-matches-bare-start-anchor() {
+    collection($ot:COLLECTION)//foo[matches(@bar, "^")]
+};
+
+declare
+    %test:stats
+    %test:assertXPath("$result//stats:index[@type eq 'new-range'][@optimization-level eq 'OPTIMIZED']")
+function ot:optimize-matches-bare-end-anchor() {
+    collection($ot:COLLECTION)//foo[matches(@bar, "$")]
+};
+
 (: --- Remaining range optimizer issues --- :)
 
 (: GitHub #4881: fn:matches with simple range index on @bar :)
@@ -958,7 +1002,7 @@ function ot:issue2363-formulation2-optimized() {
  : @see https://github.com/eXist-db/exist/pull/6310
  :)
 declare
-    %test:pending("Pull #6310: Distribute outer path over union-step branches")
+    %test:pending("#2363: a predicate on a parenthesised union gets no index")
     %test:stats
     %test:assertXPath("$result//stats:index[@type eq 'new-range'][@optimization-level eq 'OPTIMIZED']")
 function ot:issue2363-formulation3-optimized() {
@@ -996,4 +1040,49 @@ declare
     %test:assertTrue
 function ot:issue4942-test-direct-without-pragma() {
     count(collection($ot:COLLECTION)//root/a[@ID = "123"]) eq 1
+};
+
+(: Patterns Lucene's RegExp cannot serve with XPath semantics must fall back to fn:matches and
+ : still return the right answer. Fixture: foo/@bar = baz, bat, Baz, qux. :)
+
+declare
+    %test:assertEquals(1)
+function ot:matches-unicode-property-falls-back-to-the-right-answer() {
+    count(collection($ot:COLLECTION)//foo[matches(@bar, "^\p{Lu}")])
+};
+
+declare
+    %test:assertEquals(3)
+function ot:matches-class-subtraction-falls-back-to-the-right-answer() {
+    (: consonant-initial, lower-case: baz, bat, qux :)
+    count(collection($ot:COLLECTION)//foo[matches(@bar, "^[a-z-[aeiou]]")])
+};
+
+declare
+    %test:assertEquals(4)
+function ot:matches-non-digit-class-falls-back-to-the-right-answer() {
+    (: none of the values contains a digit, so \D+ anchored matches all four;
+     : Lucene would read \D as the letter D and match none :)
+    count(collection($ot:COLLECTION)//foo[matches(@bar, "^\D+$")])
+};
+
+declare
+    %test:assertEquals(3)
+function ot:matches-dot-stays-on-the-index-with-xpath-meaning() {
+    (: baz, bat, Baz have 'a' in the middle; qux does not :)
+    count(collection($ot:COLLECTION)//foo[matches(@bar, "^.a.$")])
+};
+
+declare
+    %test:stats
+    %test:assertXPath("not($result//stats:index[@type eq 'new-range'][@optimization-level eq 'OPTIMIZED'])")
+function ot:matches-unicode-property-is-not-sent-to-the-index() {
+    collection($ot:COLLECTION)//foo[matches(@bar, "^\p{Lu}")]
+};
+
+declare
+    %test:assertEquals(0)
+function ot:matches-too-complex-for-lucene-falls-back-to-the-right-answer() {
+    (: valid XPath that Lucene cannot determinize within its work limit :)
+    count(collection($ot:COLLECTION)//foo[matches(@bar, "^(a|b)*a(a|b){20}$")])
 };

@@ -29,11 +29,10 @@ import org.exist.indexing.lucene.LuceneIndex;
 import org.exist.indexing.lucene.LuceneIndexWorker;
 import org.exist.storage.ElementValue;
 import org.exist.xquery.*;
-import org.exist.xquery.functions.map.AbstractMapType;
 import org.exist.xquery.value.*;
 import org.w3c.dom.Element;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -82,7 +81,15 @@ public class Query extends Function implements Optimizable {
                                            <leading-wildcard>yes|no</leading-wildcard>
                                            <filter-rewrite>yes|no</filter-rewrite>
                                            <lowercase-expanded-terms>yes|no</lowercase-expanded-terms>
-                                        </options>"""
+                                           <phrase-as-near>yes|no</phrase-as-near>
+                                        </options>
+
+                                        phrase-as-near: a sloppy phrase in the string syntax ('"a b"~n', or any phrase when phrase-slop is set)
+                                        matches as <near slop="n"> does: in order, with at most n positions between the terms; a stopword dropped
+                                        from the query doesn't count. Unlike the plain phrase, it doesn't tolerate reordering, nor match
+                                        '"fair is foul"~1' in "fair is a foul thing". Exact phrases are unchanged. It doesn't apply to filter-query
+                                        or to the XML form <phrase slop="n">. ft:score values differ, as spans and phrases score differently.
+                                        See https://github.com/eXist-db/exist/issues/833"""
                         )
                     )
             )
@@ -207,7 +214,8 @@ public class Query extends Function implements Optimizable {
 
     @Override
     public Sequence canOptimizeSequence(final Sequence contextSequence) {
-        if (contextQNames != null) {
+        // a self step without a name can select documents, which the search by names does not find: not pre-selected
+        if (contextQNames != null && !(optimizeSelf && axis == Constants.SELF_AXIS && contextQNames[0].getLocalPart() == null)) {
             return contextSequence;
         }
         return Sequence.EMPTY_SEQUENCE;
@@ -247,22 +255,15 @@ public class Query extends Function implements Optimizable {
         if (qnames == null && useContext) {
             final NodeSet ctxSet = contextSequence.toNodeSet();
             if (ctxSet != null && !ctxSet.isEmpty()) {
-                try {
-                    final List<QName> allIndexes = index.getDefinedIndexes(null);
-                    if (allIndexes.size() > 1) {
-                        final Set<QName> seen = new LinkedHashSet<>();
-                        for (final NodeProxy proxy : ctxSet) {
-                            final QName qn = proxy.getQName();
-                            if (qn != null) {
-                                seen.add(qn);
-                            }
-                        }
-                        if (!seen.isEmpty()) {
-                            qnames = new ArrayList<>(seen);
-                        }
+                final Set<QName> seen = new LinkedHashSet<>();
+                for (final NodeProxy proxy : ctxSet) {
+                    final QName qn = proxy.getQName();
+                    if (qn != null) {
+                        seen.add(qn);
                     }
-                } catch (final IOException e) {
-                    LOG.trace("Failed to derive context qnames from defined Lucene indexes; falling back to unscoped query", e);
+                }
+                if (!seen.isEmpty()) {
+                    qnames = new ArrayList<>(seen);
                 }
             }
         }
@@ -322,34 +323,15 @@ public class Query extends Function implements Optimizable {
                 final DocumentSet docs = inNodes.getDocumentSet();
                 final LuceneIndexWorker index = (LuceneIndexWorker) context.getBroker().getIndexController().getWorkerByIndexId(LuceneIndex.ID);
                 final Item key = getKey(contextSequence, contextItem);
-                @Nullable List<QName> qnames = contextQNames != null ? Arrays.asList(contextQNames) : null;
-                if (qnames == null && inNodes != null && !inNodes.isEmpty()) {
-                    try {
-                        final List<QName> allIndexes = index.getDefinedIndexes(null);
-                        if (allIndexes.size() > 1) {
-                            final Set<QName> seen = new LinkedHashSet<>();
-                            for (final NodeProxy proxy : inNodes) {
-                                final QName qn = proxy.getQName();
-                                if (qn != null) {
-                                    seen.add(qn);
-                                }
-                            }
-                            if (!seen.isEmpty()) {
-                                qnames = new ArrayList<>(seen);
-                            }
-                        }
-                    } catch (final IOException e) {
-                        LOG.trace("Failed to derive input qnames from defined Lucene indexes; falling back to unscoped query", e);
-                    }
-                }
+                @Nullable final List<QName> qnames = contextQNames != null ? Arrays.asList(contextQNames) : namesOf(inNodes);
                 final QueryOptions options = parseOptions(this, contextSequence, contextItem, 3);
                 try {
                     if (key != null && Type.subTypeOf(key.getType(), Type.ELEMENT)) {
                         final Element queryXML = (Element) ((NodeValue) key).getNode();
-                        result = index.query(getExpressionId(), docs, inNodes, qnames, queryXML, NodeSet.ANCESTOR, options);
+                        result = index.query(getExpressionId(), docs, inNodes, qnames, queryXML, LuceneIndexWorker.SELF, options);
                     } else {
                         final String query = key == null ? null : key.getStringValue();
-                        result = index.query(getExpressionId(), docs, inNodes, qnames, query, NodeSet.ANCESTOR, options);
+                        result = index.query(getExpressionId(), docs, inNodes, qnames, query, LuceneIndexWorker.SELF, options);
                     }
                 } catch (final IOException | org.apache.lucene.queryparser.classic.ParseException e) {
                     throw new XPathException(this, e.getMessage());
@@ -367,6 +349,24 @@ public class Query extends Function implements Optimizable {
         }
 
         return result;
+    }
+
+    /**
+     * Only the nodes given can be hits, so searching their names only is the same answer, faster. A document has no
+     * name, and any entry in it counts for it, so with one all the names are searched.
+     *
+     * @return the names to search, or null for all
+     */
+    private static @Nullable List<QName> namesOf(final NodeSet nodes) {
+        final Set<QName> seen = new LinkedHashSet<>();
+        for (final NodeProxy proxy : nodes) {
+            final QName qn = proxy.getQName();
+            if (qn == null) {
+                return null;
+            }
+            seen.add(qn);
+        }
+        return seen.isEmpty() ? null : new ArrayList<>(seen);
     }
 
     protected Item getKey(final Sequence contextSequence, final Item contextItem) throws XPathException {
@@ -387,21 +387,13 @@ public class Query extends Function implements Optimizable {
     @Override
     public int getDependencies() {
         final Expression stringArg = getArgument(0);
+        // a query that reads the focus has a value for each item
         if (Type.subTypeOf(stringArg.returnsType(), Type.NODE) &&
-                !Dependency.dependsOn(stringArg, Dependency.CONTEXT_ITEM)) {
-            // Check if any other argument depends on a local iteration variable.
-            // If so, the expression cannot be bulk-evaluated during ForExpr preEval
-            // because the variable value changes per iteration. (GH-2204)
-            // Only LOCAL_VARS (same for/let scope) prevent bulk evaluation;
-            // CONTEXT_VARS (outer scope) are static and safe to preselect.
-            for (int i = 1; i < getArgumentCount(); i++) {
-                if (Dependency.dependsOnLocalVar(getArgument(i))) {
-                    return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
-                }
-            }
-            return Dependency.CONTEXT_SET;
+                !Dependency.dependsOn(stringArg, Dependency.CONTEXT_ITEM) &&
+                !keyReadsFocus()) {
+            return Dependency.CONTEXT_SET | focusDependencies();
         } else {
-            return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
+            return Dependency.CONTEXT_SET | Dependency.CONTEXT_ITEM | focusDependencies();
         }
     }
 
@@ -414,15 +406,8 @@ public class Query extends Function implements Optimizable {
         if (funct.getArgumentCount() < position) {
             return new QueryOptions();
         }
-
         final Sequence optSeq = funct.getArgument(position - 1).eval(contextSequence, contextItem);
-        if (Type.subTypeOf(optSeq.getItemType(), Type.ELEMENT)) {
-            return new QueryOptions(funct.getContext(), (NodeValue) optSeq.itemAt(0));
-        } else if (Type.subTypeOf(optSeq.getItemType(), Type.MAP_ITEM)) {
-            return new QueryOptions((AbstractMapType) optSeq.itemAt(0));
-        } else {
-            throw new XPathException(funct, LuceneModule.EXXQDYFT0004, "Argument 3 should be either a map or an XML element");
-        }
+        return QueryOptions.fromSequence(funct.getContext(), funct, optSeq);
     }
 
     @Override
@@ -456,5 +441,10 @@ public class Query extends Function implements Optimizable {
         }
         return false;
     }
-}
 
+    @Override
+    public void clearPreSelection() {
+        preselectResult = null;
+        LocationStep.forgetPreloadedData(contextStep);
+    }
+}

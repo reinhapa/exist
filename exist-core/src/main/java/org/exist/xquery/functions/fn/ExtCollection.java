@@ -30,8 +30,6 @@ import org.exist.dom.persistent.MutableDocumentSet;
 import org.exist.dom.persistent.NodeProxy;
 import org.exist.security.PermissionDeniedException;
 import org.exist.storage.lock.Lock;
-import org.exist.storage.lock.LockManager;
-import org.exist.storage.lock.ManagedDocumentLock;
 import org.exist.util.LockException;
 import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.*;
@@ -54,7 +52,10 @@ public class ExtCollection extends BasicFunction {
             new QName(FS_COLLECTION_NAME, Function.BUILTIN_FUNCTION_NS),
             "Returns the documents contained in the Collection specified in the input sequence. "
                     + XMLDBModule.COLLECTION_URI + " Documents contained in sub-collections are also included. "
-                    + "If no value is supplied, the statically know documents are used; for the REST Server this could be the collection in the URI path.",
+                    + "If no value is supplied, the statically know documents are used; for the REST Server this could be the collection in the URI path. "
+                    + "Raises err:FODC0002 if the collection cannot be retrieved, unless raise-error-on-failed-retrieval is disabled in conf.xml, "
+                    + "in which case the empty sequence is returned for a missing collection. "
+                    + "The result is not stable: the collection may be modified by other transactions while the query runs.",
             returnsOptMany(Type.ITEM, "The items indicated by the Collection URI"),
             arities(
                     arity(),
@@ -159,7 +160,7 @@ public class ExtCollection extends BasicFunction {
                     }
                     uri = baseUri.resolve(uri);
                 } else if (!XmldbURI.create(uri).isAbsolute()) {
-                    throw new XPathException(this, ErrorCodes.FODC0003, "$uri is a relative URI but there is no base-URI set");
+                    throw new XPathException(this, ErrorCodes.FODC0002, "$uri is a relative URI but there is no base-URI set");
                 }
             }
             return uri;
@@ -168,27 +169,20 @@ public class ExtCollection extends BasicFunction {
         }
     }
 
+    /**
+     * Adds a document node for each XML document in the set.
+     *
+     * The documents' permissions were checked as the set was built. No lock is taken here: creating a
+     * {@link NodeProxy} doesn't read the document, and a lock released straight afterwards wouldn't
+     * protect the node's later use either.
+     */
     private void addAll(final DocumentSet docs, final Sequence items) throws XPathException {
-        final LockManager lockManager = context.getBroker().getBrokerPool().getLockManager();
         for (final Iterator<DocumentImpl> i = docs.getDocumentIterator(); i.hasNext(); ) {
             final DocumentImpl doc = i.next();
 
             // filter out binary documents, fn:collection should only return XML documents
             if (doc.getResourceType() == DocumentImpl.XML_FILE) {
-
-                ManagedDocumentLock dlock = null;
-                try {
-                    if (!context.inProtectedMode()) {
-                        dlock = lockManager.acquireDocumentReadLock(doc.getURI());
-                    }
-                    items.add(new NodeProxy(this, doc));
-                } catch (final LockException e) {
-                    throw new XPathException(this, ErrorCodes.FODC0002, e);
-                } finally {
-                    if (dlock != null) {
-                        dlock.close();
-                    }
-                }
+                items.add(new NodeProxy(this, doc));
             }
         }
     }

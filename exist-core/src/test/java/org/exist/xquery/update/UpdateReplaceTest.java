@@ -21,7 +21,7 @@
  */
 package org.exist.xquery.update;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.xmldb.api.base.Resource;
 import org.xmldb.api.base.ResourceSet;
@@ -33,14 +33,15 @@ import org.xmlunit.builder.Input;
 import org.xmlunit.diff.Diff;
 
 import javax.xml.transform.Source;
-
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.xmldb.api.base.ResourceType.XML_RESOURCE;
 
-public class UpdateReplaceTest extends AbstractTestUpdate {
+class UpdateReplaceTest extends AbstractTestUpdate {
 
     @Test
-    public void replaceOnlyChildWhereParentHasNoAttributes() throws XMLDBException {
+    void replaceOnlyChildWhereParentHasNoAttributes() throws XMLDBException {
         final String testDocName = "replaceOnlyChildWhereParentHasNoAttributes.xml";
         final String testDoc = "<Test><Content><A/></Content></Test>";
 
@@ -70,11 +71,11 @@ public class UpdateReplaceTest extends AbstractTestUpdate {
                 .checkForSimilar()
                 .build();
 
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void replaceFirstChildWhereParentHasNoAttributes() throws XMLDBException {
+    void replaceFirstChildWhereParentHasNoAttributes() throws XMLDBException {
         final String testDocName = "replaceFirstChildWhereParentHasNoAttributes.xml";
         final String testDoc = "<Test><Content><A/><A/></Content></Test>";
 
@@ -104,11 +105,11 @@ public class UpdateReplaceTest extends AbstractTestUpdate {
                 .checkForSimilar()
                 .build();
 
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void replaceOnlyChildWhereParentHasAttribute() throws XMLDBException {
+    void replaceOnlyChildWhereParentHasAttribute() throws XMLDBException {
         final String testDocName = "replaceOnlyChildWhereParentHasAttribute.xml";
         final String testDoc = "<Test><Content Foo=\"bar\"><A/></Content></Test>";
 
@@ -138,11 +139,11 @@ public class UpdateReplaceTest extends AbstractTestUpdate {
                 .checkForSimilar()
                 .build();
 
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void replaceFirstChildWhereParentHasAttribute() throws XMLDBException {
+    void replaceFirstChildWhereParentHasAttribute() throws XMLDBException {
         final String testDocName = "replaceFirstChildWhereParentHasAttribute.xml";
         final String testDoc = "<Test><Content Foo=\"bar\"><A/><A/></Content></Test>";
 
@@ -172,6 +173,6 @@ public class UpdateReplaceTest extends AbstractTestUpdate {
                 .checkForSimilar()
                 .build();
 
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 }

@@ -23,29 +23,30 @@ package org.exist.xquery.modules.lucene;
 
 import org.exist.xquery.XPathException;
 import org.exist.xquery.value.BooleanValue;
-import org.junit.Test;
-
-import static org.junit.Assert.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * JUnit tests for {@link FieldValueParser#parseBoolean}, which backs
  * {@link Field#bytesToAtomic} and {@link Field#stringToAtomic} for xs:boolean.
  * Covers XQuery lexical forms: "true", "false", "1", "0".
  */
-public class FieldTest {
+class FieldTest {
 
     @Test
-    public void parseBooleanTrue() throws XPathException {
+    void parseBooleanTrue() throws XPathException {
         assertTrue(FieldValueParser.parseBoolean("true").getValue());
     }
 
     @Test
-    public void parseBooleanFalse() throws XPathException {
+    void parseBooleanFalse() throws XPathException {
         assertFalse(FieldValueParser.parseBoolean("false").getValue());
     }
 
     @Test
-    public void parseBooleanCaseInsensitive() throws XPathException {
+    void parseBooleanCaseInsensitive() throws XPathException {
         assertTrue(FieldValueParser.parseBoolean("True").getValue());
         assertTrue(FieldValueParser.parseBoolean("TRUE").getValue());
         assertFalse(FieldValueParser.parseBoolean("False").getValue());
@@ -53,24 +54,26 @@ public class FieldTest {
     }
 
     @Test
-    public void parseBooleanOneAndZero() throws XPathException {
+    void parseBooleanOneAndZero() throws XPathException {
         assertTrue(FieldValueParser.parseBoolean("1").getValue());
         assertFalse(FieldValueParser.parseBoolean("0").getValue());
     }
 
     @Test
-    public void parseBooleanTrimmed() throws XPathException {
+    void parseBooleanTrimmed() throws XPathException {
         assertTrue(FieldValueParser.parseBoolean("  true  ").getValue());
         assertFalse(FieldValueParser.parseBoolean("  false  ").getValue());
     }
 
-    @Test(expected = XPathException.class)
-    public void parseBooleanInvalidThrows() throws XPathException {
-        FieldValueParser.parseBoolean("yes");
+    @Test
+    void parseBooleanInvalidThrows() {
+        assertThrows(XPathException.class, () ->
+            FieldValueParser.parseBoolean("yes"));
     }
 
-    @Test(expected = XPathException.class)
-    public void parseBooleanEmptyThrows() throws XPathException {
-        FieldValueParser.parseBoolean("");
+    @Test
+    void parseBooleanEmptyThrows() {
+        assertThrows(XPathException.class, () ->
+            FieldValueParser.parseBoolean(""));
     }
 }

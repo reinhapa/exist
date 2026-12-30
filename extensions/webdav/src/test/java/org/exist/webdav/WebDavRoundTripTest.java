@@ -23,18 +23,18 @@ package org.exist.webdav;
 
 import org.exist.TestUtils;
 import org.exist.test.ExistWebServer;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import java.net.HttpURLConnection;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * eXist-specific WebDAV round-trip tests (XML serialization edge cases).
@@ -44,13 +44,13 @@ public class WebDavRoundTripTest {
 
     private static final String XML_WITH_DOCTYPE =
             """
-            <!DOCTYPE bookmap PUBLIC "-//OASIS//DTD DITA BookMap//EN" "bookmap.dtd">
-            <bookmap id="bookmap-1"/>""";
+                    <!DOCTYPE bookmap PUBLIC "-//OASIS//DTD DITA BookMap//EN" "bookmap.dtd">
+                    <bookmap id="bookmap-1"/>""";
 
     private static final String XML_WITH_XMLDECL =
             """
-            <?xml version="1.1" encoding="ISO-8859-1" standalone="yes"?>
-            <bookmap id="bookmap-2"/>""";
+                    <?xml version="1.1" encoding="ISO-8859-1" standalone="yes"?>
+                    <bookmap id="bookmap-2"/>""";
 
     private static final String CDATA_XML = "<elem1><![CDATA[Hello there, \"Bob?\"]]></elem1>";
 
@@ -60,20 +60,20 @@ public class WebDavRoundTripTest {
 
     private static final String XML_WITH_NON_ASCII = "<doc>café — 日本語</doc>";
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer EXIST_WEB_SERVER = new ExistWebServer(true, false, true, true);
 
     private static final List<String> STORED_DOCUMENTS = new ArrayList<>();
 
     private static String prevPropfindMethodXmlSize = null;
 
-    @BeforeClass
-    public static void setup() {
+    @BeforeAll
+    static void setup() {
         prevPropfindMethodXmlSize = System.setProperty("org.exist.webdav.PROPFIND_METHOD_XML_SIZE", "exact");
     }
 
-    @AfterClass
-    public static void cleanup() throws Exception {
+    @AfterAll
+    static void cleanup() throws Exception {
         try {
             deleteStoredDocuments();
         } finally {
@@ -86,32 +86,35 @@ public class WebDavRoundTripTest {
     }
 
     @Test
-    public void getDocTypeDefault() throws Exception {
-        assertEquals(XML_WITH_DOCTYPE, roundTrip("test-with-doctype.xml", XML_WITH_DOCTYPE, "application/xml"));
+    void getDocTypeDefault() throws Exception {
+        // webdav.properties does not set indent, so no newline is written after the doctype
+        assertEquals("<!DOCTYPE bookmap PUBLIC \"-//OASIS//DTD DITA BookMap//EN\" \"bookmap.dtd\"><bookmap id=\"bookmap-1\"/>",
+                roundTrip("test-with-doctype.xml", XML_WITH_DOCTYPE, "application/xml"));
     }
 
     @Test
-    public void getXmlDeclDefault() throws Exception {
-        assertEquals(XML_WITH_XMLDECL, roundTrip("test-with-xmldecl.xml", XML_WITH_XMLDECL, "application/xml"));
+    void getXmlDeclDefault() throws Exception {
+        // webdav.properties sets omit-xml-declaration=yes
+        assertEquals("<bookmap id=\"bookmap-2\"/>", roundTrip("test-with-xmldecl.xml", XML_WITH_XMLDECL, "application/xml"));
     }
 
     @Test
-    public void cdataWebDavApi() throws Exception {
+    void cdataWebDavApi() throws Exception {
         assertEquals(CDATA_XML, roundTrip("webdav-cdata-test.xml", CDATA_XML, "application/xml"));
     }
 
     @Test
-    public void storeAndRetrieveBinDocument() throws Exception {
+    void storeAndRetrieveBinDocument() throws Exception {
         assertEquals("0123456789", roundTrip("webdav-roundtrip-test.bin", "0123456789", "application/octet-stream"));
     }
 
     @Test
-    public void namespacesPreserved() throws Exception {
+    void namespacesPreserved() throws Exception {
         assertEquals(XML_WITH_NAMESPACES, roundTrip("webdav-namespaces-test.xml", XML_WITH_NAMESPACES, "application/xml"));
     }
 
     @Test
-    public void nonAsciiPreserved() throws Exception {
+    void nonAsciiPreserved() throws Exception {
         assertEquals(XML_WITH_NON_ASCII, roundTrip("webdav-non-ascii-test.xml", XML_WITH_NON_ASCII, "application/xml"));
     }
 
@@ -122,12 +125,12 @@ public class WebDavRoundTripTest {
                 EXIST_WEB_SERVER.getPort(), TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
 
         final int putStatus = webDav.putDocument(docName, content, expectedMediaType);
-        assertEquals("PUT " + docName + " failed with status " + putStatus, HttpURLConnection.HTTP_CREATED, putStatus);
+        assertEquals(HttpURLConnection.HTTP_CREATED, putStatus, "PUT " + docName + " failed with status " + putStatus);
 
         final HttpResponse<String> getResponse = webDav.getDocument(docName);
-        assertEquals("GET " + docName + " failed", HttpURLConnection.HTTP_OK, getResponse.statusCode());
+        assertEquals(HttpURLConnection.HTTP_OK, getResponse.statusCode(), "GET " + docName + " failed");
         final String contentType = getResponse.headers().firstValue("Content-Type").orElse("");
-        assertTrue("Unexpected Content-Type: " + contentType, contentType.startsWith(expectedMediaType));
+        assertTrue(contentType.startsWith(expectedMediaType), "Unexpected Content-Type: " + contentType);
         return getResponse.body();
     }
 
@@ -139,7 +142,7 @@ public class WebDavRoundTripTest {
                 EXIST_WEB_SERVER.getPort(), TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
         for (final String docName : STORED_DOCUMENTS) {
             final int deleteStatus = webDav.deleteDocument(docName);
-            assertTrue("DELETE " + docName + " failed with status " + deleteStatus, isSuccess(deleteStatus));
+            assertTrue(isSuccess(deleteStatus), "DELETE " + docName + " failed with status " + deleteStatus);
         }
         STORED_DOCUMENTS.clear();
     }

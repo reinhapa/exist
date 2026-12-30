@@ -26,24 +26,26 @@ import java.util.ArrayList;
 import java.util.List;
 import org.easymock.EasyMock;
 import static org.easymock.EasyMock.verify;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.expect;
 import org.exist.config.ConfigurationException;
 import org.exist.config.Reference;
 import org.exist.config.ReferenceImpl;
 import org.exist.storage.DBBroker;
-import org.junit.Test;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.assertFalse;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  *
  * @author aretter
  */
-public class AbstractGroupTest {
+class AbstractGroupTest {
 
     @Test
-    public void isManager_retuns_true_when_manager() throws ConfigurationException {
+    void isManager_retuns_true_when_manager() throws ConfigurationException {
 
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
@@ -60,9 +62,9 @@ public class AbstractGroupTest {
         final boolean result = group.isManager(mockAccount);
         assertTrue(result);
     }
-    
+
     @Test
-    public void isManager_returns_false_when_not_manager() throws ConfigurationException {
+    void isManager_returns_false_when_not_manager() throws ConfigurationException {
 
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
@@ -81,18 +83,18 @@ public class AbstractGroupTest {
         assertFalse(result);
     }
 
-    @Test(expected=PermissionDeniedException.class)
-    public void assertCanModifyGroup_fails_when_user_is_null() throws PermissionDeniedException, ConfigurationException {
+    @Test
+    void assertCanModifyGroupFailsWhenUserIsNull() throws ConfigurationException {
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
 
         TestableGroupImpl group = new TestableGroupImpl(mockBroker, mockRealm);
 
-        group.assertCanModifyGroup(null);
+        assertThrows(PermissionDeniedException.class, () -> group.assertCanModifyGroup(null));
     }
 
     @Test
-    public void assertCanModifyGroup_succeeds_when_user_is_dba() throws PermissionDeniedException, ConfigurationException {
+    void assertCanModifyGroupSucceedsWhenUserIsDba() throws PermissionDeniedException, ConfigurationException {
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
         Account mockAccount = EasyMock.createMock(Account.class);
@@ -110,8 +112,8 @@ public class AbstractGroupTest {
         verify(mockAccount);
     }
 
-    @Test(expected=PermissionDeniedException.class)
-    public void assertCanModifyGroup_fails_when_user_is_not_dba() throws PermissionDeniedException, ConfigurationException {
+    @Test
+    void assertCanModifyGroupFailsWhenUserIsNotDba() throws ConfigurationException {
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
         Account mockAccount = EasyMock.createMock(Account.class);
@@ -124,13 +126,13 @@ public class AbstractGroupTest {
         replay(mockAccount);
 
         //test
-        group.assertCanModifyGroup(mockAccount);
+        assertThrows(PermissionDeniedException.class, () -> group.assertCanModifyGroup(mockAccount));
 
         verify(mockAccount);
     }
 
     @Test
-    public void assertCanModifyGroup_succeeds_when_user_is_manager() throws PermissionDeniedException, ConfigurationException {
+    void assertCanModifyGroupSucceedsWhenUserIsManager() throws PermissionDeniedException, ConfigurationException {
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
         Account mockAccount = EasyMock.createMock(Account.class);
@@ -152,8 +154,8 @@ public class AbstractGroupTest {
         verify(mockAccount, partialMockGroup);
     }
 
-    @Test(expected=PermissionDeniedException.class)
-    public void assertCanModifyGroup_fails_when_user_is_not_manager() throws PermissionDeniedException, ConfigurationException {
+    @Test
+    void assertCanModifyGroupFailsWhenUserIsNotManager() throws ConfigurationException {
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
         Account mockAccount = EasyMock.createMock(Account.class);
@@ -171,13 +173,13 @@ public class AbstractGroupTest {
         replay(mockAccount, partialMockGroup);
 
         //test
-        partialMockGroup.assertCanModifyGroup(mockAccount);
+        assertThrows(PermissionDeniedException.class, () -> partialMockGroup.assertCanModifyGroup(mockAccount));
 
         verify(mockAccount, partialMockGroup);
     }
 
     @Test
-    public void addManager_calls_assertCanModifyGroup() throws PermissionDeniedException, NoSuchMethodException {
+    void addManagerCallsAssertCanModifyGroup() throws PermissionDeniedException, NoSuchMethodException {
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
         Subject mockSubject = EasyMock.createMock(Subject.class);
@@ -204,7 +206,7 @@ public class AbstractGroupTest {
     }
 
     @Test
-    public void addManagerWithString_calls_assertCanModifyGroup() throws PermissionDeniedException, NoSuchMethodException {
+    void addManagerWithStringCallsAssertCanModifyGroup() throws PermissionDeniedException, NoSuchMethodException {
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createNiceMock(AbstractRealm.class);
         Subject mockSubject = EasyMock.createMock(Subject.class);
@@ -231,7 +233,7 @@ public class AbstractGroupTest {
     }
 
     @Test
-    public void removeManager_calls_assertCanModifyGroup() throws PermissionDeniedException, NoSuchMethodException {
+    void removeManagerCallsAssertCanModifyGroup() throws PermissionDeniedException, NoSuchMethodException {
         DBBroker mockBroker = EasyMock.createMock(DBBroker.class);
         AbstractRealm mockRealm = EasyMock.createMock(AbstractRealm.class);
         Subject mockSubject = EasyMock.createMock(Subject.class);

@@ -208,11 +208,9 @@ function qrys:term-range-query-xml() {
 };
 
 (:~
- : PENDING: [eins TO zwei] fails in Lucene 10 (TermRangeQuery + filterByIndexType); upper bound "zwei" triggers the bug.
- : Passes when fixed.
+ : A bracketed term range whose upper bound, zwei, is a term of the text.
  :)
 declare
-    %test:pending("[eins TO zwei] fails in Lucene 10, see lucene10-failure-analysis.md")
     %test:assertTrue
 function qrys:term-range-eins-TO-zwei-brackets() {
     let $result := doc($qrys:COLLECTION || "/text1.xml")//p[ft:query(., '[eins TO zwei]')]
@@ -220,11 +218,9 @@ function qrys:term-range-eins-TO-zwei-brackets() {
 };
 
 (:~
- : PENDING: Reproduces original term-range-query test – eins TO zwei (no brackets) with deep-equal.
- : Likely will not pass even after bracket form is fixed: unbracketed may not parse as a range.
+ : The original term-range-query test: eins TO zwei without brackets, with deep-equal.
  :)
 declare
-    %test:pending("Original form; eins TO zwei without [] may not parse as range, likely stays failing")
     %test:assertTrue
 function qrys:term-range-eins-TO-zwei-old() {
     let $result := doc($qrys:COLLECTION || "/text1.xml")//p[ft:query(., 'eins TO zwei')]
@@ -663,7 +659,7 @@ declare
     %test:assertTrue
 function qrys:index-keys-by-qname-all() {
     let $callback := util:function(xs:QName("qrys:key"), 2),
-        $result := <terms>{ util:index-keys-by-qname(xs:QName("p"), (), $callback, 10000, "lucene-index") }</terms>
+        $result := <terms>{ collection($qrys:COLLECTION)/util:index-keys-by-qname(xs:QName("p"), (), $callback, 10000, "lucene-index") }</terms>
     return deep-equal($result, <terms>
         <t>acht</t><t>att</t><t>börjar</t><t>dags</t><t>dessutom</t><t>det</t><t>drei</t><t>eins</t><t>first</t><t>flera</t>
         <t>fraser</t><t>fünf</t><t>här</t><t>i</t><t>komponerat</t><t>krystat</t><t>level</t><t>långa</t><t>med</t><t>men</t>
@@ -677,13 +673,13 @@ declare
     %test:assertTrue
 function qrys:index-keys-by-qname-s() {
     let $callback := util:function(xs:QName("qrys:key"), 2),
-        $result := <terms>{ util:index-keys-by-qname(xs:QName("p"), "s", $callback, 10000, "lucene-index") }</terms>
+        $result := <terms>{ collection($qrys:COLLECTION)/util:index-keys-by-qname(xs:QName("p"), "s", $callback, 10000, "lucene-index") }</terms>
     return deep-equal($result, <terms><t>sechs</t><t>second</t><t>sieben</t><t>sluta</t><t>som</t><t>stycket</t></terms>)
 };
 
-(:~ index-keys test 3: non-existent collection :)
+(:~ index-keys test 3: non-existent collection raises err:FODC0002 :)
 declare
-    %test:assertTrue
+    %test:assertError("err:FODC0002")
 function qrys:index-keys-nonexistent-collection() {
     let $callback := util:function(xs:QName("qrys:key"), 2),
         $result := <terms>{ collection("/db/does/not/exist")/util:index-keys-by-qname(xs:QName("p"), "s", $callback, 10000, "lucene-index") }</terms>
@@ -723,7 +719,7 @@ declare
     %test:assertTrue
 function qrys:index-keys-by-qname-attr-type() {
     let $callback := util:function(xs:QName("qrys:key"), 2),
-        $result := <terms>{ util:index-keys-by-qname(xs:QName("@type"), "", $callback, 10000, "lucene-index") }</terms>
+        $result := <terms>{ collection($qrys:COLLECTION)/util:index-keys-by-qname(xs:QName("@type"), "", $callback, 10000, "lucene-index") }</terms>
     return deep-equal($result, <terms><t>chapter</t><t>section</t><t>subsection</t></terms>)
 };
 
@@ -959,12 +955,13 @@ function qrys:fields-keyword-no-context() {
 
 (:~ Fields: remove document then query-field (previously commented out in XML). Restores text1.xml so later tests are not broken. :)
 declare
-    %test:pending("previously commented out; remove document then ft:query-field")
-    %test:assertEmpty
+    %test:assertEquals(0)
 function qrys:fields-remove-document() {
     xmldb:remove($qrys:COLLECTION, "text1.xml"),
-    let $result := ft:query-field("id", "a11.b22.c33.d44")
-    return ( xmldb:store($qrys:COLLECTION, "text1.xml", document { $qrys:TEXT1 }), $result )
+    let $found := count(ft:query-field("id", "a11.b22.c33.d44"))
+    (: store it again for the tests that follow; the path that store returns is no part of the result :)
+    let $restored := xmldb:store($qrys:COLLECTION, "text1.xml", document { $qrys:TEXT1 })
+    return $found
 };
 
 (: --- GitHub #4389: multi-field regex in ft:query string/query nodes --- :)

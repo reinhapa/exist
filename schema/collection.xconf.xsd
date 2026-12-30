@@ -6,7 +6,7 @@
            xmlns:dcterms="http://purl.org/dc/terms/"
            elementFormDefault="qualified"
            targetNamespace="http://exist-db.org/collection-config/1.0"
-           version="1.2.1">
+           version="1.3.1">
 
     <xs:include schemaLocation="schema-version-type.xsd"/>
 
@@ -14,7 +14,7 @@
         <xs:documentation>Schema for eXist-db Collection Configuration files /db/system/config/db/**/collection.xconf</xs:documentation>
         <xs:appinfo>
             <dcterms:title>Schema for eXist-db Collection Configuration Files</dcterms:title>
-            <dcterms:created xsi:type="dcterms:W3CDTF">2011-10-09T18:47:21.319+01:00</dcterms:created>
+            <dcterms:created>2011-10-09T18:47:21.319+01:00</dcterms:created>
             <dcterms:creator>Adam Retter</dcterms:creator>
         </xs:appinfo>
     </xs:annotation>
@@ -128,12 +128,38 @@
 
     <xs:element name="analyzer" type="cc:analyzerType"/>
 
+    <!-- an analyzer class with its constructor's params, or a chain of Lucene's analysis components, or a chain to
+         index with and one to query with -->
     <xs:complexType name="analyzerType">
-        <xs:sequence minOccurs="0">
+        <xs:choice minOccurs="0">
             <xs:element ref="cc:param" maxOccurs="unbounded"/>
-        </xs:sequence>
+            <xs:group ref="cc:analyzerChain"/>
+            <xs:sequence>
+                <xs:element name="index" type="cc:analyzerChainType"/>
+                <xs:element name="query" type="cc:analyzerChainType"/>
+            </xs:sequence>
+        </xs:choice>
         <xs:attributeGroup ref="cc:idOpt"/>
-        <xs:attributeGroup ref="cc:classReq"/>
+        <xs:attribute name="class" type="xs:string" use="optional"/>
+    </xs:complexType>
+
+    <xs:complexType name="analyzerChainType">
+        <xs:group ref="cc:analyzerChain"/>
+    </xs:complexType>
+
+    <!-- character filters, a tokenizer and token filters, named by their Lucene SPI names; their other attributes
+         are the factory's arguments -->
+    <xs:group name="analyzerChain">
+        <xs:sequence>
+            <xs:element name="char-filter" type="cc:analysisComponentType" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="tokenizer" type="cc:analysisComponentType"/>
+            <xs:element name="filter" type="cc:analysisComponentType" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:group>
+
+    <xs:complexType name="analysisComponentType">
+        <xs:attributeGroup ref="cc:nameReq"/>
+        <xs:anyAttribute processContents="lax"/>
     </xs:complexType>
 
     <xs:element name="param" type="cc:paramType"/>
@@ -299,7 +325,13 @@
 
     <xs:complexType name="validationType">
         <xs:annotation>
-            <xs:documentation>Per collection validation-switch configuration</xs:documentation>
+            <xs:documentation>
+                Per collection validation-switch configuration: whether documents stored in this collection and
+                the collections below it are validated before they are stored ("yes", "no", "auto"; "auto" leaves
+                it to the parser). A collection configuration without a validation element does not set a mode:
+                the validation mode of the server (the validation element of conf.xml) applies. With "yes",
+                every document that has neither a schema nor a DOCTYPE is rejected.
+            </xs:documentation>
         </xs:annotation>
         <xs:sequence>
             <xs:element ref="cc:entity-resolver" minOccurs="0"/>

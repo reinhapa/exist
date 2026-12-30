@@ -34,12 +34,12 @@ import org.exist.test.ExistEmbeddedServer;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.Sequence;
-import org.junit.*;
 
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.*;
-
+import static org.junit.jupiter.api.Assertions.*;
 public class GroupManagementFunctionRemoveGroupTest {
 
     private static final String USER1_NAME = "user1";
@@ -50,26 +50,29 @@ public class GroupManagementFunctionRemoveGroupTest {
     private static final String OTHER_GROUP1_NAME = "otherGroup";
     private static final String OTHER_GROUP2_NAME = "otherGroup2";
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existWebServer = new ExistEmbeddedServer(true, true);
 
-    @Test(expected = PermissionDeniedException.class)
-    public void cannotDeleteDbaGroup() throws XPathException, PermissionDeniedException, EXistException {
-        extractPermissionDenied(() -> xqueryRemoveGroup(SecurityManager.DBA_GROUP));
-    }
-
-    @Test(expected = PermissionDeniedException.class)
-    public void cannotDeleteGuestGroup() throws XPathException, PermissionDeniedException, EXistException {
-        extractPermissionDenied(() -> xqueryRemoveGroup(SecurityManager.GUEST_GROUP));
-    }
-
-    @Test(expected = PermissionDeniedException.class)
-    public void cannotDeleteUnknownGroup() throws XPathException, PermissionDeniedException, EXistException {
-        extractPermissionDenied(() -> xqueryRemoveGroup(SecurityManager.UNKNOWN_GROUP));
+    @Test
+    void cannotDeleteDbaGroup() throws XPathException, EXistException {
+        assertThrows(PermissionDeniedException.class, () ->
+            extractPermissionDenied(() -> xqueryRemoveGroup(SecurityManager.DBA_GROUP)));
     }
 
     @Test
-    public void deleteUsersSupplementalGroups() throws PermissionDeniedException, EXistException {
+    void cannotDeleteGuestGroup() throws XPathException, EXistException {
+        assertThrows(PermissionDeniedException.class, () ->
+            extractPermissionDenied(() -> xqueryRemoveGroup(SecurityManager.GUEST_GROUP)));
+    }
+
+    @Test
+    void cannotDeleteUnknownGroup() throws XPathException, EXistException {
+        assertThrows(PermissionDeniedException.class, () ->
+            extractPermissionDenied(() -> xqueryRemoveGroup(SecurityManager.UNKNOWN_GROUP)));
+    }
+
+    @Test
+    void deleteUsersSupplementalGroups() throws PermissionDeniedException, EXistException {
         final BrokerPool pool = existWebServer.getBrokerPool();
         final SecurityManager sm = pool.getSecurityManager();
 
@@ -130,8 +133,8 @@ public class GroupManagementFunctionRemoveGroupTest {
         }
     }
 
-    @Test(expected = PermissionDeniedException.class)
-    public void deleteUsersPersonalPrimaryGroup() throws PermissionDeniedException, EXistException {
+    @Test
+    void deleteUsersPersonalPrimaryGroup() throws EXistException, PermissionDeniedException {
         final BrokerPool pool = existWebServer.getBrokerPool();
         final SecurityManager sm = pool.getSecurityManager();
 
@@ -143,29 +146,26 @@ public class GroupManagementFunctionRemoveGroupTest {
         }
 
         // check that the user is as we expect
-        String user1PrimaryGroup = null;
+        final String user1PrimaryGroup;
         try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
             final Account user1 = sm.getAccount(USER1_NAME);
             user1PrimaryGroup = user1.getPrimaryGroup();
             assertEquals(USER1_NAME, user1PrimaryGroup);
-            assertArrayEquals(new String[] { USER1_NAME }, user1.getGroups());
+            assertArrayEquals(new String[]{USER1_NAME}, user1.getGroups());
 
             transaction.commit();
         }
 
-        // attempt to remove the primary group of the user
+        // attempt to remove the primary group of the user: Account 'user1' still has 'user1' as their primary group
         try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
-            sm.deleteGroup(user1PrimaryGroup);
-            fail("Should have received: PermissionDeniedException: Account 'user1' still has 'user1' as their primary group!");
-
-            transaction.commit();
+            assertThrows(PermissionDeniedException.class, () -> sm.deleteGroup(user1PrimaryGroup));
         }
     }
 
     @Test
-    public void deleteUsersSharingPersonalPrimaryGroup() throws PermissionDeniedException, EXistException {
+    void deleteUsersSharingPersonalPrimaryGroup() throws PermissionDeniedException, EXistException {
         final BrokerPool pool = existWebServer.getBrokerPool();
         final SecurityManager sm = pool.getSecurityManager();
 
@@ -186,7 +186,7 @@ public class GroupManagementFunctionRemoveGroupTest {
         }
 
         // check that the users are as we expect
-        String primaryGroup = null;
+        final String primaryGroup;
         try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
             final Account user1 = sm.getAccount(USER1_NAME);
@@ -194,17 +194,13 @@ public class GroupManagementFunctionRemoveGroupTest {
             assertEquals(OTHER_GROUP1_NAME, primaryGroup);
             final String[] user1Groups = user1.getGroups();
             assertArrayEquals(new String[] { OTHER_GROUP1_NAME, USER1_NAME}, user1Groups);
-            for (final String user1Group : user1Groups) {
-                assertNotNull(sm.getGroup(user1Group));
-            }
+            assertGroupsExist(sm, user1Groups);
 
             final Account user2 = sm.getAccount(USER2_NAME);
             assertEquals(OTHER_GROUP1_NAME, user2.getPrimaryGroup());
             final String[] user2Groups = user2.getGroups();
             assertArrayEquals(new String[] { OTHER_GROUP1_NAME, USER2_NAME}, user2Groups);
-            for (final String user2Group : user2Groups) {
-                assertNotNull(sm.getGroup(user2Group));
-            }
+            assertGroupsExist(sm, user2Groups);
 
             transaction.commit();
         }
@@ -212,42 +208,26 @@ public class GroupManagementFunctionRemoveGroupTest {
         // attempt to remove the primary group of the first user
         try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
-            try {
-                sm.deleteGroup(primaryGroup);
-                fail("Should have received: PermissionDeniedException: Account 'user1' still has 'otherGroup1' as their primary group!");
-            } catch (final PermissionDeniedException e) {
-                // expected
-            }
+            // Account 'user1' still has 'otherGroup1' as their primary group
+            assertThrows(PermissionDeniedException.class, () -> sm.deleteGroup(primaryGroup));
 
             transaction.commit();
         }
 
         // delete the first user
-        try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
-             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
-            removeUser(sm, USER1_NAME);
-            transaction.commit();
-        }
+        removeUserAsSystem(pool, sm, USER1_NAME);
 
         // attempt to remove the primary group of the second user
         try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
-            try {
-                sm.deleteGroup(primaryGroup);
-                fail("Should have received: PermissionDeniedException: Account 'user2' still has 'otherGroup1' as their primary group!");
-            } catch (final PermissionDeniedException e) {
-                // expected
-            }
+            // Account 'user2' still has 'otherGroup1' as their primary group
+            assertThrows(PermissionDeniedException.class, () -> sm.deleteGroup(primaryGroup));
 
             transaction.commit();
         }
 
         // delete the second user
-        try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
-             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
-            removeUser(sm, USER2_NAME);
-            transaction.commit();
-        }
+        removeUserAsSystem(pool, sm, USER2_NAME);
 
         // no users have the group as primary group, so now should be able to delete the group
         try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
@@ -255,6 +235,20 @@ public class GroupManagementFunctionRemoveGroupTest {
 
             sm.deleteGroup(primaryGroup);
 
+            transaction.commit();
+        }
+    }
+
+    private static void assertGroupsExist(final SecurityManager sm, final String[] groups) {
+        for (final String group : groups) {
+            assertNotNull(sm.getGroup(group));
+        }
+    }
+
+    private static void removeUserAsSystem(final BrokerPool pool, final SecurityManager sm, final String username) throws PermissionDeniedException, EXistException {
+        try (final DBBroker broker = pool.get(Optional.of(sm.getSystemSubject()));
+             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
+            removeUser(sm, username);
             transaction.commit();
         }
     }

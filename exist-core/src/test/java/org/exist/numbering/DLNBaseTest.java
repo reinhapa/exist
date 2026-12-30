@@ -21,17 +21,40 @@
  */
 package org.exist.numbering;
 
-import org.junit.Test;
+import java.util.HashSet;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 
 /**
  * @author <a href="mailto:adam.retter@googlemail.com">Adam Retter</a>
  */
-public class DLNBaseTest {
+class DLNBaseTest {
 
     @Test
-    public void DLNByteArrayConstructor_roundTrip() {
+    void hashCodeMatchesForEqualIds() {
+        final DLN id = new DLN("1.2.3");
+        final DLN equalId = new DLN("1.2.3");
+
+        assertEquals(id, equalId);
+        assertEquals(id.hashCode(), equalId.hashCode());
+    }
+
+    @Test
+    void hashSetFindsParentId() {
+        final NodeId parentId = new DLN("1.2.3");
+        final NodeId returnedParentId = new DLN("1.2.3.4").getParentId();
+        final Set<NodeId> ids = new HashSet<>();
+        ids.add(parentId);
+
+        assertTrue(ids.contains(returnedParentId));
+    }
+
+    @Test
+    void DLNByteArrayConstructor_roundTrip() {
         final DLNBase dlnBase = new DLNBase();
 
         for(int i = 0; i < 100; i++) {
@@ -48,7 +71,7 @@ public class DLNBaseTest {
 
             final DLN reconstructedDln = new DLN(dlnBase.units(), data, 0);
 
-            assertTrue(dlnBase.equals(reconstructedDln));
+            assertEquals(dlnBase, reconstructedDln);
         }
     }
 }

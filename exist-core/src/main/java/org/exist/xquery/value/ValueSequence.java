@@ -34,7 +34,7 @@ import org.exist.xquery.*;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.util.*;
 
 /**
@@ -65,8 +65,6 @@ public class ValueSequence extends AbstractSequence implements MemoryNodeSet {
     private boolean enforceOrder = false;
 
     private boolean keepUnOrdered = false;
-
-    private Variable holderVar = null;
 
     private int state = 0;
 
@@ -222,13 +220,14 @@ public class ValueSequence extends AbstractSequence implements MemoryNodeSet {
         return values[pos];
     }
 
-    public void setHolderVariable(final Variable var) {
-        this.holderVar = var;
-    }
-
     /**
      * Makes all in-memory nodes in this sequence persistent,
      * so they can be handled like other node sets.
+     *
+     * The in-memory nodes are replaced in this sequence by their
+     * persistent counterparts, so later calls do not persist them again.
+     * The order and duplicates of this sequence are left unchanged; only
+     * the returned node set is in document order without duplicates.
      *
      * @see org.exist.xquery.value.Sequence#toNodeSet()
      */
@@ -299,9 +298,6 @@ public class ValueSequence extends AbstractSequence implements MemoryNodeSet {
                 } else {
                     set.add((NodeProxy) v);
                 }
-            }
-            if (holderVar != null) {
-                holderVar.setValue(set);
             }
             return set;
         } else {
@@ -386,7 +382,6 @@ public class ValueSequence extends AbstractSequence implements MemoryNodeSet {
 
     @Override
     public void destroy(final XQueryContext context, @Nullable final Sequence contextSequence) {
-        holderVar = null;
         for (int i = 0; i <= size; i++) {
             values[i].destroy(context, contextSequence);
         }
@@ -477,19 +472,21 @@ public class ValueSequence extends AbstractSequence implements MemoryNodeSet {
             if (!hasNodes) {
                 return;
             }
-            final Map<Item, Item> nodes = new TreeMap<>(new ItemComparator());
+            // the position each node is kept at
+            final Map<Item, Integer> nodes = new TreeMap<>(new ItemComparator());
             int j = 0;
             for (int i = 0; i <= size; i++) {
                 if (Type.subTypeOf(values[i].getType(), Type.NODE)) {
-                    final Item found = nodes.get(values[i]);
-                    if (found == null) {
+                    final Integer kept = nodes.get(values[i]);
+                    if (kept == null) {
                         final Item item = values[i];
+                        nodes.put(item, j);
                         values[j++] = item;
-                        nodes.put(item, item);
                     } else {
-                        final NodeValue nv = (NodeValue) found;
+                        final NodeValue nv = (NodeValue) values[kept];
                         if (nv.getImplementationType() == NodeValue.PERSISTENT_NODE) {
-                            ((NodeProxy) nv).addMatches((NodeProxy) values[i]);
+                            // the node kept may be the caller's: its place takes a copy with the matches of both
+                            values[kept] = ((NodeProxy) nv).withMatchesOf((NodeProxy) values[i]);
                         }
                     }
                 } else {
@@ -869,8 +866,7 @@ public class ValueSequence extends AbstractSequence implements MemoryNodeSet {
 
             final int docCmp = n1Doc.compareTo(n2Doc);
             if (docCmp == 0) {
-                return n1.getNodeNumber() == n2.getNodeNumber() ? Constants.EQUAL :
-                        (n1.getNodeNumber() > n2.getNodeNumber() ? Constants.SUPERIOR : Constants.INFERIOR);
+                return n1.compareTo(n2);
             } else {
                 return docCmp;
             }

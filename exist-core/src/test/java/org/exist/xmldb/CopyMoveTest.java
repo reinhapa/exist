@@ -22,30 +22,29 @@
 package org.exist.xmldb;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.After;
 import org.exist.security.Account;
 import org.exist.security.Permission;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import static org.exist.TestUtils.*;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.*;
 import org.xmldb.api.modules.*;
-
-
+import org.junit.jupiter.api.extension.RegisterExtension;
 public class CopyMoveTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     private final static String TEST_COLLECTION = "testCopyMove";
 
     @Test
-    public void copyResourceChangeName() throws XMLDBException {
+    void copyResourceChangeName() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
         XMLResource original = testCollection.createResource("original", XMLResource.class);
         original.setContent("<sample/>");
@@ -58,7 +57,7 @@ public class CopyMoveTest {
     }
 
     @Test
-    public void queryCopiedResource() throws XMLDBException {
+    void queryCopiedResource() throws XMLDBException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
         XMLResource original = testCollection.createResource("original", XMLResource.class);
         original.setContent("<sample/>");
@@ -71,9 +70,9 @@ public class CopyMoveTest {
         ResourceSet rs = xq.queryResource("duplicate", "/sample");
         assertEquals(1, rs.getSize());
     }
-    
+
     @Test
-    public void changePermissionsAfterCopy() throws XMLDBException {
+    void changePermissionsAfterCopy() throws XMLDBException {
         final String collectionURL = XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION;
         final String originalResource = "original.xml";
         final String copyResource = "copy.xml";
@@ -121,8 +120,8 @@ public class CopyMoveTest {
         assertEquals("rw-r--r--", prm.toString());
     }
 
-    @Before
-    public void setUp() throws Exception {
+    @BeforeEach
+    void setUp() throws Exception {
         final CollectionManagementService cms = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         final Collection testCollection = cms.createCollection(TEST_COLLECTION);
         final UserManagementService ums = testCollection.getService(UserManagementService.class);
@@ -132,8 +131,8 @@ public class CopyMoveTest {
         ums.chmod("rwxr-xr-x");
     }
 
-    @After
-    public void tearDown() throws XMLDBException {
+    @AfterEach
+    void tearDown() throws XMLDBException {
         //delete the test collection
         final CollectionManagementService cms = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         cms.removeCollection(TEST_COLLECTION);

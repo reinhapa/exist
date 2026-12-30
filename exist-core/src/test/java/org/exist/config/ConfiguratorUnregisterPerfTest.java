@@ -24,8 +24,8 @@ package org.exist.config;
 import org.exist.storage.DBBroker;
 import org.exist.xmldb.FullXmldbURI;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
@@ -35,8 +35,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Regression test for GH-3557: Configurator.unregister must not call
@@ -44,12 +44,12 @@ import static org.junit.Assert.assertTrue;
  * unregister once per principal, so an equals-driven scan turns startup
  * into O(N^2) and produces 12-minute startup with 50k users.
  */
-public class ConfiguratorUnregisterPerfTest {
+class ConfiguratorUnregisterPerfTest {
 
     private final List<FullXmldbURI> registeredKeys = new ArrayList<>();
 
-    @After
-    public void cleanup() {
+    @AfterEach
+    void cleanup() {
         for (final FullXmldbURI key : registeredKeys) {
             Configurator.hotConfigs.remove(key);
         }
@@ -58,7 +58,7 @@ public class ConfiguratorUnregisterPerfTest {
     }
 
     @Test
-    public void unregisterDoesNotCallEqualsOnOtherEntries() {
+    void unregisterDoesNotCallEqualsOnOtherEntries() {
         final int n = 200;
         final List<Configuration> configs = new ArrayList<>(n);
 
@@ -81,9 +81,8 @@ public class ConfiguratorUnregisterPerfTest {
         // ConcurrentHashMap.containsValue() precheck called equals() on every
         // surviving entry per call, totalling ~ N*(N-1)/2 = 19,900 for N=200.
         final long calls = EqualsCountingConfiguration.equalsCalls.get();
-        assertTrue("unregister called Configuration.equals() " + calls
-                        + " times for " + n + " principals; expected 0 (regression of GH-3557).",
-                calls == 0);
+        assertEquals(0, calls, "unregister called Configuration.equals() " + calls
+                + " times for " + n + " principals; expected 0 (regression of GH-3557).");
 
         for (final Configuration cfg : configs) {
             assertNull(lookupKeyByValue(cfg));

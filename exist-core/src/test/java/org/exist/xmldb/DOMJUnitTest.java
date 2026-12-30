@@ -21,8 +21,8 @@
  */
 package org.exist.xmldb;
 
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -33,14 +33,14 @@ import org.xmldb.api.base.Database;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.XMLResource;
 
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /** A test case for accessing DOMS remotely
  * @author <a href="mailto:pierrick.brihaye@free.fr">jmv
  * @author Pierrick Brihaye</a>
  */
-public class DOMJUnitTest extends RemoteDBTest {
+class DOMJUnitTest extends RemoteDBTest {
 	private static String name = "test.xml";
 	private Collection rootColl;
 	private Database database;
@@ -49,8 +49,8 @@ public class DOMJUnitTest extends RemoteDBTest {
 		return getUri() + XmldbURI.ROOT_COLLECTION;
 	}
 
-	@Before
-	public void setUp() throws ClassNotFoundException, IllegalAccessException, InstantiationException, XMLDBException {
+    @BeforeEach
+    void setUp() throws ClassNotFoundException, IllegalAccessException, InstantiationException, XMLDBException {
 		System.setProperty("exist.initdb", "true");
 		Class<?> dbc = Class.forName(DB_DRIVER);
 		database = (Database) dbc.newInstance();
@@ -63,10 +63,10 @@ public class DOMJUnitTest extends RemoteDBTest {
 		r.setContent("<?xml-stylesheet type=\"text/xsl\" href=\"test.xsl\"?><!-- Root Comment --><properties><property key=\"type\">Table</property></properties>");
 		rootColl.storeResource(r);
 	}
-	
-	/** test Update of an existing document through DOM */
-	@Test
-	public void domUpdate() throws XMLDBException {
+
+    /** test Update of an existing document through DOM */
+    @Test
+    void domUpdate() throws XMLDBException {
 		XMLResource index = (XMLResource) rootColl.getResource(name);
 		String content = (String) index.getContent();
 		Document doc=null;

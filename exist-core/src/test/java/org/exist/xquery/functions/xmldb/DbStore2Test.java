@@ -24,25 +24,28 @@ package org.exist.xquery.functions.xmldb;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.handler.DefaultHandler;
 import org.eclipse.jetty.server.handler.ResourceHandler;
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.xmldb.concurrent.DBUtils;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.XPathQueryService;
 
 import java.io.FileOutputStream;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Random;
-
-import static org.junit.Assert.assertNotNull;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 /**
  * Due to limitation of ExistXmldbEmbeddedServer we need to split this test to two files.
@@ -50,7 +53,7 @@ import static org.junit.Assert.assertNotNull;
  */
 public class DbStore2Test {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServerWithAnyURI = new ExistXmldbEmbeddedServer(false, true,
             true, getConfig());
 
@@ -64,21 +67,19 @@ public class DbStore2Test {
 
     //Second jetty server to mock HTTP resources for tests.
     private static Server jettyServer = null;
-    private static int jettyPort = 30350;
+    private static int jettyPort;
 
     private final static Path getConfig() {
         try {
-            final URL path = DbStoreTest.class.getClassLoader().getResource("org/exist/xmldb/allowAnyUri.xml");
+            final URL path = DbStoreTest.class.getClassLoader().getResource("org/exist/xmldb/allow-any-uri/conf.xml");
             return Path.of(path.toURI());
         } catch (URISyntaxException e) {
             throw new RuntimeException("unable to parse URI for resource", e);
         }
     }
 
-    @BeforeClass
-    public static void beforeClass() throws Exception {
-
-        jettyPort += new Random().nextInt(15000);
+    @BeforeAll
+    static void beforeClass() throws Exception {
 
         jettyRootDir = Files.createTempDirectory("dbstore2-test");
         largeFileLocation = jettyRootDir.resolve("large-file.bin");
@@ -89,7 +90,8 @@ public class DbStore2Test {
             fOut.write(buff);
         }
 
-        jettyServer = new Server(jettyPort);
+        // port 0: the OS hands out a free port, a fixed range can collide with ports in use on the machine
+        jettyServer = new Server(0);
         final ResourceHandler resource_handler = new ResourceHandler();
         resource_handler.setDirAllowed(true);
         final String dir = jettyRootDir.toAbsolutePath().toFile().getCanonicalPath();
@@ -99,17 +101,17 @@ public class DbStore2Test {
 
         jettyServer.setHandler(handlers);
         jettyServer.start();
-
+        jettyPort = ((ServerConnector) jettyServer.getConnectors()[0]).getLocalPort();
     }
 
-    @AfterClass
-    public static void afterClass() throws Exception {
+    @AfterAll
+    static void afterClass() throws Exception {
         jettyServer.stop();
         FileUtils.deleteDirectory(jettyRootDir.toFile());
     }
 
     @Test
-    public final void testWithAnyUriEnabled() throws XMLDBException {
+    final void testWithAnyUriEnabled() throws XMLDBException {
         final Collection rootCol = existEmbeddedServerWithAnyURI.getRoot();
         Collection testCol = rootCol.getChildCollection(TEST_COLLECTION);
         if (testCol == null) {
@@ -130,7 +132,7 @@ public class DbStore2Test {
     }
 
     @Test
-    public final void testLargeFileStore() throws XMLDBException, IOException {
+    final void testLargeFileStore() throws XMLDBException, IOException {
         final byte buff[] = new byte[BUFFER_SIZE];
         try (final FileOutputStream fOut = new FileOutputStream(largeFileLocation.toFile(), true)) {
             for (long written = 0; written < FILE_SIZE; written += BUFFER_SIZE) {

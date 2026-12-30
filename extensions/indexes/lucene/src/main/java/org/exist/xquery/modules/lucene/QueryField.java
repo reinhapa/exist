@@ -29,7 +29,7 @@ import org.exist.xquery.*;
 import org.exist.xquery.value.*;
 import org.w3c.dom.Element;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 
 import static org.exist.xquery.FunctionDSL.*;
@@ -63,13 +63,24 @@ public class QueryField extends Query implements Optimizable {
                                        <phrase-slop>number</phrase-slop>
                                        <leading-wildcard>yes|no</leading-wildcard>
                                        <filter-rewrite>yes|no</filter-rewrite>
-                                    </options>"""
+                                       <phrase-as-near>yes|no</phrase-as-near>
+                                    </options>
+
+                                    phrase-as-near: a sloppy phrase in the string syntax ('"a b"~n', or any phrase when phrase-slop is set)
+                                    matches as <near slop="n"> does: in order, with at most n positions between the terms; a stopword dropped
+                                    from the query doesn't count. Unlike the plain phrase, it doesn't tolerate reordering, nor match
+                                    '"fair is foul"~1' in "fair is a foul thing". Exact phrases are unchanged. It doesn't apply to filter-query
+                                    or to the XML form <phrase slop="n">. ft:score values differ, as spans and phrases score differently.
+                                    See https://github.com/eXist-db/exist/issues/833"""
                             )
                     )
             )
     );
 
     private NodeSet preselectResult = null;
+
+    /** Whether the call is in a predicate of a step with a wildcard or kind test, set by {@link #analyze(AnalyzeContextInfo)}. */
+    private boolean wildcardStep = false;
 
     public QueryField(final XQueryContext context, final FunctionSignature signature) {
         super(context, signature);
@@ -79,11 +90,13 @@ public class QueryField extends Query implements Optimizable {
     public void analyze(final AnalyzeContextInfo contextInfo) throws XPathException {
         super.analyze(new AnalyzeContextInfo(contextInfo));
         this.contextId = contextInfo.getContextId();
+        wildcardStep = contextInfo.getContextStep() instanceof final LocationStep step && step.getTest().isWildcardTest();
     }
 
     @Override
     public Sequence canOptimizeSequence(final Sequence contextSequence) {
-        return contextSequence;  // always optimizable!
+        // a wildcard step has no name to find the nodes above a hit by: it is evaluated as written
+        return wildcardStep ? Sequence.EMPTY_SEQUENCE : contextSequence;
     }
 
     @Override
@@ -148,9 +161,9 @@ public class QueryField extends Query implements Optimizable {
         	final QueryOptions options = parseOptions(this, contextSequence, contextItem, 3);
         	try {
         		if (Type.subTypeOf(query.getType(), Type.ELEMENT)) {
-                    result = index.queryField(getExpressionId(), docs, contextSet, field, (Element) ((NodeValue) query).getNode(), NodeSet.ANCESTOR, options);
+                    result = index.queryField(getContextId(), docs, contextSet, field, (Element) ((NodeValue) query).getNode(), NodeSet.ANCESTOR, options);
                 } else {
-                    result = index.queryField(context, getExpressionId(), docs, contextSet, field, query.getStringValue(), NodeSet.ANCESTOR, options);
+                    result = index.queryField(context, getContextId(), docs, contextSet, field, query.getStringValue(), NodeSet.ANCESTOR, options);
                 }
             } catch (final IOException e) {
         		throw new XPathException(this, e.getMessage());
@@ -167,17 +180,10 @@ public class QueryField extends Query implements Optimizable {
 
     @Override
     public int getDependencies() {
-        // Check if any argument depends on a local iteration variable.
-        // If so, the expression cannot be bulk-evaluated during ForExpr preEval
-        // because the variable value changes per iteration. (GH-2204)
-        // Only LOCAL_VARS (same for/let scope) prevent bulk evaluation;
-        // CONTEXT_VARS (outer scope) are static and safe to preselect.
-        for (int i = 0; i < getArgumentCount(); i++) {
-            if (Dependency.dependsOnLocalVar(getArgument(i))) {
-                return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
-            }
-        }
-        return Dependency.CONTEXT_SET;
+        // a query that reads the focus has a value for each item
+        return keyReadsFocus()
+                ? Dependency.CONTEXT_SET | Dependency.CONTEXT_ITEM | focusDependencies()
+                : Dependency.CONTEXT_SET | focusDependencies();
     }
 
     @Override
@@ -187,5 +193,10 @@ public class QueryField extends Query implements Optimizable {
             preselectResult = null;
         }
     }
-}
 
+    @Override
+    public void clearPreSelection() {
+        super.clearPreSelection();
+        preselectResult = null;
+    }
+}

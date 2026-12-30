@@ -36,17 +36,17 @@ import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.*;
 import java.util.stream.Collectors;
-
-import static org.junit.Assert.assertEquals;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * Tests around the ordering of Collections and Documents
@@ -56,7 +56,7 @@ import static org.junit.Assert.assertEquals;
  */
 public class CollectionOrderTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static XmldbURI TEST_COLLECTION = XmldbURI.ROOT_COLLECTION_URI.append("testCollectionOrder");
@@ -72,7 +72,7 @@ public class CollectionOrderTest {
      * Ensures that when iterating over Collections the order of iteration is always the same
      */
     @Test
-    public void collectionOrderIsOldestInsertedFirst() throws EXistException, PermissionDeniedException, IOException, TriggerException, LockException {
+    void collectionOrderIsOldestInsertedFirst() throws EXistException, PermissionDeniedException, IOException, TriggerException, LockException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         final List<String> subCollectionNames1 = generateRandomNames(SUB_COLLECTION_COUNT / 2);
@@ -98,7 +98,7 @@ public class CollectionOrderTest {
      * and that this persists across restarts of database
      */
     @Test
-    public void collectionOrderIsOldestInsertedFirst_persistedOverRestart() throws EXistException, PermissionDeniedException, IOException, TriggerException, LockException, DatabaseConfigurationException {
+    void collectionOrderIsOldestInsertedFirst_persistedOverRestart() throws EXistException, PermissionDeniedException, IOException, TriggerException, LockException, DatabaseConfigurationException {
         BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final List<String> subCollectionNames1 = generateRandomNames(SUB_COLLECTION_COUNT);
         createSubCollections(pool, subCollectionNames1);
@@ -141,7 +141,7 @@ public class CollectionOrderTest {
      * Ensures that when iterating over Documents the order of iteration is always the same
      */
     @Test
-    public void documentOrderIsOldestInsertedFirst() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
+    void documentOrderIsOldestInsertedFirst() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         final List<String> documentNames1 = generateRandomNames(DOCUMENT_COUNT / 2);
@@ -285,7 +285,7 @@ public class CollectionOrderTest {
 
                     final String subCollectionName = subCollectionNames.get(idx++);
 
-                    assertEquals("sub-Collection names are not equal at index: " + idx, subCollectionName, subCollection.lastSegment().toString());
+                    assertEquals(subCollectionName, subCollection.lastSegment().toString(), "sub-Collection names are not equal at index: " + idx);
                 }
             }
 
@@ -337,7 +337,7 @@ public class CollectionOrderTest {
 
                     final String documentName = documentNames.get(idx++);
 
-                    assertEquals("Document names are not equal at index: " + idx, documentName, document.getFileURI().lastSegment().toString());
+                    assertEquals(documentName, document.getFileURI().lastSegment().toString(), "Document names are not equal at index: " + idx);
                 }
             }
 
@@ -368,8 +368,8 @@ public class CollectionOrderTest {
         return random.nextInt((maxInc - minInc) + 1) + minInc;
     }
 
-    @Before
-    public void createTestCollection() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @BeforeEach
+    void createTestCollection() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -378,8 +378,8 @@ public class CollectionOrderTest {
         }
     }
 
-    @After
-    public void removeTestCollection() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterEach
+    void removeTestCollection() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final Txn transaction = pool.getTransactionManager().beginTransaction()) {

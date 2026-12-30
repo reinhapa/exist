@@ -33,18 +33,22 @@ import org.exist.xmldb.EXistResource;
 import org.exist.xmldb.EXistXQueryService;
 import org.exist.xquery.value.FunctionReference;
 import org.exist.xquery.value.Sequence;
-import org.junit.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.xmldb.api.base.*;
 import org.xmldb.api.modules.BinaryResource;
 import org.xmldb.api.modules.CollectionManagementService;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
-import static junit.framework.TestCase.assertEquals;
-import static junit.framework.TestCase.assertFalse;
-import static junit.framework.TestCase.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Test if inline functions and functions defined in imported modules are properly reset.
@@ -82,11 +86,11 @@ public class CleanupTest {
 
     private Collection collection;
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
-    @Before
-    public void setup() throws XMLDBException {
+    @BeforeEach
+    void setup() throws XMLDBException {
         final CollectionManagementService service =
                 existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         collection = service.createCollection("test");
@@ -96,15 +100,30 @@ public class CleanupTest {
         collection.storeResource(doc);
     }
 
-    @After
-    public void tearDown() throws XMLDBException {
+    @AfterEach
+    void tearDown() throws XMLDBException, EXistException {
         final CollectionManagementService service =
                 existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         service.removeCollection("test");
+        enabledModules().remove(MODULE_NS);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Class<?>> enabledModules() throws EXistException {
+        return (Map<String, Class<?>>) BrokerPool.getInstance().getConfiguration()
+                .getProperty(XQueryContext.PROPERTY_BUILT_IN_MODULES);
+    }
+
+    /**
+     * A query imports a Java module by the name of its class only if the module is enabled, which
+     * conf.xml does for the modules of the database. The module of this test is in no conf.xml.
+     */
+    private static void enableTestModule() throws EXistException {
+        enabledModules().put(MODULE_NS, TestModule.class);
     }
 
     @Test
-    public void resetStateOfModuleVars() throws XMLDBException, XPathException {
+    void resetStateOfModuleVars() throws XMLDBException, XPathException {
         final EXistXQueryService service = collection.getService(EXistXQueryService.class);
         final CompiledExpression compiled = service.compile(TEST_QUERY);
 
@@ -127,8 +146,8 @@ public class CleanupTest {
 
         // execute query and check result
         final ResourceSet result = service.execute(compiled);
-        assertEquals(result.getSize(), 1);
-        assertEquals(result.getResource(0).getContent(), "Hello world123");
+        assertEquals(1, result.getSize());
+        assertEquals("Hello world123", result.getResource(0).getContent());
 
         Sequence[] args = calledFunc.getCurrentArguments();
         assertNull(args);
@@ -139,13 +158,13 @@ public class CleanupTest {
     }
 
     @Test
-    public void resetStateOfInlineFunc() throws XMLDBException, EXistException, PermissionDeniedException, XPathException {
+    void resetStateOfInlineFunc() throws XMLDBException, EXistException, PermissionDeniedException, XPathException {
         final BrokerPool pool = BrokerPool.getInstance();
         final XQuery xquery = pool.getXQueryService();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
             // execute query to get a function item
             final Sequence result = xquery.execute(broker, TEST_INLINE, Sequence.EMPTY_SEQUENCE);
-            assertEquals(result.getItemCount(), 1);
+            assertEquals(1, result.getItemCount());
             final FunctionCall call = ((FunctionReference)result.itemAt(0)).getCall();
             // closure variables are set when function item is created, but should be cleared after query
             final List<ClosureVariable> closure = call.getFunction().getClosureVariables();
@@ -154,8 +173,9 @@ public class CleanupTest {
     }
 
     @Test
-    public void preserveExternalVariable() throws XMLDBException, XPathException {
+    void preserveExternalVariable() throws XMLDBException, XPathException, EXistException {
         // see https://github.com/eXist-db/exist/pull/1512 and use of util:eval
+        enableTestModule();
         final EXistXQueryService service = collection.getService(EXistXQueryService.class);
 
         final CompiledExpression compiled = service.compile(INTERNAL_MODULE_EVAL_TEST);
@@ -165,15 +185,16 @@ public class CleanupTest {
         module.declareVariable(new QName("VAR", MODULE_NS, "t"), "TEST");
 
         final ResourceSet result = service.execute(compiled);
-        assertEquals(result.getSize(), 2);
-        assertEquals(result.getResource(1).getContent(), "TEST");
+        assertEquals(2, result.getSize());
+        assertEquals("TEST", result.getResource(1).getContent());
 
         final Variable var = module.resolveVariable(new QName("VAR", MODULE_NS, "t"));
         assertNull(var);
     }
 
     @Test
-    public void resetStateofInternalModule() throws XMLDBException, XPathException {
+    void resetStateofInternalModule() throws XMLDBException, XPathException, EXistException {
+        enableTestModule();
         final EXistXQueryService service = collection.getService(EXistXQueryService.class);
 
         final CompiledExpression compiled = service.compile(INTERNAL_MODULE_TEST);
@@ -185,8 +206,8 @@ public class CleanupTest {
         final TestModule.TestFunction func = (TestModule.TestFunction) root.getFunction();
 
         final ResourceSet result = service.execute(compiled);
-        assertEquals(result.getSize(), 1);
-        assertEquals(result.getResource(0).getContent(), "TEST");
+        assertEquals(1, result.getSize());
+        assertEquals("TEST", result.getResource(0).getContent());
         assertFalse(func.dummyProperty);
     }
 

@@ -22,28 +22,29 @@
 package org.exist.ant;
 
 import org.apache.tools.ant.Project;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.xmldb.api.base.Resource;
 import org.xmldb.api.base.XMLDBException;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ServerTaskTest extends AbstractTaskTest {
 
     private static final String PROP_ANT_TEST_DATA_BACKUP_DIR = "test.data.backup.dir";
 
-    @Rule
-    public final TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    Path temporaryFolder;
 
     @Nullable
     @Override
@@ -52,9 +53,9 @@ public class ServerTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void backup() throws IOException {
+    void backup() throws IOException {
         final Project project = buildFileRule.getProject();
-        final Path backupDir = temporaryFolder.newFolder().toPath();
+        final Path backupDir = Files.createDirectories(temporaryFolder.resolve("junit"));
         project.setProperty(PROP_ANT_TEST_DATA_BACKUP_DIR, backupDir.toAbsolutePath().toString());
 
         buildFileRule.executeTarget("backup");
@@ -63,7 +64,7 @@ public class ServerTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void restore() throws URISyntaxException, XMLDBException {
+    void restore() throws URISyntaxException, XMLDBException {
         final URL backupContentsUrl = getClass().getResource("backup-test/db/__contents__.xml");
         assertNotNull(backupContentsUrl);
         final Path backupDir = Path.of(backupContentsUrl.toURI()).getParent().getParent();
@@ -78,18 +79,20 @@ public class ServerTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void backupRestore() throws IOException {
+    void backupRestore() throws IOException {
         final Project project = buildFileRule.getProject();
-        final Path backupDir = temporaryFolder.newFolder().toPath();
+        final Path backupDir = Files.createDirectories(temporaryFolder.resolve("junit"));
         project.setProperty(PROP_ANT_TEST_DATA_BACKUP_DIR, backupDir.toAbsolutePath().toString());
 
         buildFileRule.executeTarget("backup");
+        assertTrue(Files.exists(backupDir.resolve("db").resolve("__contents__.xml")));
 
-        buildFileRule.executeTarget("restore");
+        assertDoesNotThrow(() -> buildFileRule.executeTarget("restore"));
     }
 
     @Test
-    public void shutdown() {
-        buildFileRule.executeTarget("shutdown");
+    void shutdown() {
+        assertDoesNotThrow(() -> buildFileRule.executeTarget("shutdown"));
     }
+
 }

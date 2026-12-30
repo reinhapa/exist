@@ -40,10 +40,9 @@ import org.exist.xquery.CompiledXQuery;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.Sequence;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.SAXException;
 
 import javax.xml.parsers.ParserConfigurationException;
@@ -51,9 +50,10 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Regression test for GitHub #4074: range:index-keys-for-field returns empty
@@ -93,13 +93,13 @@ public class Issue4074IndexKeysServletContextTest {
             at "java:org.exist.xquery.modules.range.RangeIndexModule";
             range:index-keys-for-field("elem-field", function($key, $nums) { $key }, 100)""";
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static XmldbURI collectionUri;
 
-    @BeforeClass
-    public static void setUp() throws EXistException, PermissionDeniedException, LockException, TriggerException, SAXException, CollectionConfigurationException, IOException {
+    @BeforeAll
+    static void setUp() throws EXistException, PermissionDeniedException, LockException, TriggerException, SAXException, CollectionConfigurationException, IOException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         collectionUri = XmldbURI.ROOT_COLLECTION_URI.append(COLLECTION_NAME);
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
@@ -107,8 +107,8 @@ public class Issue4074IndexKeysServletContextTest {
         }
     }
 
-    @AfterClass
-    public static void tearDown() throws EXistException, PermissionDeniedException, LockException, TriggerException, IOException {
+    @AfterAll
+    static void tearDown() throws EXistException, PermissionDeniedException, LockException, TriggerException, IOException {
         if (collectionUri == null) {
             return;
         }
@@ -125,7 +125,7 @@ public class Issue4074IndexKeysServletContextTest {
     }
 
     @Test
-    public void indexKeysForFieldWithEmptyStaticDocsReturnsKeys() throws EXistException, PermissionDeniedException, XPathException, ParserConfigurationException, IOException {
+    void indexKeysForFieldWithEmptyStaticDocsReturnsKeys() throws EXistException, PermissionDeniedException, XPathException, ParserConfigurationException, IOException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
             final Sequence result = executeWithEmptyStaticDocs(pool, broker, INDEX_KEYS_QUERY);
@@ -172,7 +172,7 @@ public class Issue4074IndexKeysServletContextTest {
     private static void assertKeys(final Sequence result, final Set<String> expectedKeys, final int expectedCount, final String message)
             throws XPathException {
         assertNotNull(result);
-        assertEquals(message, expectedCount, result.getItemCount());
+        assertEquals(expectedCount, result.getItemCount(), message);
 
         final Set<String> keys = new HashSet<>();
         for (int i = 0; i < result.getItemCount(); i++) {

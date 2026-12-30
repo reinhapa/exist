@@ -72,6 +72,12 @@
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
+            <artifactId>exist-services</artifactId>
+            <version>${project.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
             <artifactId>exist-start</artifactId>
             <version>${project.version}</version>
             <scope>runtime</scope>
@@ -481,30 +487,6 @@
                 <version>3.2.0</version>
                 <executions>
                     <execution>
-                        <id>delete-jetty-dest-before-rename</id>
-                        <phase>package</phase>
-                        <goals>
-                            <goal>run</goal>
-                        </goals>
-                        <configuration>
-                            <target>
-                                <delete dir="${assemble.dir}/etc/jetty" failonerror="false" quiet="true"/>
-                            </target>
-                        </configuration>
-                    </execution>
-                    <execution>
-                        <id>delete-mac-bundle-jetty-dest-before-rename</id>
-                        <phase>${mac.bundle.phase}</phase>
-                        <goals>
-                            <goal>run</goal>
-                        </goals>
-                        <configuration>
-                            <target>
-                                <delete dir="${mac.bundle.resources.dir}/etc/jetty" failonerror="false" quiet="true"/>
-                            </target>
-                        </configuration>
-                    </execution>
-                    <execution>
                         <id>copy files</id>
                         <phase>package</phase>
                         <goals>
@@ -579,6 +561,36 @@
                             </target>
                         </configuration>
                     </execution>
+
+                    <execution>
+                        <id>rename-jetty-etc-dir-for-appassembler</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <move file="${assemble.dir}/etc/org/exist/jetty/etc"
+                                      tofile="${assemble.dir}/etc/jetty"
+                                      failonerror="false" quiet="true"/>
+                            </target>
+                        </configuration>
+                    </execution>
+
+                    <execution>
+                        <id>rename-jetty-etc-dir-for-mac-bundle</id>
+                        <phase>${mac.bundle.phase}</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <move file="${mac.bundle.resources.dir}/etc/org/exist/jetty/etc"
+                                      tofile="${mac.bundle.resources.dir}/etc/jetty"
+                                      failonerror="false" quiet="true"/>
+                            </target>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
 
@@ -587,32 +599,6 @@
                 <artifactId>copy-rename-maven-plugin</artifactId>
                 <version>1.0</version>
                 <executions>
-                    <execution>
-                        <id>rename-jetty-etc-dir-for-appassembler</id>
-                        <phase>package</phase>
-                        <goals>
-                            <goal>rename</goal>
-                        </goals>
-                        <configuration>
-                            <sourceFile>${assemble.dir}/etc/org/exist/jetty/etc</sourceFile>
-                            <destinationFile>${assemble.dir}/etc/jetty</destinationFile>
-                            <ignoreFileNotFoundOnIncremental>true</ignoreFileNotFoundOnIncremental>
-                        </configuration>
-                    </execution>
-
-                    <execution>
-                        <id>rename-jetty-etc-dir-for-mac-bundle</id>
-                        <phase>${mac.bundle.phase}</phase>
-                        <goals>
-                            <goal>rename</goal>
-                        </goals>
-                        <configuration>
-                            <sourceFile>${mac.bundle.resources.dir}/etc/org/exist/jetty/etc</sourceFile>
-                            <destinationFile>${mac.bundle.resources.dir}/etc/jetty</destinationFile>
-                            <ignoreFileNotFoundOnIncremental>true</ignoreFileNotFoundOnIncremental>
-                        </configuration>
-                    </execution>
-
                     <execution>
                         <id>copy-readme-for-appassembler</id>
                         <phase>package</phase>
@@ -999,7 +985,7 @@
                                     <executable>${project.basedir}/src/main/scripts/codesign-jansi-mac.sh</executable>
                                     <arguments>
                                         <argument>${mac.bundle.java.dir}</argument>
-                                        <argument>${jansi.version}</argument>
+                                        <argument>${jline.version}</argument>
                                         <argument>${project.build.directory}/jansi-native</argument>
                                         <argument>${mac.codesign.identity}</argument>
                                         <argument>${jline.classifier}</argument>
@@ -1020,7 +1006,7 @@
                                     <executable>${project.basedir}/src/main/scripts/codesign-lz4-mac.sh</executable>
                                     <arguments>
                                         <argument>${mac.bundle.java.dir}</argument>
-                                        <argument>1.11.0</argument>
+                                        <argument>${lz4-java.version}</argument>
                                         <argument>${project.build.directory}/lz4-native</argument>
                                         <argument>${mac.codesign.identity}</argument>
                                     </arguments>

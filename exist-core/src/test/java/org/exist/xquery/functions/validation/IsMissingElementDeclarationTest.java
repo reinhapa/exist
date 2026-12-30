@@ -23,20 +23,19 @@ package org.exist.xquery.functions.validation;
 
 import org.exist.util.XMLReaderObjectFactory;
 import org.exist.validation.ValidationReport;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 import org.xml.sax.Parser;
 import org.xml.sax.XMLReader;
 
 import javax.xml.parsers.SAXParser;
 import javax.xml.parsers.SAXParserFactory;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Pins {@link Jaxp#isMissingElementDeclaration(ValidationReport)}'s match against the bundled
@@ -52,7 +51,7 @@ import static org.junit.Assert.assertTrue;
  * would otherwise only surface indirectly (and much less diagnosably) via {@code
  * JaxpXsdCatalogTest#xsd11SearchedValid}/{@code xsd11SearchedInvalid} failing.</p>
  */
-public class IsMissingElementDeclarationTest {
+class IsMissingElementDeclarationTest {
 
     private static final String XSD_1_1_ONLY_SCHEMA = """
             <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
@@ -76,12 +75,12 @@ public class IsMissingElementDeclarationTest {
             </root>""";
 
     @Test
-    public void realCvcElt1aFailureIsRecognized() throws Exception {
+    void realCvcElt1aFailureIsRecognized() throws Exception {
         final Path tempDir = Files.createTempDirectory("is-missing-element-declaration-test");
         try {
-            Files.writeString(tempDir.resolve("schema.xsd"), XSD_1_1_ONLY_SCHEMA, StandardCharsets.UTF_8);
+            Files.writeString(tempDir.resolve("schema.xsd"), XSD_1_1_ONLY_SCHEMA);
             final Path instance = tempDir.resolve("instance.xml");
-            Files.writeString(instance, CONFORMING_INSTANCE, StandardCharsets.UTF_8);
+            Files.writeString(instance, CONFORMING_INSTANCE);
 
             final ValidationReport report = new ValidationReport();
 
@@ -107,12 +106,12 @@ public class IsMissingElementDeclarationTest {
                 xmlReader.parse(instanceSource);
             }
 
-            assertFalse("a conforming XSD-1.1-only instance must fail under the XSD-1.0-only " +
+            assertFalse(report.isValid(), "a conforming XSD-1.1-only instance must fail under the XSD-1.0-only " +
                     "dynamic-discovery pipeline (that's the whole reason the retry/up-front XSD " +
-                    "1.1 pipeline exists)", report.isValid());
-            assertTrue("Jaxp.isMissingElementDeclaration() must recognize the real cvc-elt.1.a " +
-                    "message this Xerces version actually produces for an XSD-1.1-only schema",
-                    Jaxp.isMissingElementDeclaration(report));
+                    "1.1 pipeline exists)");
+            assertTrue(Jaxp.isMissingElementDeclaration(report),
+                    "Jaxp.isMissingElementDeclaration() must recognize the real cvc-elt.1.a " +
+                    "message this Xerces version actually produces for an XSD-1.1-only schema");
         } finally {
             Files.deleteIfExists(tempDir.resolve("schema.xsd"));
             Files.deleteIfExists(tempDir.resolve("instance.xml"));

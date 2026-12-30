@@ -39,6 +39,7 @@ import org.exist.storage.btree.BTreeCallback;
 import org.exist.storage.btree.Value;
 import org.exist.storage.dom.DOMFile;
 import org.exist.storage.dom.DOMTransaction;
+import org.exist.storage.dom.EntryPolicy;
 import org.exist.storage.index.CollectionStore;
 import org.exist.storage.io.VariableByteInput;
 import org.exist.storage.txn.Txn;
@@ -46,7 +47,7 @@ import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.TerminatedException;
 import org.w3c.dom.Node;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import java.io.IOException;
@@ -56,7 +57,7 @@ import java.util.*;
 public class ConsistencyCheck {
     private final DBBroker broker;
     private final Txn transaction;
-    private final int defaultIndexDepth;
+    private final EntryPolicy entryPolicy;
     private final boolean directAccess;
     private final boolean checkDocs;
 
@@ -72,7 +73,7 @@ public class ConsistencyCheck {
     public ConsistencyCheck(final DBBroker broker, final Txn transaction, final boolean directAccess, final boolean checkDocs) {
         this.broker = broker;
         this.transaction = transaction;
-        this.defaultIndexDepth = ((NativeBroker) broker).getDefaultIndexDepth();
+        this.entryPolicy = ((NativeBroker) broker).getEntryPolicy();
         this.directAccess = directAccess;
         this.checkDocs = checkDocs;
     }
@@ -374,7 +375,9 @@ public class ConsistencyCheck {
                             }
 
                             case XMLStreamReader.START_ELEMENT: {
-                                if (nodeId.getTreeLevel() <= defaultIndexDepth) {
+                                // the check asks only about elements; an element has an entry up to the index depth,
+                                // asked of the one place that holds the rule instead of a copy of the level check here
+                                if (entryPolicy.hasEntry(Node.ELEMENT_NODE, nodeId.getTreeLevel())) {
 
                                     // check dom.dbx btree, which maps the node
                                     // id to the node's storage address

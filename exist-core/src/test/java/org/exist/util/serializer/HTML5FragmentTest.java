@@ -30,15 +30,16 @@ import org.exist.security.PermissionDeniedException;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.Sequence;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.SAXException;
 
 import javax.xml.transform.OutputKeys;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import java.io.StringWriter;
 import java.util.Properties;
-
-import static org.junit.Assert.*;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * Tests that HTML5 serialization does not emit DOCTYPE for fragments
@@ -46,7 +47,7 @@ import static org.junit.Assert.*;
  */
 public class HTML5FragmentTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private String serialize(final String xquery, final String method, final String version)
@@ -73,55 +74,55 @@ public class HTML5FragmentTest {
     }
 
     @Test
-    public void htmlDocumentGetsDoctype() throws Exception {
+    void htmlDocumentGetsDoctype() throws Exception {
         final String result = serialize("<html><body><p>hello</p></body></html>", "html", "5.0");
-        assertTrue("HTML document should have DOCTYPE: " + result,
-                result.contains("<!DOCTYPE html>"));
+        assertTrue(result.contains("<!DOCTYPE html>"),
+                "HTML document should have DOCTYPE: " + result);
     }
 
     @Test
-    public void htmlFragmentNoDoctype() throws Exception {
+    void htmlFragmentNoDoctype() throws Exception {
         final String result = serialize("<p>hello</p>", "html", "5.0");
-        assertFalse("HTML fragment should NOT have DOCTYPE: " + result,
-                result.contains("<!DOCTYPE"));
-        assertTrue("Fragment content should be preserved: " + result,
-                result.contains("<p>hello</p>"));
+        assertFalse(result.contains("<!DOCTYPE"),
+                "HTML fragment should NOT have DOCTYPE: " + result);
+        assertTrue(result.contains("<p>hello</p>"),
+                "Fragment content should be preserved: " + result);
     }
 
     @Test
-    public void htmlFragmentDivNoDoctype() throws Exception {
+    void htmlFragmentDivNoDoctype() throws Exception {
         final String result = serialize("<div><span>text</span></div>", "html", "5.0");
-        assertFalse("HTML div fragment should NOT have DOCTYPE: " + result,
-                result.contains("<!DOCTYPE"));
+        assertFalse(result.contains("<!DOCTYPE"),
+                "HTML div fragment should NOT have DOCTYPE: " + result);
     }
 
     @Test
-    public void htmlFragmentListNoDoctype() throws Exception {
+    void htmlFragmentListNoDoctype() throws Exception {
         final String result = serialize("<li>item</li>", "html", "5.0");
-        assertFalse("HTML li fragment should NOT have DOCTYPE: " + result,
-                result.contains("<!DOCTYPE"));
+        assertFalse(result.contains("<!DOCTYPE"),
+                "HTML li fragment should NOT have DOCTYPE: " + result);
     }
 
     @Test
-    public void xhtmlDocumentGetsDoctype() throws Exception {
+    void xhtmlDocumentGetsDoctype() throws Exception {
         final String result = serialize(
                 "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>hello</p></body></html>",
                 "xhtml", "5.0");
-        assertTrue("XHTML document should have DOCTYPE: " + result,
-                result.contains("<!DOCTYPE html>"));
+        assertTrue(result.contains("<!DOCTYPE html>"),
+                "XHTML document should have DOCTYPE: " + result);
     }
 
     @Test
-    public void xhtmlFragmentNoDoctype() throws Exception {
+    void xhtmlFragmentNoDoctype() throws Exception {
         final String result = serialize(
                 "<p xmlns='http://www.w3.org/1999/xhtml'>hello</p>",
                 "xhtml", "5.0");
-        assertFalse("XHTML fragment should NOT have DOCTYPE: " + result,
-                result.contains("<!DOCTYPE"));
+        assertFalse(result.contains("<!DOCTYPE"),
+                "XHTML fragment should NOT have DOCTYPE: " + result);
     }
 
     @Test
-    public void htmlSuppressIndentation() throws Exception {
+    void htmlSuppressIndentation() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = pool.get(java.util.Optional.empty())) {
             final XQuery xqueryService = pool.getXQueryService();
@@ -142,13 +143,13 @@ public class HTML5FragmentTest {
             final String output = writer.toString();
 
             // li should NOT have indentation inside it
-            assertTrue("li content should not be indented: " + output,
-                    output.contains("<li><p>One</p></li>"));
+            assertTrue(output.contains("<li><p>One</p></li>"),
+                    "li content should not be indented: " + output);
         }
     }
 
     @Test
-    public void htmlSuppressIndentationViaFnSerialize() throws Exception {
+    void htmlSuppressIndentationViaFnSerialize() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = pool.get(java.util.Optional.empty())) {
             final XQuery xqueryService = pool.getXQueryService();
@@ -161,13 +162,13 @@ public class HTML5FragmentTest {
             final String output = result.getStringValue();
 
             // li should NOT have indentation inside it
-            assertTrue("li content should not be indented via fn:serialize: " + output,
-                    output.contains("<li><p>One</p></li>"));
+            assertTrue(output.contains("<li><p>One</p></li>"),
+                    "li content should not be indented via fn:serialize: " + output);
         }
     }
 
     @Test
-    public void htmlCdataSectionElementsSuppressed() throws Exception {
+    void htmlCdataSectionElementsSuppressed() throws Exception {
         // For HTML method, cdata-section-elements should be IGNORED
         // Text should not be wrapped in CDATA markers
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -189,30 +190,30 @@ public class HTML5FragmentTest {
             serializer.serialize(result);
             final String output = writer.toString();
 
-            assertFalse("HTML output should not contain CDATA: " + output,
-                    output.contains("<![CDATA["));
-            assertTrue("Text should be preserved: " + output,
-                    output.contains("<b>No CDATA</b>"));
+            assertFalse(output.contains("<![CDATA["),
+                    "HTML output should not contain CDATA: " + output);
+            assertTrue(output.contains("<b>No CDATA</b>"),
+                    "Text should be preserved: " + output);
         }
     }
 
     @Test
-    public void htmlScriptAttributeEscaped() throws Exception {
+    void htmlScriptAttributeEscaped() throws Exception {
         // In HTML5, attributes on script elements MUST be escaped
         // but text content inside script elements must NOT be escaped
         final String result = serialize("<html><head><script language='Jack&amp;Jill'>go &amp;&amp; run();</script></head><body/></html>",
                 "html", "5.0");
-        assertTrue("Script attribute & should be escaped: " + result,
-                result.contains("language=\"Jack&amp;Jill\""));
-        assertTrue("Script body && should NOT be escaped: " + result,
-                result.contains("go && run()"));
+        assertTrue(result.contains("language=\"Jack&amp;Jill\""),
+                "Script attribute & should be escaped: " + result);
+        assertTrue(result.contains("go && run()"),
+                "Script body && should NOT be escaped: " + result);
     }
 
     @Test
-    public void html40NoDoctypeWithoutPublicSystem() throws Exception {
+    void html40NoDoctypeWithoutPublicSystem() throws Exception {
         // HTML 4.0 without doctype-public/doctype-system should not emit DOCTYPE
         final String result = serialize("<html><body><p>hello</p></body></html>", "html", "4.0");
-        assertFalse("HTML 4.0 without public/system should NOT have DOCTYPE: " + result,
-                result.contains("<!DOCTYPE"));
+        assertFalse(result.contains("<!DOCTYPE"),
+                "HTML 4.0 without public/system should NOT have DOCTYPE: " + result);
     }
 }

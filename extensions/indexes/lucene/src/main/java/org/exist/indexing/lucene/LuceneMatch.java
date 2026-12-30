@@ -24,9 +24,14 @@ package org.exist.indexing.lucene;
 import org.apache.lucene.facet.Facets;
 import org.apache.lucene.search.Query;
 import org.exist.dom.persistent.Match;
+import org.exist.dom.persistent.NodeProxy;
 import org.exist.numbering.NodeId;
+import org.exist.xquery.XPathException;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
+import java.util.Collection;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /**
  * Match class containing the score of a match and a reference to
@@ -37,6 +42,7 @@ public class LuceneMatch extends Match {
     private final int luceneDocId;
     private float score = 0.0f;
     private final Query query;
+    private boolean vector = false;
 
     private final LuceneIndexWorker.LuceneFacets facets;
 
@@ -52,6 +58,7 @@ public class LuceneMatch extends Match {
         this.score = copy.score;
         this.luceneDocId = copy.luceneDocId;
         this.query = copy.query;
+        this.vector = copy.vector;
         this.facets = copy.facets;
     }
 
@@ -74,6 +81,16 @@ public class LuceneMatch extends Match {
         return LuceneIndex.ID;
     }
 
+    /** Whether the match is of a vector query: its score is a similarity, not a text relevance. */
+    public boolean isVector() {
+        return vector;
+    }
+
+    /** Marks the match as one of a vector query, by the search that makes it, not by the class of its query. */
+    void setVector() {
+        this.vector = true;
+    }
+
     public Query getQuery() {
         return query;
     }
@@ -86,8 +103,33 @@ public class LuceneMatch extends Match {
         this.score = score;
     }
 
-    public Facets getFacets() {
-        return this.facets.getFacets();
+    /**
+     * @param dimension the facet dimension to read
+     * @return the facets of the search that found this match, or null if it has none
+     *
+     * @throws XPathException if the collections searched define the dimension differently
+     */
+    public @Nullable Facets getFacets(final String dimension) throws XPathException {
+        return facets.read(dimension);
+    }
+
+    /**
+     * One search's hits share its facets, and a search can have several queries, one for each configuration of the
+     * collections it covers, so a search is told by its facets.
+     *
+     * @param nodes some nodes
+     * @return one Lucene match of each search that found the nodes
+     */
+    public static Collection<LuceneMatch> perSearch(final Iterable<NodeProxy> nodes) {
+        final Map<LuceneIndexWorker.LuceneFacets, LuceneMatch> perSearch = new IdentityHashMap<>();
+        for (final NodeProxy node : nodes) {
+            for (Match match = node.getMatches(); match != null; match = match.getNextMatch()) {
+                if (match instanceof LuceneMatch luceneMatch) {
+                    perSearch.putIfAbsent(luceneMatch.facets, luceneMatch);
+                }
+            }
+        }
+        return perSearch.values();
     }
 
     // DW: missing hashCode() ?

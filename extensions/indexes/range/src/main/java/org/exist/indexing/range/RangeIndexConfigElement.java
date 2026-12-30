@@ -21,12 +21,11 @@
  */
 package org.exist.indexing.range;
 
+import com.ibm.icu.text.Collator;
 import org.apache.lucene.analysis.Analyzer;
-import org.apache.lucene.document.*;
-import org.apache.lucene.util.BytesRef;
-import org.apache.lucene.util.BytesRefBuilder;
-import org.apache.lucene.util.NumericUtils;
+import org.apache.lucene.document.Field;
 import org.exist.dom.QName;
+import org.exist.indexing.lucene.LuceneFieldNames;
 import org.exist.indexing.lucene.LuceneIndexConfig;
 import org.exist.indexing.range.conversion.TypeConverter;
 import org.exist.storage.NodePath;
@@ -38,10 +37,12 @@ import org.exist.xquery.value.*;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
+import org.jspecify.annotations.Nullable;
 import javax.xml.datatype.XMLGregorianCalendar;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.exist.indexing.lucene.LuceneIndexConfig.MATCH_ATTR;
 import static org.exist.indexing.lucene.LuceneIndexConfig.QNAME_ATTR;
@@ -52,14 +53,22 @@ public class RangeIndexConfigElement {
     protected final static String FILTER_ELEMENT = "filter";
 
     protected NodePath path = null;
+    // added to a negative year of an xs:dateTime, so that its digits sort as the years do
+    private static final int YEAR_OFFSET = 1_000_000_000;
+    private static final int LONG_YEAR_DIGITS = 10;
+
     private int type = Type.STRING;
+    private KeyDomain domain = KeyDomain.TEXT;
     private RangeIndexConfigElement nextConfig = null;
     protected boolean isQNameIndex = false;
     protected RangeIndexAnalyzer analyzer = new RangeIndexAnalyzer();
     protected boolean includeNested = false;
     protected boolean caseSensitive = true;
     protected boolean usesCollation = false;
+    @Nullable protected String collation = null;
     protected int wsTreatment = XMLString.SUPPRESS_NONE;
+    // a converter that the configuration names and that could not be created
+    @Nullable private String missingConverter = null;
     private TypeConverter typeConverter = null;
 
     public RangeIndexConfigElement(Element node, Map<String, String> namespaces) throws DatabaseConfigurationException {
@@ -93,6 +102,7 @@ public class RangeIndexConfigElement {
         if (!collation.isEmpty()) {
             analyzer.addCollation(collation);
             usesCollation = true;
+            this.collation = collation;
         }
         includeNested = Configuration.parseBooleanAttribute(node, "nested", true);
 
@@ -114,10 +124,15 @@ public class RangeIndexConfigElement {
                 typeConverter = (TypeConverter) customClass.getDeclaredConstructor().newInstance();
             } catch (ClassNotFoundException e) {
                 RangeIndex.LOG.warn("Class for custom-type not found: {}", custom);
+                missingConverter = custom;
             } catch (InstantiationException | IllegalAccessException | InvocationTargetException | NoSuchMethodException e) {
                 RangeIndex.LOG.warn("Failed to initialize custom-type: {}", custom, e);
+                missingConverter = custom;
             }
         }
+        // after the converter, which the type of the keys depends on
+        domain = KeyDomain.of(type, typeConverter != null);
+        type = domain.keyType(type);
     }
 
     private void parseChildren(final Node root) throws DatabaseConfigurationException {
@@ -132,115 +147,68 @@ public class RangeIndexConfigElement {
         }
     }
 
+    /**
+     * @return the converter that the configuration names and that could not be created, or null
+     */
+    @Nullable String getMissingConverter() {
+        return missingConverter;
+    }
+
+    /**
+     * The text that the index reads of a collected field. A value that is cast to a type is read as written: in lower
+     * case, as {@code case="no"} asks for, "INF" or "2020-01-01T00:00:00Z" cannot be read.
+     *
+     * @param fieldName the field
+     * @param collected what was collected of the node
+     * @return the text for {@link #convertToField}
+     */
+    String indexedText(final String fieldName, final TextCollector.Field collected) {
+        final boolean cast = getTypeConverter(fieldName) == null && getDomain(fieldName) != KeyDomain.TEXT;
+        return cast ? collected.getRawContent() : collected.getContent();
+    }
+
+    /**
+     * @param other an earlier configuration of the same name
+     * @return whether this configuration indexes nothing that the other does not: a configuration with fields or with
+     *     filters is never taken to repeat one
+     */
+    boolean repeats(final RangeIndexConfigElement other) {
+        return !isComplex() && !other.isComplex() && !hasFilters() && !other.hasFilters()
+                && isQNameIndex == other.isQNameIndex && path.toString().equals(other.path.toString())
+                && domain == other.domain && type == other.type && includeNested == other.includeNested
+                && wsTreatment == other.wsTreatment && caseSensitive == other.caseSensitive
+                && Objects.equals(collation, other.collation)
+                && Objects.equals(converterClass(typeConverter), converterClass(other.typeConverter));
+    }
+
+    static Class<?> converterClass(@Nullable final TypeConverter converter) {
+        return converter == null ? null : converter.getClass();
+    }
+
     public Field convertToField(String fieldName, String content) throws IOException {
+        final Field field = build(fieldName, fieldName, content);
+        if (field == null) {
+            return null;
+        }
+        // build it again if content of its kind is held under another name
+        final String luceneName = LuceneFieldNames.fieldName(fieldName, field);
+        return luceneName.equals(fieldName) ? field : build(fieldName, luceneName, content);
+    }
+
+    private Field build(final String fieldName, final String luceneName, final String content) throws IOException {
         // check if a converter is defined for this index to handle on-the-fly conversions
         final TypeConverter custom = getTypeConverter(fieldName);
         if (custom != null) {
-            return custom.toField(fieldName, content);
+            return custom.toField(luceneName, content);
         }
         // no converter: handle default types
-        final int fieldType = getType(fieldName);
         try {
-            switch (fieldType) {
-                case Type.INTEGER:
-                case Type.LONG:
-                case Type.UNSIGNED_LONG:
-                    long lvalue = Long.parseLong(content);
-                    return new LongField(fieldName, lvalue, Field.Store.NO);
-                case Type.INT:
-                case Type.UNSIGNED_INT:
-                case Type.SHORT:
-                case Type.UNSIGNED_SHORT:
-                    int ivalue = Integer.parseInt(content);
-                    return new IntField(fieldName, ivalue, Field.Store.NO);
-                case Type.DECIMAL:
-                case Type.DOUBLE:
-                    double dvalue = Double.parseDouble(content);
-                    return new DoubleField(fieldName, dvalue, Field.Store.NO);
-                case Type.FLOAT:
-                    float fvalue = Float.parseFloat(content);
-                    return new FloatField(fieldName, fvalue, Field.Store.NO);
-                case Type.DATE:
-                    DateValue dv = new DateValue(content);
-                    long dl = dateToLong(dv);
-                    return new LongField(fieldName, dl, Field.Store.NO);
-                case Type.TIME:
-                    TimeValue tv = new TimeValue(content);
-                    long tl = timeToLong(tv);
-                    return new LongField(fieldName, tl, Field.Store.NO);
-                case Type.DATE_TIME:
-                    DateTimeValue dtv = new DateTimeValue(content);
-                    String dateStr = dateTimeToString(dtv);
-                    return new TextField(fieldName, dateStr, Field.Store.NO);
-                default:
-                    return new TextField(fieldName, content, Field.Store.NO);
-            }
+            final KeyDomain fieldDomain = getDomain(fieldName);
+            return (fieldDomain != null ? fieldDomain : KeyDomain.TEXT).field(luceneName, content);
         } catch (NumberFormatException | XPathException e) {
             // wrong type: ignore
         }
         return null;
-    }
-
-    public static BytesRef convertToBytes(final AtomicValue content) throws XPathException {
-        final BytesRefBuilder bytes = new BytesRefBuilder();
-        final byte[] data;
-        switch(content.getType()) {
-            case Type.INTEGER:
-            case Type.LONG:
-            case Type.UNSIGNED_LONG:
-                data = new byte[Long.BYTES];
-                NumericUtils.longToSortableBytes(((IntegerValue)content).getLong(), data, 0);
-                bytes.append(data, 0, data.length);
-                break;
-
-            case Type.SHORT:
-            case Type.UNSIGNED_SHORT:
-            case Type.INT:
-            case Type.UNSIGNED_INT:
-                data = new byte[Integer.BYTES];
-                NumericUtils.intToSortableBytes(((IntegerValue)content).getInt(), data, 0);
-                bytes.append(data, 0, data.length);
-                break;
-
-            case Type.DECIMAL:
-                data = new byte[Long.BYTES];
-                NumericUtils.longToSortableBytes(NumericUtils.doubleToSortableLong(((DecimalValue)content).getDouble()), data, 0);
-                bytes.append(data, 0, data.length);
-                break;
-
-            case Type.DOUBLE:
-                data = new byte[Long.BYTES];
-                NumericUtils.longToSortableBytes(NumericUtils.doubleToSortableLong(((DoubleValue)content).getDouble()), data, 0);
-                bytes.append(data, 0, data.length);
-                break;
-
-            case Type.FLOAT:
-                data = new byte[Integer.BYTES];
-                NumericUtils.intToSortableBytes(NumericUtils.floatToSortableInt(((FloatValue)content).getValue()), data, 0);
-                bytes.append(data, 0, data.length);
-                break;
-
-            case Type.DATE:
-                data = new byte[Long.BYTES];
-                NumericUtils.longToSortableBytes(dateToLong((DateValue)content), data, 0);
-                bytes.append(data, 0, data.length);
-                break;
-
-            case Type.TIME:
-                data = new byte[Long.BYTES];
-                NumericUtils.longToSortableBytes(timeToLong((TimeValue) content), data, 0);
-                bytes.append(data, 0, data.length);
-                break;
-
-            case Type.DATE_TIME:
-                final String dt = dateTimeToString((DateTimeValue) content);
-                bytes.copyChars(dt);
-                break;
-
-            default:
-                bytes.copyChars(content.getStringValue());
-        }
-        return bytes.toBytesRef();
     }
 
     public static long dateToLong(DateValue date) {
@@ -261,8 +229,24 @@ public class RangeIndexConfigElement {
         formatNumber(utccal.getHour(), 2, sb);
         formatNumber(utccal.getDay(), 2, sb);
         formatNumber(utccal.getMonth(), 2, sb);
-        formatNumber(utccal.getYear(), 4, sb);
+        formatYear(utccal.getYear(), sb);
         return sb.toString();
+    }
+
+    /**
+     * Puts the year before the rest of a dateTime term, so that the terms sort as the years do. The years 0000 to 9999
+     * take four digits. Any other year takes a mark that sorts before or after the digits, and ten digits.
+     */
+    private static void formatYear(final int year, final StringBuilder sb) {
+        if (year < 0) {
+            formatNumber(year + YEAR_OFFSET, LONG_YEAR_DIGITS, sb);
+            sb.insert(0, '-');
+        } else if (year > 9999) {
+            formatNumber(year, LONG_YEAR_DIGITS, sb);
+            sb.insert(0, 'A');
+        } else {
+            formatNumber(year, 4, sb);
+        }
     }
 
     public static void formatNumber(int number, int digits, StringBuilder sb) {
@@ -312,6 +296,36 @@ public class RangeIndexConfigElement {
         return usesCollation;
     }
 
+    /**
+     * The collation the index compares with, as configured.
+     *
+     * @return the collation URI, or null if the index compares by codepoint (or case-insensitively, with
+     *     {@code case="no"})
+     */
+    public @Nullable String getCollation() {
+        return collation;
+    }
+
+    /**
+     * The collator the index compares with.
+     *
+     * @return the collator, built from {@link #getCollation()} and frozen, or null if the index compares by codepoint
+     *     (or case-insensitively, with {@code case="no"})
+     */
+    public @Nullable Collator getCollator() {
+        return analyzer.getCollator();
+    }
+
+    /**
+     * Whether the index runs its keys through filters ({@code <filter>}), so that it does not compare the strings as
+     * they are.
+     *
+     * @return true if the configuration has at least one filter
+     */
+    public boolean hasFilters() {
+        return analyzer.hasFilters();
+    }
+
     public boolean isComplex() {
         return false;
     }
@@ -323,6 +337,21 @@ public class RangeIndexConfigElement {
 
     public int getType() {
         return type;
+    }
+
+    /**
+     * @param fieldName the field, ignored by a configuration without fields
+     * @return the domain of the index, or null if the configuration has no such field
+     */
+    @Nullable KeyDomain getDomain(final String fieldName) {
+        return domain;
+    }
+
+    /**
+     * @return the domain of the index
+     */
+    KeyDomain getDomain() {
+        return domain;
     }
 
     public TypeConverter getTypeConverter(String fieldName) {

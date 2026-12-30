@@ -21,55 +21,58 @@
  */
 package org.exist.xquery.functions.fn;
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.exist.TestUtils;
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.xmldb.EXistResource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
-import org.junit.runner.RunWith;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.BinaryResource;
 import org.xmldb.api.modules.CollectionManagementService;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  *
  * @author ljo
  */
-@RunWith(ParallelRunner.class)
+@Execution(ExecutionMode.CONCURRENT)
 public class FunLangTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(true, true, true);
 
     private static final String TEST_COLLECTION = "fun-lang-test";
 
     private static final String MODULE =
-        "module namespace mod = \"http://exist-db.org/test/fun-lang\";\n" +
-        "\n" +
-        "declare variable $mod:data := <root xml:lang=\"en\"><p>hello</p></root>;\n" +
-        "\n" +
-        "declare function mod:check-lang($lang as xs:string) as xs:boolean {\n" +
-        "    lang($lang, $mod:data/p)\n" +
-        "};\n";
+        """
+        module namespace mod = "http://exist-db.org/test/fun-lang";
+        
+        declare variable $mod:data := <root xml:lang="en"><p>hello</p></root>;
+        
+        declare function mod:check-lang($lang as xs:string) as xs:boolean {
+            lang($lang, $mod:data/p)
+        };
+        """;
 
-    @BeforeClass
-    public static void setUp() throws XMLDBException {
+    @BeforeAll
+    static void setUp() throws XMLDBException {
         final Collection testCollection = createCollection(TEST_COLLECTION);
         writeModule(testCollection, "mod.xqm", MODULE);
     }
 
-    @AfterClass
-    public static void tearDown() throws XMLDBException {
+    @AfterAll
+    static void tearDown() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(XmldbURI.LOCAL_DB, TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
         final CollectionManagementService cmService = root.getService(CollectionManagementService.class);
         cmService.removeCollection(TEST_COLLECTION);
@@ -96,7 +99,7 @@ public class FunLangTest {
     }
 
     @Test
-    public void fnLangInLibraryModuleWithVariable() throws XMLDBException {
+    void fnLangInLibraryModuleWithVariable() throws XMLDBException {
         // Regression test for https://github.com/eXist-db/exist/issues/5103
         // fn:lang in analyze() compiles a sub-query that corrupts the XQueryContext,
         // causing module-level variables to fail with XPDY0002 on first access.
@@ -110,7 +113,7 @@ public class FunLangTest {
     }
 
     @Test
-    public void testFnLangWithContext() throws XMLDBException {
+    void testFnLangWithContext() throws XMLDBException {
         final ResourceSet resourceSet = existEmbeddedServer.executeQuery(
             "let $doc-frag := " +
 	    "<desclist xml:lang=\"en\">" +
@@ -128,8 +131,8 @@ public class FunLangTest {
         assertEquals("<desc xml:lang=\"en-US\" n=\"1\">\n    <line>The first line of the description.</line>\n</desc>", resourceSet.getResource(0).getContent());
     }
 
-        @Test
-    public void testFnLangWithArgument() throws XMLDBException {
+    @Test
+    void testFnLangWithArgument() throws XMLDBException {
 		final ResourceSet resourceSet = existEmbeddedServer.executeQuery(
             "let $doc-frag := " +
 	    "<desclist xml:lang=\"en\">" +
@@ -146,9 +149,9 @@ public class FunLangTest {
         assertEquals(1, resourceSet.getSize());
         assertEquals("false", resourceSet.getResource(0).getContent());
     }
-    
+
     @Test
-    public void testFnLangWithAttributeArgument() throws XMLDBException {
+    void testFnLangWithAttributeArgument() throws XMLDBException {
 		final ResourceSet resourceSet = existEmbeddedServer.executeQuery(
             "let $doc-frag := " +
 	    "<desclist xml:lang=\"en\">" +

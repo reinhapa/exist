@@ -48,32 +48,31 @@ import org.exist.util.FileInputSource;
 import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.xmldb.XmldbURI;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.io.TempDir;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * @author <a href="mailto:adam@evolvedbinary.com">Adam Retter</a>
  */
 public class RecoverBinaryTest extends AbstractRecoverTest {
 
-    @ClassRule
-    public static final TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    static Path temporaryFolder;
     private static Path testFile1 = null;
     private static Path testFile2 = null;
 
-    @BeforeClass
-    public static void storeTempBinaryDocs() throws IOException {
-        testFile1 = temporaryFolder.getRoot().toPath().resolve("blob1.bin");
+    @BeforeAll
+    static void storeTempBinaryDocs() throws IOException {
+        testFile1 = temporaryFolder.resolve("blob1.bin");
         Files.write(testFile1, Arrays.asList("blob1"), CREATE_NEW);
 
-        testFile2 = temporaryFolder.getRoot().toPath().resolve("blob2.bin");
+        testFile2 = temporaryFolder.resolve("blob2.bin");
         Files.write(testFile2, Arrays.asList("blob2"), CREATE_NEW);
     }
 

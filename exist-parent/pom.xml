@@ -115,41 +115,52 @@
         <maven.minimum.version>3.9.16</maven.minimum.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
+        <!-- Locale and timezone of the JVM the tests run in (surefire and failsafe). They have to be passed as
+             JVM arguments: `user.language` and `user.country` set later through `systemPropertyVariables` do
+             not change `Locale.getDefault()`. Override on the command line to find locale-dependent code,
+             e.g. `-Dtest.user.language=tr -Dtest.user.country=TR` -->
+        <test.user.language>en</test.user.language>
+        <test.user.country>GB</test.user.country>
+        <test.user.timezone>Europe/Berlin</test.user.timezone>
+        <test.locale.args>-Duser.language=${test.user.language} -Duser.country=${test.user.country} -Duser.timezone=${test.user.timezone}</test.locale.args>
+
         <project.copyright.name>The eXist-db Authors</project.copyright.name>
 
         <contact.email>info@exist-db.org</contact.email>
 
-        <ant.version>1.10.17</ant.version>
+        <ant.version>1.10.18</ant.version>
         <apache.xmlrpc.version>5.0.0</apache.xmlrpc.version>
         <methanol.version>1.9.0</methanol.version>
         <appassembler.version>2.1.0</appassembler.version>
-        <aspectj.version>1.9.25.1</aspectj.version>
-        <bouncycastle.version>1.85</bouncycastle.version>
+        <aspectj.version>1.9.27</aspectj.version>
+        <bouncycastle.version>1.87</bouncycastle.version>
         <exquery.distribution.version>0.2.1</exquery.distribution.version>
         <icu.version>76.1</icu.version>
-        <izpack.version>5.2.6</izpack.version>
-        <jansi.version>4.3.1</jansi.version>
+        <izpack.version>5.2.7</izpack.version>
+        <jline.version>4.7.1</jline.version>
         <jline.classifier>jdk11</jline.classifier>
-        <jaxb.api.version>4.0.5</jaxb.api.version>
+        <jaxb.api.version>4.0.6</jaxb.api.version>
         <jaxb.impl.version>4.0.2</jaxb.impl.version>
         <eclipse.angus-activation.version>2.0.3</eclipse.angus-activation.version>
-        <jetty.version>12.1.12</jetty.version>
+        <jetty.version>12.1.16</jetty.version>
         <log4j.version>2.26.1</log4j.version>
-        <lucene.version>10.5.0</lucene.version>
-        <nekohtml.version>2.1.3</nekohtml.version>
+        <lucene.version>10.6.1</lucene.version>
+        <lz4-java.version>1.17.0</lz4-java.version>
+        <nekohtml.version>3.0.4</nekohtml.version>
         <saxon.version>12.5</saxon.version>
         <xerces.version>2.12.2</xerces.version>
         <xpath2.version>1.2.0</xpath2.version>
         <java-cup.version>10k</java-cup.version>
-        <xmlresolver.version>6.0.23</xmlresolver.version>
-        <xmlunit.version>2.13.0</xmlunit.version>
+        <xmlresolver.version>6.2.1</xmlresolver.version>
+        <xmlunit.version>2.14.1</xmlunit.version>
+        <archunit.version>1.5.1</archunit.version>
         <junit.version>4.13.2</junit.version>
-        <junit.jupiter.version>6.1.2</junit.jupiter.version>
-        <easymock.version>5.6.0</easymock.version>
+        <junit.jupiter.version>6.1.3</junit.jupiter.version>
+        <opentest4j.version>1.3.0</opentest4j.version>
+        <easymock.version>5.7.0</easymock.version>
         <objenesis.version>3.6</objenesis.version>
         <assertj.version>3.27.7</assertj.version>
-        <awaitility.version>4.3.0</awaitility.version>
-        <junit.toolbox.version>2.4</junit.toolbox.version>
+        <awaitility.version>4.4.1</awaitility.version>
         <hamcrest.version>3.0</hamcrest.version>
 
         <!-- CI: skip unit tests when running integration-only (e.g. -DskipUnitTests=true) -->
@@ -166,6 +177,11 @@
         <sonar.organization>exist-db</sonar.organization>
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
         <sonar.moduleKey>${project.groupId}:${project.artifactId}</sonar.moduleKey>
+
+        <!-- Set to true in a module to prevent the conf-fixture-codegen profile from
+             generating an additional conf.xml (needed for modules with non-standard output
+             paths, e.g. expathrepo, or modules that manage their own full execution set). -->
+        <skip.conf.fixture.profile>false</skip.conf.fixture.profile>
     </properties>
 
     <dependencyManagement>
@@ -212,7 +228,7 @@
             <dependency>
                 <groupId>com.github.ben-manes.caffeine</groupId>
                 <artifactId>caffeine</artifactId>
-                <version>3.2.4</version>
+                <version>3.3.1</version>
             </dependency>
 
             <dependency>
@@ -224,7 +240,7 @@
             <dependency>
                 <groupId>org.jctools</groupId>
                 <artifactId>jctools-core</artifactId>
-                <version>4.0.6</version>
+                <version>4.0.7</version>
             </dependency>
 
             <dependency>
@@ -301,6 +317,12 @@
             </dependency>
 
             <dependency>
+                <groupId>org.jspecify</groupId>
+                <artifactId>jspecify</artifactId>
+                <version>1.0.1</version>
+            </dependency>
+
+            <dependency>
                 <groupId>se.softhouse</groupId>
                 <artifactId>jargo</artifactId>
                 <version>0.4.14</version>
@@ -309,7 +331,7 @@
             <dependency>
                 <groupId>commons-codec</groupId>
                 <artifactId>commons-codec</artifactId>
-                <version>1.22.1</version>
+                <version>1.23.0</version>
             </dependency>
 
             <dependency>
@@ -351,7 +373,7 @@
             <dependency>
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-api</artifactId>
-                <version>2.0.18</version>
+                <version>2.0.20</version>
             </dependency>
 
             <dependency>
@@ -492,7 +514,7 @@
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
-                <version>3.20.0</version>
+                <version>3.22.0</version>
             </dependency>
 
             <dependency>
@@ -549,13 +571,13 @@
             <dependency>
                 <groupId>net.bytebuddy</groupId>
                 <artifactId>byte-buddy</artifactId>
-                <version>1.18.11</version>
+                <version>1.18.17</version>
             </dependency>
 
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-collections4</artifactId>
-                <version>4.5.0</version>
+                <version>4.6.0</version>
             </dependency>
 
             <dependency>
@@ -580,7 +602,7 @@
             <dependency>
                 <groupId>io.lacuna</groupId>
                 <artifactId>bifurcan</artifactId>
-                <version>0.2.0-rc1</version>
+                <version>0.2.0</version>
             </dependency>
 
             <dependency>
@@ -594,6 +616,22 @@
                 <artifactId>xmlunit-core</artifactId>
                 <version>${xmlunit.version}</version>
             </dependency>
+
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit</artifactId>
+                <version>${archunit.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit-junit6-api</artifactId>
+                <version>${archunit.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit-junit6-engine</artifactId>
+                <version>${archunit.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.xmlunit</groupId>
                 <artifactId>xmlunit-matchers</artifactId>
@@ -606,11 +644,6 @@
                     </exclusion>
                 </exclusions>
             </dependency>
-            <dependency>
-                <groupId>org.xmlunit</groupId>
-                <artifactId>xmlunit-legacy</artifactId>
-                <version>${xmlunit.version}</version>
-            </dependency>
 
             <dependency>
                 <groupId>org.junit</groupId>
@@ -621,11 +654,18 @@
             </dependency>
 
             <dependency>
+                <!-- not covered by junit-bom's import (separate groupId) -->
+                <groupId>org.opentest4j</groupId>
+                <artifactId>opentest4j</artifactId>
+                <version>${opentest4j.version}</version>
+            </dependency>
+
+            <dependency>
                 <groupId>junit</groupId>
                 <artifactId>junit</artifactId>
                 <version>${junit.version}</version>
                 <!-- scope>test</scope -->
-                <!-- not just test scope, as needed for org.exist.test -->
+                <!-- test support code lives in exist-core's test-jar -->
                 <exclusions>
                     <exclusion>
                         <!-- we ourselves have a test scoped dependency on a newer hamcrest... see below! -->
@@ -639,16 +679,10 @@
                 <artifactId>hamcrest</artifactId>
                 <version>${hamcrest.version}</version>
                 <!-- scope>test</scope -->
-                <!-- not just test scope, as needed for org.exist.test -->
+                <!-- test support code lives in exist-core's test-jar -->
             </dependency>
 
             <!-- test dependencies -->
-            <dependency>
-                <groupId>com.googlecode.junit-toolbox</groupId>
-                <artifactId>junit-toolbox</artifactId>
-                <version>${junit.toolbox.version}</version>
-                <scope>test</scope>
-            </dependency>
             <dependency>
                 <groupId>org.assertj</groupId>
                 <artifactId>assertj-core</artifactId>
@@ -677,7 +711,7 @@
             <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>
                 <artifactId>jackson-databind</artifactId>
-                <version>2.22.1</version>
+                <version>2.23.1</version>
             </dependency>
             <!-- Align Bouncy Castle with exist-core; overrides Tika 3.3.1's bouncycastle.version=1.84
                  (bcutil/bcpkix/bcjmail). Mixed 1.84+1.85 on CLASSPATH=/exist/lib/* causes
@@ -907,12 +941,12 @@
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>flatten-maven-plugin</artifactId>
-                    <version>1.8.0</version>
+                    <version>1.10.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.sonatype.central</groupId>
                     <artifactId>central-publishing-maven-plugin</artifactId>
-                    <version>0.11.0</version>
+                    <version>0.12.0</version>
                 </plugin>
                 <plugin>
                     <groupId>software.xdev</groupId>
@@ -932,12 +966,12 @@
                 <plugin>
                     <groupId>com.mycila</groupId>
                     <artifactId>license-maven-plugin</artifactId>
-                    <version>5.1.1</version>
+                    <version>5.1.2</version>
                 </plugin>
                 <plugin>
                     <groupId>org.owasp</groupId>
                     <artifactId>dependency-check-maven</artifactId>
-                    <version>13.0.0</version>
+                    <version>13.1.0</version>
                     <configuration>
                         <dataDirectory>${user.home}/.dependency-check-data</dataDirectory>
                         <nvdApiKey>${env.NVD_API_KEY}</nvdApiKey>
@@ -969,7 +1003,7 @@
                 <plugin>
                     <groupId>io.github.git-commit-id</groupId>
                     <artifactId>git-commit-id-maven-plugin</artifactId>
-                    <version>10.0.0</version>
+                    <version>10.1.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -979,9 +1013,12 @@
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>xml-maven-plugin</artifactId>
-                    <version>1.2.1</version>
+                    <version>1.4.1</version>
                     <configuration>
                         <transformerFactory>net.sf.saxon.TransformerFactoryImpl</transformerFactory>
+                        <catalogs>
+                            <catalog>${maven.multiModuleProjectDirectory}/schema/catalog.xml</catalog>
+                        </catalogs>
                     </configuration>
                     <dependencies>
                         <dependency>
@@ -1016,7 +1053,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
-                    <version>3.15.0</version>
+                    <version>3.16.0</version>
                     <configuration>
                         <encoding>${project.build.sourceEncoding}</encoding>
                         <annotationProcessorPaths>
@@ -1054,7 +1091,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-source-plugin</artifactId>
-                    <version>3.4.0</version>
+                    <version>3.5.0</version>
                     <configuration>
                         <archive>
                             <manifest>
@@ -1113,7 +1150,7 @@
                 <plugin>
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
-                    <version>0.8.15</version>
+                    <version>0.8.16</version>
                     <configuration>
                         <propertyName>jacocoArgLine</propertyName>
                         <excludes>
@@ -1138,8 +1175,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <!-- NOTE: version 3.5.3 fails to run XSuite tests -->
-                    <version>3.5.2</version>
+                    <version>3.7.0</version>
                     <dependencies>
                         <dependency>
                             <groupId>org.junit.platform</groupId>
@@ -1149,11 +1185,6 @@
                         <dependency>
                             <groupId>org.junit.jupiter</groupId>
                             <artifactId>junit-jupiter-engine</artifactId>
-                            <version>${junit.jupiter.version}</version>
-                        </dependency>
-                        <dependency>
-                            <groupId>org.junit.vintage</groupId>
-                            <artifactId>junit-vintage-engine</artifactId>
                             <version>${junit.jupiter.version}</version>
                         </dependency>
                         <dependency>
@@ -1179,11 +1210,8 @@
                               However it can make it hard to diagnose problems if tests leak state; If you experience
                               such a problem you may want to set it to `false` whilst debugging -->
                         <reuseForks>true</reuseForks>
-                        <argLine>@{jacocoArgLine} --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.ref=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED -Dfile.encoding=${project.build.sourceEncoding}</argLine>
+                        <argLine>@{jacocoArgLine} --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.ref=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED -Dfile.encoding=${project.build.sourceEncoding} ${test.locale.args}</argLine>
                         <systemPropertyVariables>
-                            <user.country>UK</user.country>
-                            <user.language>en</user.language>
-                            <user.timezone>Europe/Berlin</user.timezone>
                             <java.locale.providers>CLDR,SPI</java.locale.providers>
                             <log4j.configurationFile>${exist.log4j.testConfigurationFile}</log4j.configurationFile>
                             <log4j2.disableJmx>false</log4j2.disableJmx>
@@ -1194,12 +1222,18 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-report-plugin</artifactId>
-                    <version>3.5.6</version>
+                    <version>3.7.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-failsafe-plugin</artifactId>
-                    <version>3.5.6</version>
+                    <version>3.7.0</version>
+                    <configuration>
+                        <argLine>@{jacocoArgLine} ${test.locale.args}</argLine>
+                        <systemPropertyVariables>
+                            <java.locale.providers>CLDR,SPI</java.locale.providers>
+                        </systemPropertyVariables>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -1213,7 +1247,7 @@
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>versions-maven-plugin</artifactId>
-                    <version>2.21.0</version>
+                    <version>2.26.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -1223,7 +1257,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-install-plugin</artifactId>
-                    <version>3.1.4</version>
+                    <version>3.2.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -1257,12 +1291,12 @@
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>exec-maven-plugin</artifactId>
-                    <version>3.6.3</version>
+                    <version>3.8.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-deploy-plugin</artifactId>
-                    <version>3.1.4</version>
+                    <version>3.2.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -1291,17 +1325,9 @@
                 </plugin>
 
                 <plugin>
-                    <groupId>org.eluder.coveralls</groupId>
-                    <artifactId>coveralls-maven-plugin</artifactId>
-                    <version>4.3.0</version>
-                    <configuration>
-                        <repoToken>${env.COVERALLS_TOKEN}</repoToken>
-                    </configuration>
-                </plugin>
-                <plugin>
                     <groupId>org.sonarsource.scanner.maven</groupId>
                     <artifactId>sonar-maven-plugin</artifactId>
-                    <version>5.7.0.6970</version>
+                    <version>5.9.0.7382</version>
                 </plugin>
             </plugins>
         </pluginManagement>
@@ -1335,8 +1361,31 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
-                <version>3.6.3</version>
+                <version>3.8.0</version>
                 <executions>
+                    <execution>
+                        <id>ban-junit4</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <!-- JUnit 4 and its runners are gone: tests use JUnit Jupiter. Runtime scope is
+                                             not banned because the external exist-xqts-runner needs junit:junit when it runs. -->
+                                        <exclude>junit:junit:*:*:compile</exclude>
+                                        <exclude>junit:junit:*:*:provided</exclude>
+                                        <exclude>junit:junit:*:*:test</exclude>
+                                        <exclude>org.junit.vintage</exclude>
+                                        <exclude>com.googlecode.junit-toolbox</exclude>
+                                    </excludes>
+                                    <searchTransitive>true</searchTransitive>
+                                    <message>JUnit 4 (junit:junit, the Vintage engine, junit-toolbox) must not be used; write tests with JUnit Jupiter.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>enforce-java</id>
                         <goals>
@@ -1746,6 +1795,62 @@
                             </execution>
                         </executions>
                         <version>3.2.0</version>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <profile>
+            <!--
+                Activated automatically whenever a module has src/test/resources-filtered/conf-fixture.xsl.
+                Runs the standard single-conf-xml codegen (canonical conf.xml → fixture XSLT →
+                target/generated-test-resources/conf.xml) without requiring any xml-maven-plugin
+                boilerplate in the module's own pom.xml.
+
+                Defined in exist-parent (not the reactor root) so Maven evaluates the <file>
+                activation path relative to EACH CHILD MODULE's basedir — file-based activation
+                in a profile defined in the reactor root pom would evaluate against the root's
+                basedir instead, which would never match a child module's source tree.
+
+                Modules with MULTIPLE conf fixtures (exist-core, etc.) or a non-standard output
+                directory (expathrepo) keep their own xml-maven-plugin execution and can set
+                skip.conf.fixture.profile=true to prevent this profile from generating a second
+                copy to the wrong location.
+            -->
+            <id>conf-fixture-codegen</id>
+            <activation>
+                <file>
+                    <exists>src/test/resources-filtered/conf-fixture.xsl</exists>
+                </file>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>xml-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>conf-fixture-codegen</id>
+                                <phase>generate-test-resources</phase>
+                                <goals>
+                                    <goal>transform</goal>
+                                </goals>
+                                <configuration>
+                                    <skip>${skip.conf.fixture.profile}</skip>
+                                    <forceCreation>true</forceCreation>
+                                    <transformationSets>
+                                        <transformationSet>
+                                            <dir>${maven.multiModuleProjectDirectory}/exist-distribution/src/main/config</dir>
+                                            <includes>
+                                                <include>conf.xml</include>
+                                            </includes>
+                                            <stylesheet>${project.basedir}/src/test/resources-filtered/conf-fixture.xsl</stylesheet>
+                                            <outputDir>${project.build.directory}/generated-test-resources</outputDir>
+                                        </transformationSet>
+                                    </transformationSets>
+                                </configuration>
+                            </execution>
+                        </executions>
                     </plugin>
                 </plugins>
             </build>

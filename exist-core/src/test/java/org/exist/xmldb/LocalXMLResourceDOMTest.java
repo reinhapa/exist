@@ -24,10 +24,9 @@ package org.exist.xmldb;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.test.TestConstants;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Node;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.ResourceIterator;
@@ -38,19 +37,19 @@ import org.xmldb.api.modules.XMLResource;
 
 import java.util.HashMap;
 import java.util.Map;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 public class LocalXMLResourceDOMTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     private static String TEST_RESOURCE_NAME = "doc1.xml";
 
-    @BeforeClass
-    public static void setup() throws XMLDBException {
+    @BeforeAll
+    static void setup() throws XMLDBException {
         final CollectionManagementService cms = existEmbeddedServer
                 .getRoot()
                 .getService(CollectionManagementService.class);
@@ -65,8 +64,8 @@ public class LocalXMLResourceDOMTest {
         coll.storeResource(r);
     }
 
-    @AfterClass
-    public static void cleanup() throws XMLDBException {
+    @AfterAll
+    static void cleanup() throws XMLDBException {
         final CollectionManagementService cms = existEmbeddedServer
                 .getRoot()
                 .getService(CollectionManagementService.class);
@@ -75,7 +74,7 @@ public class LocalXMLResourceDOMTest {
     }
 
     @Test
-    public void testEnhancer01() throws XMLDBException {
+    void testEnhancer01() throws XMLDBException {
         final String query = "doc('" + TestConstants.TEST_COLLECTION_URI.getRawCollectionPath() + "/" + TEST_RESOURCE_NAME + "')//properties[property[@key eq 'type'][text() eq 'Table']]";
 
         final ResourceSet rs1 = existEmbeddedServer.executeQuery(query);
@@ -94,7 +93,7 @@ public class LocalXMLResourceDOMTest {
     }
 
     @Test
-    public void testEnhancer02() throws XMLDBException {
+    void testEnhancer02() throws XMLDBException {
 
         final ResourceSet rs1 = existEmbeddedServer.executeQuery(
                 "doc('" + TestConstants.TEST_COLLECTION_URI.getRawCollectionPath() + "/" + TEST_RESOURCE_NAME + "')//properties/property[@key='type' and text()='Table']"

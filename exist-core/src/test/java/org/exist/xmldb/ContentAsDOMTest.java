@@ -25,7 +25,6 @@ import javax.xml.transform.TransformerException;
 import org.exist.security.Permission;
 import org.exist.security.Account;
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.ClassRule;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.CollectionManagementService;
 import javax.xml.transform.OutputKeys;
@@ -33,10 +32,9 @@ import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Node;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
@@ -47,6 +45,7 @@ import org.xmldb.api.modules.XQueryService;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static org.exist.TestUtils.*;
 
@@ -58,7 +57,7 @@ import static org.exist.TestUtils.*;
  */
 public class ContentAsDOMTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     private final static String XML =
@@ -74,7 +73,7 @@ public class ContentAsDOMTest {
 
 
     @Test
-    public void getContentAsDOM() throws XMLDBException, TransformerException, IOException {
+    void getContentAsDOM() throws XMLDBException, TransformerException, IOException {
         Collection testCollection = DatabaseManager.getCollection(XmldbURI.LOCAL_DB + "/" + TEST_COLLECTION);
         XQueryService service = testCollection.getService(XQueryService.class);
         ResourceSet result = service.query(XQUERY);
@@ -94,8 +93,8 @@ public class ContentAsDOMTest {
     }
 
 
-    @Before
-    public void setUp() throws Exception {
+    @BeforeEach
+    void setUp() throws Exception {
         CollectionManagementService service = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         Collection testCollection = service.createCollection(TEST_COLLECTION);
         UserManagementService ums = testCollection.getService(UserManagementService.class);
@@ -110,8 +109,8 @@ public class ContentAsDOMTest {
         ums.chown(resource, guest, GUEST_DB_USER); //change resource ownership to guest
     }
 
-    @After
-    public void tearDown() throws XMLDBException {
+    @AfterEach
+    void tearDown() throws XMLDBException {
         //delete the test collection
         Collection root = DatabaseManager.getCollection(XmldbURI.LOCAL_DB, ADMIN_DB_USER, ADMIN_DB_PWD);
         CollectionManagementService service = root.getService(CollectionManagementService.class);

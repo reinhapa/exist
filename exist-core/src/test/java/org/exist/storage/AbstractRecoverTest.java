@@ -50,19 +50,20 @@ import org.exist.util.FileInputSource;
 import org.exist.util.FileUtils;
 import org.exist.util.LockException;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
-import org.junit.Ignore;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
+
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
-
-import static org.junit.Assert.*;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * @author <a href="mailto:adam@evolvedbinary.com">Adam Retter</a>
@@ -79,11 +80,11 @@ public abstract class AbstractRecoverTest {
      * We set useTemporaryStorage=true for ExistEmbeddedServer
      * so that each test runs on its own data directory.
      */
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer =
             new ExistEmbeddedServer(true, true);
 
-    @After
+    @AfterEach
     public void tearDown() {
         BrokerPool.FORCE_CORRUPTION = false;
     }
@@ -100,11 +101,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_EXIST, testFile);
+        assertRead(MUST_EXIST, testFile);
     }
 
     @Test
-    public void storeAndLoad_isRepeatable() throws LockException, SAXException, PermissionDeniedException,
+    public void storeAndLoadIsRepeatable() throws LockException, SAXException, PermissionDeniedException,
             EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         storeAndLoad();
         existEmbeddedServer.restart();
@@ -127,11 +128,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_NOT_EXIST, testFile);
+        assertRead(MUST_NOT_EXIST, testFile);
     }
 
     @Test
-    public void storeWithoutCommitAndLoad_isRepeatable() throws LockException, SAXException,
+    public void storeWithoutCommitAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         storeWithoutCommitAndLoad();
         existEmbeddedServer.restart();
@@ -155,11 +156,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_NOT_EXIST, testFile);
+        assertRead(MUST_NOT_EXIST, testFile);
     }
 
     @Test
-    public void storeThenDeleteAndLoad_isRepeatable() throws LockException, SAXException, PermissionDeniedException,
+    public void storeThenDeleteAndLoadIsRepeatable() throws LockException, SAXException, PermissionDeniedException,
             EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         storeThenDeleteAndLoad();
         existEmbeddedServer.restart();
@@ -183,11 +184,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_NOT_EXIST, testFile);
+        assertRead(MUST_NOT_EXIST, testFile);
     }
 
     @Test
-    public void storeWithoutCommitThenDeleteAndLoad_isRepeatable() throws LockException, SAXException,
+    public void storeWithoutCommitThenDeleteAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         storeWithoutCommitThenDeleteAndLoad();
         existEmbeddedServer.restart();
@@ -211,11 +212,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_EXIST, testFile);
+        assertRead(MUST_EXIST, testFile);
     }
 
     @Test
-    public void storeThenDeleteWithoutCommitAndLoad_isRepeatable() throws LockException, SAXException,
+    public void storeThenDeleteWithoutCommitAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         storeThenDeleteWithoutCommitAndLoad();
         existEmbeddedServer.restart();
@@ -239,11 +240,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_NOT_EXIST, testFile);
+        assertRead(MUST_NOT_EXIST, testFile);
     }
 
     @Test
-    public void storeWithoutCommitThenDeleteWithoutCommitAndLoad_isRepeatable() throws LockException, SAXException,
+    public void storeWithoutCommitThenDeleteWithoutCommitAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         storeWithoutCommitThenDeleteWithoutCommitAndLoad();
         existEmbeddedServer.restart();
@@ -271,11 +272,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_NOT_EXIST, testFile);
+        assertRead(MUST_NOT_EXIST, testFile);
     }
 
     @Test
-    public void deleteAndLoad_isRepeatable() throws LockException, SAXException, PermissionDeniedException,
+    public void deleteAndLoadIsRepeatable() throws LockException, SAXException, PermissionDeniedException,
             EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         deleteAndLoad();
         existEmbeddedServer.restart();
@@ -303,11 +304,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_EXIST, testFile);
+        assertRead(MUST_EXIST, testFile);
     }
 
     @Test
-    public void deleteWithoutCommitAndLoad_isRepeatable() throws LockException, SAXException,
+    public void deleteWithoutCommitAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         deleteWithoutCommitAndLoad();
         existEmbeddedServer.restart();
@@ -339,11 +340,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_EXIST, testFile2, testFilename);
+        assertRead(MUST_EXIST, testFile2, testFilename);
     }
 
     @Test
-    public void replaceAndLoad_isRepeatable() throws LockException, SAXException, PermissionDeniedException,
+    public void replaceAndLoadIsRepeatable() throws LockException, SAXException, PermissionDeniedException,
             EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         replaceAndLoad();
         existEmbeddedServer.restart();
@@ -375,11 +376,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_EXIST, testFile);
+        assertRead(MUST_EXIST, testFile);
     }
 
     @Test
-    public void replaceWithoutCommitAndLoad_isRepeatable() throws LockException, SAXException,
+    public void replaceWithoutCommitAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         replaceWithoutCommitAndLoad();
         existEmbeddedServer.restart();
@@ -412,11 +413,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_NOT_EXIST, testFile2, testFilename);
+        assertRead(MUST_NOT_EXIST, testFile2, testFilename);
     }
 
     @Test
-    public void replaceThenDeleteAndLoad_isRepeatable() throws LockException, SAXException,
+    public void replaceThenDeleteAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         replaceThenDeleteAndLoad();
         existEmbeddedServer.restart();
@@ -432,9 +433,10 @@ public abstract class AbstractRecoverTest {
      * The history created by this test, should never be created within by a single thread unless
      * due to a programming mistake.
      *
-     * It is currently possible to create such a non-recoverable history between threads
-     * for a single resource, however that must be solved by improved locking of resources
-     * e.g. keeping resource locks for the duration of a transaction.
+     * Such a non-recoverable history can be created between threads for a single resource,
+     * unless the resource's lock is kept for the duration of the transaction; transactions which
+     * store or remove a single resource through an API now do so, see
+     * {@link org.exist.storage.ConcurrentReplaceThenDeleteRecoveryTest}.
      *
      * This test creates the journal history (repetitively):
      *
@@ -463,7 +465,7 @@ public abstract class AbstractRecoverTest {
      *
      * Step R3 will leaves the database in an inconsistent state (i.e. A != null).
      */
-    @Ignore("Only possible from a single-thread by programming error. Journal is not expected to recover such cases!")
+    @Disabled("Recovery can't restore this history, so it must not be created: a transaction that stores or removes a single document through an API holds the document's WRITE_LOCK until it ends, see ConcurrentReplaceThenDeleteRecoveryTest")
     @Test
     public void replaceWithoutCommitThenDeleteAndLoad() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
@@ -486,7 +488,7 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_NOT_EXIST, testFile);
+        assertRead(MUST_NOT_EXIST, testFile);
     }
 
     /**
@@ -494,9 +496,10 @@ public abstract class AbstractRecoverTest {
      * The history created by this test, should never be created within by a single thread unless
      * due to a programming mistake.
      *
-     * It is currently possible to create such a non-recoverable history between threads
-     * for a single resource, however that must be solved by improved locking of resources
-     * e.g. keeping resource locks for the duration of a transaction.
+     * Such a non-recoverable history can be created between threads for a single resource,
+     * unless the resource's lock is kept for the duration of the transaction; transactions which
+     * store or remove a single resource through an API now do so, see
+     * {@link org.exist.storage.ConcurrentReplaceThenDeleteRecoveryTest}.
      *
      * This test creates the journal history (repetitively):
      *
@@ -525,9 +528,9 @@ public abstract class AbstractRecoverTest {
      *
      * Step R3 will leaves the database in an inconsistent state (i.e. A != null).
      */
-    @Ignore("Only possible from a single-thread by programming error. Journal is not expected to recover such cases!")
+    @Disabled("Recovery can't restore this history, so it must not be created: a transaction that stores or removes a single document through an API holds the document's WRITE_LOCK until it ends, see ConcurrentReplaceThenDeleteRecoveryTest")
     @Test
-    public void replaceWithoutCommitThenDeleteAndLoad_isRepeatable() throws LockException, SAXException,
+    public void replaceWithoutCommitThenDeleteAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         replaceWithoutCommitThenDeleteAndLoad();
         existEmbeddedServer.restart();
@@ -560,11 +563,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_EXIST, testFile2, testFilename);
+        assertRead(MUST_EXIST, testFile2, testFilename);
     }
 
     @Test
-    public void replaceThenDeleteWithoutCommitAndLoad_isRepeatable() throws LockException, SAXException,
+    public void replaceThenDeleteWithoutCommitAndLoadIsRepeatable() throws LockException, SAXException,
             PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         replaceThenDeleteWithoutCommitAndLoad();
         existEmbeddedServer.restart();
@@ -597,11 +600,11 @@ public abstract class AbstractRecoverTest {
         existEmbeddedServer.restart();
 
         BrokerPool.FORCE_CORRUPTION = false;
-        read(MUST_EXIST, testFile);
+        assertRead(MUST_EXIST, testFile);
     }
 
     @Test
-    public void replaceWithoutCommitThenDeleteWithoutCommitAndLoad_isRepeatable() throws LockException,
+    public void replaceWithoutCommitThenDeleteWithoutCommitAndLoadIsRepeatable() throws LockException,
             SAXException, PermissionDeniedException, EXistException, IOException, DatabaseConfigurationException, InterruptedException {
         replaceWithoutCommitThenDeleteWithoutCommitAndLoad();
         existEmbeddedServer.restart();
@@ -687,9 +690,9 @@ public abstract class AbstractRecoverTest {
      * @param shouldExist true if the document should exist in the database, false if the document should not exist
      * @param file The file that was previously stored
      */
-    private void read(final boolean shouldExist, final Path file)
+    private void assertRead(final boolean shouldExist, final Path file)
             throws EXistException, PermissionDeniedException, IOException {
-        read(shouldExist, file, FileUtils.fileName(file));
+        assertRead(shouldExist, file, FileUtils.fileName(file));
     }
 
     /**
@@ -699,9 +702,9 @@ public abstract class AbstractRecoverTest {
      * @param file The file that was previously stored
      * @param dbFilename The name of the file to read from the database
      */
-    private void read(final boolean shouldExist, final Path file, final String dbFilename)
+    private void assertRead(final boolean shouldExist, final Path file, final String dbFilename)
             throws EXistException, PermissionDeniedException, IOException {
-        read(shouldExist, new FileInputSource(file), dbFilename);
+        assertRead(shouldExist, new FileInputSource(file), dbFilename);
     }
 
     /**
@@ -711,7 +714,7 @@ public abstract class AbstractRecoverTest {
      * @param data The data that was previously stored
      * @param dbFilename The name of the file to read from the database
      */
-    protected void read(final boolean shouldExist, final InputSource data, final String dbFilename)
+    protected void assertRead(final boolean shouldExist, final InputSource data, final String dbFilename)
             throws EXistException, PermissionDeniedException, IOException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
@@ -720,9 +723,9 @@ public abstract class AbstractRecoverTest {
             try( final LockedDocument doc = broker.getXMLResource(uri, LockMode.READ_LOCK)) {
 
                 if (!shouldExist) {
-                    assertNull("Document should not exist in the database: " + uri, doc);
+                    assertNull(doc, "Document should not exist in the database: " + uri);
                 } else {
-                    assertNotNull("Document does not exist in the database: " + uri, doc);
+                    assertNotNull(doc, "Document does not exist in the database: " + uri);
 
                     readAndVerify(broker, doc.getDocument(), data, dbFilename);
                 }

@@ -23,11 +23,10 @@ package org.exist.xmldb;
 
 import org.exist.TestUtils;
 import org.exist.util.io.InputStreamUtil;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.*;
 import org.xmldb.api.modules.CollectionManagementService;
@@ -49,6 +48,9 @@ public class MultiDBTest {
 
     private final static int INSTANCE_COUNT = 5;
 
+    @TempDir
+    Path TEMP_FOLDER;
+
     private final static String CONFIG =
             "<exist>" +
             "   <db-connection database=\"native\" files=\".\" cacheSize=\"32M\">" +
@@ -58,7 +60,7 @@ public class MultiDBTest {
             "</exist>";
 
     @Test
-    public void store() throws XMLDBException, IOException {
+    void store() throws XMLDBException, IOException {
         for (int i = 0; i < INSTANCE_COUNT; i++) {
             Collection root = DatabaseManager.getCollection("xmldb:test" + i + "://" + XmldbURI.ROOT_COLLECTION, TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
             Collection test = root.getChildCollection("test");
@@ -71,7 +73,7 @@ public class MultiDBTest {
                 loadFile(SAMPLES.getShakespeareSample(sampleName), test, sampleName);
             }
 
-            doQuery(test, "//SPEECH[SPEAKER='HAMLET']");
+            assertQuery(test, "//SPEECH[SPEAKER='HAMLET']");
         }
     }
 
@@ -84,7 +86,7 @@ public class MultiDBTest {
         collection.storeResource(document);
     }
 
-    private static void doQuery(Collection collection, String query) throws XMLDBException {
+    private static void assertQuery(Collection collection, String query) throws XMLDBException {
         EXistXQueryService service = collection.getService(EXistXQueryService.class);
         ResourceSet result = service.query(query);
         for (ResourceIterator i = result.getIterator(); i.hasMoreResources(); ) {
@@ -93,16 +95,13 @@ public class MultiDBTest {
         }
     }
 
-    @ClassRule
-    public static TemporaryFolder TEMP_FOLDER = new TemporaryFolder();
-
-    @Before
-    public void setUp() throws ClassNotFoundException, IOException, IllegalAccessException, InstantiationException, XMLDBException {
+    @BeforeEach
+    void setUp() throws ClassNotFoundException, IOException, IllegalAccessException, InstantiationException, XMLDBException {
 
         // initialize database drivers
         final Class<?> cl = Class.forName("org.exist.xmldb.DatabaseImpl");
         for (int i = 0; i < INSTANCE_COUNT; i++) {
-            final Path dir = TEMP_FOLDER.newFolder("db" + i).toPath();
+            final Path dir = Files.createDirectories(TEMP_FOLDER.resolve("db" + i));
             final Path conf = dir.resolve("conf.xml");
 
             try (final OutputStream os = Files.newOutputStream(conf)) {
@@ -117,8 +116,8 @@ public class MultiDBTest {
         }
     }
 
-    @After
-    public void tearDown() throws XMLDBException {
+    @AfterEach
+    void tearDown() throws XMLDBException {
         for (int i = 0; i < INSTANCE_COUNT; i++) {
             Collection root = DatabaseManager.getCollection("xmldb:test" + i + "://" + XmldbURI.ROOT_COLLECTION, "admin", "");
             final CollectionManagementService service = root.getService(CollectionManagementService.class);
@@ -128,4 +127,5 @@ public class MultiDBTest {
             mgr.shutdown();
         }
     }
+
 }

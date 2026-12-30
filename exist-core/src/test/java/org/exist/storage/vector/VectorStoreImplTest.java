@@ -26,33 +26,33 @@ import org.exist.storage.BrokerPool;
 import org.exist.storage.txn.TransactionManager;
 import org.exist.storage.txn.Txn;
 import org.exist.test.ExistEmbeddedServer;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 public class VectorStoreImplTest {
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private VectorStoreImpl store;
 
-    @Before
-    public void setUp() {
+    @BeforeEach
+    void setUp() {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final VectorStore vectorStore = pool.getVectorStore();
         assertNotNull(vectorStore);
-        assertTrue(vectorStore instanceof VectorStoreImpl);
+        assertInstanceOf(VectorStoreImpl.class, vectorStore);
         store = (VectorStoreImpl) vectorStore;
         store.resetEntryCountCache();
     }
 
     @Test
-    public void entryCountTracksPutAndRemove() throws Exception {
+    void entryCountTracksPutAndRemove() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager mgr = pool.getTransactionManager();
         final NodeId nodeId = pool.getNodeFactory().createInstance();
@@ -79,7 +79,7 @@ public class VectorStoreImplTest {
     }
 
     @Test
-    public void removeByDocumentAdjustsEntryCount() throws Exception {
+    void removeByDocumentAdjustsEntryCount() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager mgr = pool.getTransactionManager();
         final NodeId nodeId1 = pool.getNodeFactory().createInstance(1);
@@ -100,7 +100,7 @@ public class VectorStoreImplTest {
     }
 
     @Test
-    public void resetEntryCountCacheForcesRescan() throws Exception {
+    void resetEntryCountCacheForcesRescan() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager mgr = pool.getTransactionManager();
         final NodeId nodeId = pool.getNodeFactory().createInstance();

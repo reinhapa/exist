@@ -26,16 +26,17 @@ import org.exist.dom.persistent.NodeSet;
 import org.exist.xquery.util.ExpressionDumper;
 import org.exist.xquery.value.*;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * @author <a href="adam@evolvedbinary.com">Adam Retter</a>
  * @author <a href="gabriele@strumenta.com">Gabriele Tomassetti</a>
  */
-public class WindowExpr extends BindingExpression {
+public class WindowExpr extends BindingExpression implements Operands {
 
     public enum WindowType {
         TUMBLING_WINDOW,
@@ -71,6 +72,15 @@ public class WindowExpr extends BindingExpression {
     @Nullable
     public WindowCondition getWindowEndCondition() {
         return windowEndCondition;
+    }
+
+    @Override
+    public void forEachOperand(final Consumer<Expression> action) {
+        super.forEachOperand(action);
+        Operands.each(action, windowStartCondition.getWhenExpression());
+        if (windowEndCondition != null) {
+            Operands.each(action, windowEndCondition.getWhenExpression());
+        }
     }
 
     @Override
@@ -175,6 +185,15 @@ public class WindowExpr extends BindingExpression {
             // if we have NOT started, check if the start-when condition is true
             if (window == null) {
 
+                // A previous iteration probed the start-when condition and did not start a window, so
+                // its condition variables are still in scope and nothing holds them. Leave that scope
+                // before opening another, or each item of the binding sequence leaks one.
+                if (windowStartMark != null) {
+                    context.popLocalVariables(windowStartMark, resultSequence);
+                    windowStartConditionVariables = null;
+                    windowStartMark = null;
+                }
+
                 // Save the local variable stack
                 windowStartMark = context.markLocalVariables(false);
 
@@ -241,6 +260,16 @@ public class WindowExpr extends BindingExpression {
 
                 // Declare Window End Condition variables
                 if (windowEndCondition != null) {
+
+                    // The previous iteration's end-condition variables were not consumed - the window
+                    // did not end there, or they would have been released with their scope below - so
+                    // leave that scope before opening another.
+                    if (windowEndMark != null) {
+                        context.popLocalVariables(windowEndMark, resultSequence);
+                        windowEndConditionVariables = null;
+                        windowEndMark = null;
+                    }
+
                     // Save the local variable stack
                     windowEndMark = context.markLocalVariables(false);
 
@@ -375,8 +404,8 @@ public class WindowExpr extends BindingExpression {
             @Nullable final WindowContextVariables windowReturnStartVariables = declareWindowReturnVariableBindings(window.startVariables);
             @Nullable final WindowContextVariables windowReturnEndVariables = declareWindowReturnVariableBindings(window.endVariables);
 
-        // eval the return expression on the window binding
-        resultSequence.addAll(returnExpr.eval(null, null));
+            // eval the return expression on the window binding
+            resultSequence.addAll(returnExpr.eval(null, null));
 
             // free resources
             if (windowReturnEndVariables != null) {
@@ -621,12 +650,14 @@ public class WindowExpr extends BindingExpression {
     }
 
     private static class Window {
-        @Nullable Sequence items;
+        @Nullable
+        Sequence items;
         @Nullable
         WindowContextVariables startVariables;
         @Nullable
         WindowContextVariables endVariables;
-        @Nullable private State state;
+        @Nullable
+        private State state;
 
         private enum State {
             STARTED,

@@ -69,6 +69,7 @@ public class SystemModule extends AbstractInternalModule {
             new FunctionDef(TriggerSystemTask.signature, TriggerSystemTask.class),
             new FunctionDef(AsUser.FS_AS_USER, AsUser.class),
 			new FunctionDef(AsUser.FS_FUNCTION_AS_USER, AsUser.class),
+            new FunctionDef(GetIndexProblems.signature, GetIndexProblems.class),
             new FunctionDef(GetIndexStatistics.signature, GetIndexStatistics.class),
             new FunctionDef(UpdateStatistics.signature, UpdateStatistics.class),
             new FunctionDef(GetRunningXQueries.signature, GetRunningXQueries.class),
@@ -83,10 +84,22 @@ public class SystemModule extends AbstractInternalModule {
             new FunctionDef(FunctionTrace.signatures[2], FunctionTrace.class),
             new FunctionDef(FunctionTrace.signatures[3], FunctionTrace.class),
             new FunctionDef(FunctionTrace.signatures[4], FunctionTrace.class),
+            new FunctionDef(QueryTrace.signatures[0], QueryTrace.class),
+            new FunctionDef(QueryTrace.signatures[1], QueryTrace.class),
+            new FunctionDef(QueryTrace.signatures[2], QueryTrace.class),
             new FunctionDef(GetUptime.signature, GetUptime.class),
             new FunctionDef(FunctionAvailable.signature, FunctionAvailable.class),
             
-            new FunctionDef(ClearXQueryCache.signature, ClearXQueryCache.class)
+            new FunctionDef(ClearXQueryCache.signature, ClearXQueryCache.class),
+            new FunctionDef(GetJmxToken.signature, GetJmxToken.class),
+
+            // --- Configuration observability (#6563) ---
+            new FunctionDef(GetRegisteredModules.signature, GetRegisteredModules.class),
+            new FunctionDef(GetRegisteredIndexes.signature, GetRegisteredIndexes.class),
+            new FunctionDef(GetConfiguration.signature, GetConfiguration.class),
+            new FunctionDef(GetConfigurationSchemaVersion.signature, GetConfigurationSchemaVersion.class),
+            new FunctionDef(GetConfigurationProperty.signature, GetConfigurationProperty.class)
+            // --- End Configuration observability ---
     };
 	
 	public SystemModule(Map<String, List<?>> parameters) {
@@ -115,5 +128,10 @@ public class SystemModule extends AbstractInternalModule {
 
 	static FunctionSignature[] functionSignatures(final String name, final String description, final FunctionReturnSequenceType returnType, final FunctionParameterSequenceType[][] variableParamTypes) {
 		return FunctionDSL.functionSignatures(new QName(name, NAMESPACE_URI, PREFIX), description, returnType, variableParamTypes);
+	}
+
+	public static final class Factory implements org.exist.xquery.ModuleFactory {
+		@Override public String getNamespaceURI() { return NAMESPACE_URI; }
+		@Override public Class<? extends org.exist.xquery.Module> getModuleClass() { return SystemModule.class; }
 	}
 }

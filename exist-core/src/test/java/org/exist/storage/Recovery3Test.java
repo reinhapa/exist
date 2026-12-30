@@ -39,16 +39,14 @@ import org.exist.test.ExistEmbeddedServer;
 import org.exist.test.TestConstants;
 import org.exist.util.*;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
-import org.junit.rules.TemporaryFolder;
-
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Add a larger number of documents into a collection,
@@ -59,17 +57,17 @@ import static org.junit.Assert.fail;
  */
 public class Recovery3Test {
 
-    // we don't use @ClassRule/@Rule as we want to force corruption in some tests
+    // started and stopped by the tests themselves, not by an extension, as some tests force corruption
     private ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
-    @Rule
-    public TemporaryFolder tempFolder = new TemporaryFolder();
+    @TempDir
+    Path tempFolder;
 
     private final static int RESOURCE_COUNT = 150;
 
     @Test
-    public void storeThenRecoverRemoveAndReadd() throws DatabaseConfigurationException, EXistException, PermissionDeniedException, IOException, TriggerException, LockException {
-        final Path dir = tempFolder.newFolder("recovery3-data").toPath();
+    void storeThenRecoverRemoveAndReadd() throws DatabaseConfigurationException, EXistException, PermissionDeniedException, IOException, TriggerException, LockException {
+        final Path dir = Files.createDirectories(tempFolder.resolve("recovery3-data"));
         for (int i = 0; i < RESOURCE_COUNT; i++) {
             Files.write(dir.resolve("doc" + i + ".xml"),
                     ("<?xml version=\"1.0\"?><movie id=\"" + i + "\"><title>Movie " + i + "</title></movie>").getBytes(StandardCharsets.UTF_8));
@@ -120,7 +118,7 @@ public class Recovery3Test {
 
             try (final Txn transaction = transact.beginTransaction();
                     final Collection root = broker.openCollection(TestConstants.TEST_COLLECTION_URI, LockMode.WRITE_LOCK)) {
-                assertNotNull("Collection should exist after recovery", root);
+                assertNotNull(root, "Collection should exist after recovery");
                 transaction.acquireCollectionLock(() -> broker.getBrokerPool().getLockManager().acquireCollectionWriteLock(root.getURI()));
                 broker.removeCollection(transaction, root);
 
@@ -169,9 +167,10 @@ public class Recovery3Test {
         return existEmbeddedServer.getBrokerPool();
     }
 
-    @After
-    public void stopDb() {
+    @AfterEach
+    void stopDb() {
         existEmbeddedServer.stopDb(true);
     }
+
 
 }

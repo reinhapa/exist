@@ -22,17 +22,13 @@
 
 package org.exist.xquery.functions.fn;
 
-import com.googlecode.junittoolbox.ParallelParameterized;
+import java.util.stream.Stream;
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.util.FileUtils;
-
-import org.junit.After;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized.Parameter;
-import org.junit.runners.Parameterized.Parameters;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.xmldb.api.base.Resource;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
@@ -46,57 +42,49 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.xmldb.api.base.ResourceType.XML_RESOURCE;
 
-@RunWith(ParallelParameterized.class)
 public class ExtDocTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
-    @Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        return Arrays.asList(new Object[][]{
-                {"external-doc-ns-1", "<elem1 xmlns:xyz=\"http://xyz\"/>", null},
-                {"external-doc-ns-2", "<elem1 xmlns=\"hello\" xmlns:xyz=\"http://xyz\"/>", null},
-                {"external-doc-ns-3", "<abc:elem1 xmlns:abc=\"hello\" xmlns:xyz=\"http://xyz\"/>", null},
-                {"external-doc-ns-4", "<abc:elem1 xmlns:abc=\"hello\" xmlns:xyz=\"http://xyz\" xmlns=\"123\"/>", null}
-        });
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("external-doc-ns-1", "<elem1 xmlns:xyz=\"http://xyz\"/>", null),
+            Arguments.of("external-doc-ns-2", "<elem1 xmlns=\"hello\" xmlns:xyz=\"http://xyz\"/>", null),
+            Arguments.of("external-doc-ns-3", "<abc:elem1 xmlns:abc=\"hello\" xmlns:xyz=\"http://xyz\"/>", null),
+            Arguments.of("external-doc-ns-4", "<abc:elem1 xmlns:abc=\"hello\" xmlns:xyz=\"http://xyz\" xmlns=\"123\"/>", null)
+        );
     }
-
-
-    @Parameter
     public String docName;
-
-    @Parameter(value = 1)
     public String docContent;
-
-    @Parameter(value = 2)
     public Path externalDoc;
 
-    @Before
-    public void storeExtDoc() throws IOException {
+    private void storeExtDoc() throws IOException {
         final Path externalDocFile = Files.createTempFile(docName, "xml");
         Files.write(externalDocFile, docContent.getBytes(UTF_8));
         this.externalDoc = externalDocFile;
     }
 
-    @After
-    public void removeExtDoc() {
+    @AfterEach
+    void removeExtDoc() {
         if (externalDoc != null) {
             FileUtils.deleteQuietly(externalDoc);
         }
     }
 
-    @Test
-    public void parse() throws XMLDBException {
-        final URI docUri = externalDoc.toUri();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void parse(String docName, String docContent, Path externalDoc) throws XMLDBException, IOException {
+        initExtDocTest(docName, docContent, externalDoc);
+        storeExtDoc();
+        final URI docUri = this.externalDoc.toUri();
         final ResourceSet result = existEmbeddedServer.executeQuery(
             "xquery version \"3.1\";\n" +
             "\n" +
@@ -120,6 +108,12 @@ public class ExtDocTest {
                 .checkForSimilar()
                 .build();
 
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
+    }
+
+    public void initExtDocTest(String docName, String docContent, Path externalDoc) {
+        this.docName = docName;
+        this.docContent = docContent;
+        this.externalDoc = externalDoc;
     }
 }

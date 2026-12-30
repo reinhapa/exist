@@ -39,6 +39,7 @@ public interface Namespaces {
 	String SCHEMA_NS = XMLConstants.W3C_XML_SCHEMA_NS_URI;
     String SCHEMA_DATATYPES_NS = "http://www.w3.org/2001/XMLSchema-datatypes";
 	String SCHEMA_INSTANCE_NS = XMLConstants.W3C_XML_SCHEMA_INSTANCE_NS_URI;
+    String XSD_1_1_NS = "http://www.w3.org/XML/XMLSchema/v1.1";
     
     // Move this here from Function.BUILTIN_FUNCTION_NS? /ljo
 	String XPATH_FUNCTIONS_NS = "http://www.w3.org/2005/xpath-functions";	
@@ -85,9 +86,12 @@ public interface Namespaces {
 
 	//SAXfeatures / properties : move toadedicated package
 	String SAX_LEXICAL_HANDLER = "http://xml.org/sax/properties/lexical-handler";
+	String SAX_DECLARATION_HANDLER = "http://xml.org/sax/properties/declaration-handler";
 	String SAX_NAMESPACES = "http://xml.org/sax/features/namespaces";	
 	String SAX_NAMESPACES_PREFIXES = "http://xml.org/sax/features/namespace-prefixes";	
 	String SAX_VALIDATION = "http://xml.org/sax/features/validation";	
+    String SAX_EXTERNAL_GENERAL_ENTITIES = "http://xml.org/sax/features/external-general-entities";
+    String SAX_EXTERNAL_PARAMETER_ENTITIES = "http://xml.org/sax/features/external-parameter-entities";
 	String SAX_VALIDATION_DYNAMIC =  "http://apache.org/xml/features/validation/dynamic";
         
     String XHTML_NS = "http://www.w3.org/1999/xhtml";

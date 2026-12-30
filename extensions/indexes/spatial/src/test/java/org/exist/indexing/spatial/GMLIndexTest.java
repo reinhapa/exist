@@ -63,20 +63,24 @@ import org.exist.xquery.value.Sequence;
 import org.geotools.gml.GMLFilterDocument;
 import org.geotools.gml.GMLFilterGeometry;
 import org.geotools.gml.GMLHandlerJTS;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 import org.xml.sax.*;
 import org.xml.sax.helpers.XMLFilterImpl;
 
 import org.locationtech.jts.geom.Geometry;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * @author <a href="mailto:pierrick.brihaye@free.fr">Pierrick Brihaye</a>
  */
 public class GMLIndexTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer server = new ExistEmbeddedServer(true, true);
 
     private static final String[] FILES = { "15385-SS7886-5i1.gml" };
@@ -109,8 +113,8 @@ public class GMLIndexTest {
 
     private Geometry currentGeometry;
 
-    @BeforeClass
-    public static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, CollectionConfigurationException, URISyntaxException, LockException {
+    @BeforeAll
+    static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, CollectionConfigurationException, URISyntaxException, LockException {
         final BrokerPool pool = server.getBrokerPool();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction();
@@ -128,8 +132,8 @@ public class GMLIndexTest {
         }
     }
 
-    @AfterClass
-    public static void tearDown() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterAll
+    static void tearDown() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = server.getBrokerPool();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction();
@@ -144,7 +148,7 @@ public class GMLIndexTest {
     }
 
     @Test
-    public void indexDocument() throws EXistException, CollectionConfigurationException, PermissionDeniedException, IOException, SAXException, LockException, URISyntaxException, SQLException {
+    void indexDocument() throws EXistException, CollectionConfigurationException, PermissionDeniedException, IOException, SAXException, LockException, URISyntaxException, SQLException {
         final BrokerPool pool = server.getBrokerPool();
 
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
@@ -202,7 +206,7 @@ public class GMLIndexTest {
     }
 
     @Test
-    public void checkIndex() throws EXistException {
+    void checkIndex() throws EXistException {
         final BrokerPool pool = server.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
             final AbstractGMLJDBCIndex index = (AbstractGMLJDBCIndex) pool.getIndexManager().getIndexById(AbstractGMLJDBCIndex.ID);
@@ -214,7 +218,7 @@ public class GMLIndexTest {
     }
 
     @Test
-    public void scanIndex() throws EXistException, PermissionDeniedException, XPathException {
+    void scanIndex() throws EXistException, PermissionDeniedException, XPathException {
         final BrokerPool pool = server.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
             final XQuery xquery = pool.getXQueryService();
@@ -238,7 +242,7 @@ public class GMLIndexTest {
     }
 
     @Test
-    public void lowLevelSearch() throws EXistException, SAXException, ParserConfigurationException, SpatialIndexException, IOException {
+    void lowLevelSearch() throws EXistException, SAXException, ParserConfigurationException, SpatialIndexException, IOException {
     	final GMLHandlerJTS geometryHandler = new GeometryHandler();
         final GMLFilterGeometry geometryFilter = new GMLFilterGeometry(geometryHandler);
         final GMLFilterDocument handler = new GMLFilterDocument(geometryFilter);
@@ -282,7 +286,7 @@ public class GMLIndexTest {
     }
 
     @Test
-    public void highLevelSearch() throws EXistException, PermissionDeniedException, XPathException {
+    void highLevelSearch() throws EXistException, PermissionDeniedException, XPathException {
         final BrokerPool pool = server.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
             final XQuery xquery = pool.getXQueryService();
@@ -372,7 +376,7 @@ public class GMLIndexTest {
     }
 
     @Test
-    public void geometricProperties() throws EXistException, PermissionDeniedException, XPathException {
+    void geometricProperties() throws EXistException, PermissionDeniedException, XPathException {
         final BrokerPool pool = server.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
             final XQuery xquery = pool.getXQueryService();
@@ -720,7 +724,7 @@ public class GMLIndexTest {
     }
 
     @Test
-    public void gmlProducers() throws PermissionDeniedException, XPathException, EXistException {
+    void gmlProducers() throws PermissionDeniedException, XPathException, EXistException {
         final BrokerPool pool = server.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
             final XQuery xquery = pool.getXQueryService();
@@ -975,11 +979,11 @@ public class GMLIndexTest {
             assertNotNull(seq);
             assertTrue(seq.getItemCount() > 0);
         }
-    }    
+    }
 
-    @Ignore("Spatial Index does not currently work with XQuery Update / XUpdate")
+    @Disabled("Spatial Index does not currently work with XQuery Update / XUpdate")
     @Test
-    public void update() throws PermissionDeniedException, XPathException, EXistException {
+    void update() throws PermissionDeniedException, XPathException, EXistException {
         final BrokerPool pool = server.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
             final XQuery xquery = pool.getXQueryService();

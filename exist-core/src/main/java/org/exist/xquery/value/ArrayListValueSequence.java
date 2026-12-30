@@ -48,7 +48,7 @@ import org.exist.xquery.XQueryContext;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.util.*;
 
 /**
@@ -339,7 +339,7 @@ public class ArrayListValueSequence extends AbstractSequence implements MemoryNo
         // for this method to work, all items have to be nodes
         if (itemType != Type.ANY_TYPE && Type.subTypeOf(itemType, Type.NODE)) {
             final NodeSet set = new NewArrayNodeSet();
-            for (int i = 0; i <= values.size(); i++) {
+            for (int i = 0; i < values.size(); i++) {
                 NodeValue v = (NodeValue) values.get(i);
                 if (v.getImplementationType() != NodeValue.PERSISTENT_NODE) {
                     // found an in-memory document
@@ -361,7 +361,7 @@ public class ArrayListValueSequence extends AbstractSequence implements MemoryNo
                     final org.exist.dom.persistent.DocumentImpl newDoc = expandedDoc.makePersistent();
                     if (newDoc != null) {
                         NodeId rootId = newDoc.getBrokerPool().getNodeFactory().createInstance();
-                        for (int j = i; j <= values.size(); j++) {
+                        for (int j = i; j < values.size(); j++) {
                             v = (NodeValue) values.get(j);
                             if (v.getImplementationType() != NodeValue.PERSISTENT_NODE) {
                                 NodeImpl node = (NodeImpl) v;
@@ -401,9 +401,6 @@ public class ArrayListValueSequence extends AbstractSequence implements MemoryNo
                     set.add((NodeProxy) v);
                 }
             }
-//            if (holderVar != null) {
-//                holderVar.setValue(set);
-//            }
             return set;
         } else {
             throw new XPathException((Expression) null, ErrorCodes.XPTY0019, "Type error: the sequence cannot be converted into" +

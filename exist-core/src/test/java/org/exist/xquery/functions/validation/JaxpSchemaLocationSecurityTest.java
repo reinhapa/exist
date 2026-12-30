@@ -21,16 +21,17 @@
  */
 package org.exist.xquery.functions.validation;
 
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Targeted white-box test for {@code Jaxp.isXsd11Schema(String, String, String)}'s same-origin
@@ -45,7 +46,7 @@ import static org.junit.Assert.assertTrue;
  * peek declines and falls through -- which would independently attempt the same kind of fetch,
  * confounding any attempt to observe whether the peek itself made a network call.</p>
  */
-public class JaxpSchemaLocationSecurityTest {
+class JaxpSchemaLocationSecurityTest {
 
     private static Path tempDir;
     private static String fileBaseUri;
@@ -57,18 +58,18 @@ public class JaxpSchemaLocationSecurityTest {
     private static final String XSD_1_0_SCHEMA = """
             <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>""";
 
-    @BeforeClass
-    public static void setup() throws Exception {
+    @BeforeAll
+    static void setup() throws Exception {
         tempDir = Files.createTempDirectory("jaxp-security-test");
         final Path instance = tempDir.resolve("instance.xml");
-        Files.writeString(instance, "<root/>", StandardCharsets.UTF_8);
-        Files.writeString(tempDir.resolve("schema11.xsd"), XSD_1_1_SCHEMA, StandardCharsets.UTF_8);
-        Files.writeString(tempDir.resolve("schema10.xsd"), XSD_1_0_SCHEMA, StandardCharsets.UTF_8);
+        Files.writeString(instance, "<root/>");
+        Files.writeString(tempDir.resolve("schema11.xsd"), XSD_1_1_SCHEMA);
+        Files.writeString(tempDir.resolve("schema10.xsd"), XSD_1_0_SCHEMA);
         fileBaseUri = instance.toUri().toString();
     }
 
-    @AfterClass
-    public static void teardown() throws Exception {
+    @AfterAll
+    static void teardown() throws Exception {
         Files.deleteIfExists(tempDir.resolve("instance.xml"));
         Files.deleteIfExists(tempDir.resolve("schema11.xsd"));
         Files.deleteIfExists(tempDir.resolve("schema10.xsd"));
@@ -76,17 +77,17 @@ public class JaxpSchemaLocationSecurityTest {
     }
 
     @Test
-    public void sameOriginRelativeXsd11SchemaIsDetected() {
+    void sameOriginRelativeXsd11SchemaIsDetected() {
         assertTrue(Jaxp.isXsd11Schema("test-subject", fileBaseUri, "schema11.xsd"));
     }
 
     @Test
-    public void sameOriginRelativeXsd10SchemaIsNotDetectedAsXsd11() {
+    void sameOriginRelativeXsd10SchemaIsNotDetectedAsXsd11() {
         assertFalse(Jaxp.isXsd11Schema("test-subject", fileBaseUri, "schema10.xsd"));
     }
 
-    @Test(timeout = 5000)
-    public void crossOriginHttpLocationIsRefused() {
+    @Test @Timeout(value = 5000, unit = TimeUnit.MILLISECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void crossOriginHttpLocationIsRefused() {
         // A real instance would never have a `file://` base URI reachable from an unprivileged
         // caller (only Java-object-backed items do, which already requires elevated capability) --
         // this is just the most convenient same-scheme baseline to contrast against. The case that
@@ -95,15 +96,15 @@ public class JaxpSchemaLocationSecurityTest {
         assertFalse(Jaxp.isXsd11Schema("test-subject", fileBaseUri, "http://203.0.113.1:1/evil.xsd"));
     }
 
-    @Test(timeout = 5000)
-    public void crossOriginHttpLocationIsRefusedForDatabaseBaseUri() {
+    @Test @Timeout(value = 5000, unit = TimeUnit.MILLISECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void crossOriginHttpLocationIsRefusedForDatabaseBaseUri() {
         // The realistic, unprivileged case: a document stored in the database (xmldb:// base URI)
         // with an absolute http:// schemaLocation hint pointing out to an attacker-controlled host.
         assertFalse(Jaxp.isXsd11Schema("test-subject", "xmldb://db/test/instance.xml", "http://203.0.113.1:1/evil.xsd"));
     }
 
-    @Test(timeout = 5000)
-    public void crossHostXmldbLocationIsRefused() {
+    @Test @Timeout(value = 5000, unit = TimeUnit.MILLISECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void crossHostXmldbLocationIsRefused() {
         // An absolute xmldb:// location naming a different host is not "same scheme" enough --
         // XmldbURL.isEmbedded() treats a non-empty host as a remote XML-RPC target
         // (EmbeddedURLConnection -> XmlrpcInputStream), so this must be refused too.

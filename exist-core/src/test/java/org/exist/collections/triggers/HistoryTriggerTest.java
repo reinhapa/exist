@@ -39,21 +39,27 @@ import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.xml.sax.SAXException;
 import org.xmlunit.builder.DiffBuilder;
 import org.xmlunit.builder.Input;
 import org.xmlunit.diff.Diff;
 
 import java.io.IOException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.util.Iterator;
 import java.util.Optional;
-
-import static org.junit.Assert.*;
-
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 public class HistoryTriggerTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static XmldbURI TEST_COLLECTION_URI = XmldbURI.ROOT_COLLECTION_URI.append("test-history-trigger");
@@ -67,8 +73,8 @@ public class HistoryTriggerTest {
                 </triggers>
             </collection>""";
 
-    @Before
-    public void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
+    @BeforeEach
+    void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = brokerPool.get(Optional.of(brokerPool.getSecurityManager().getSystemSubject()));
                 final Txn transaction = brokerPool.getTransactionManager().beginTransaction()) {
@@ -86,8 +92,8 @@ public class HistoryTriggerTest {
         }
     }
 
-    @After
-    public void cleanup() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterEach
+    void cleanup() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = brokerPool.get(Optional.of(brokerPool.getSecurityManager().getSystemSubject()));
             final Txn transaction = brokerPool.getTransactionManager().beginTransaction()) {
@@ -113,7 +119,7 @@ public class HistoryTriggerTest {
      * @see <a href="https://github.com/eXist-db/exist/issues/139">History trigger fails #139</a>
      */
     @Test
-    public void storeAndOverwriteByCopy() throws EXistException, PermissionDeniedException, LockException, SAXException, IOException {
+    void storeAndOverwriteByCopy() throws EXistException, PermissionDeniedException, LockException, SAXException, IOException {
         final XmldbURI testDoc1Name = XmldbURI.create("test_store-and-overwrite-by-copy.xml");
         final String testDoc1Content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                 + "<hello>12345</hello>";
@@ -156,7 +162,7 @@ public class HistoryTriggerTest {
     }
 
     @Test
-    public void storeAndOverwrite() throws EXistException, PermissionDeniedException, LockException, SAXException, IOException {
+    void storeAndOverwrite() throws EXistException, PermissionDeniedException, LockException, SAXException, IOException {
         final XmldbURI testDocName = XmldbURI.create("test_store-and-overwrite.xml");
         final String testDocContent = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                 + "<hello>world</hello>";
@@ -207,7 +213,7 @@ public class HistoryTriggerTest {
                 final Diff diff = DiffBuilder.compare(Input.from(orginalDocContent))
                         .withTest(Input.from(doc))
                         .build();
-                assertFalse(diff.toString(), diff.hasDifferences());
+                assertFalse(diff.hasDifferences(), diff.toString());
 
                 assertFalse(it.hasNext());
 

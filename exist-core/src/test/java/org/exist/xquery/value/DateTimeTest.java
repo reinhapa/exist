@@ -21,89 +21,90 @@
  */
 package org.exist.xquery.value;
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.exist.xquery.Constants;
 import org.exist.xquery.Constants.Comparison;
 import org.exist.xquery.ErrorCodes;
 import org.exist.xquery.XPathException;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  *	note: some of these tests rely on local timezone override to -05:00, done in super.setUp()
  *
  * @author <a href="mailto:piotr@ideanest.com">Piotr Kaminski</a>
  */
-@RunWith(ParallelRunner.class)
-public class DateTimeTest extends AbstractTimeRelatedTestCase {
-
-	@Test(expected = XPathException.class)
-	public void create1() throws XPathException {
-        new DateTimeValue("2005-10-11");
-	}
-
-    @Test(expected = XPathException.class)
-	public void create2() throws XPathException {
-        new DateTimeValue("10:00:00Z");
-	}
+@Execution(ExecutionMode.CONCURRENT)
+class DateTimeTest extends AbstractTimeRelatedTestCase {
 
     @Test
-	public void stringFormat1() throws XPathException {
+    void create1() {
+        assertThrows(XPathException.class, () -> new DateTimeValue("2005-10-11"));
+    }
+
+    @Test
+    void create2() {
+        assertThrows(XPathException.class, () -> new DateTimeValue("10:00:00Z"));
+    }
+
+    @Test
+    void stringFormat1() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:00:00Z");
 		assertEquals("2005-10-11T10:00:00Z", v.getStringValue());
 	}
 
     @Test
-	public void stringFormat2() throws XPathException {
+    void stringFormat2() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:00:00-01:00");
 		assertEquals("2005-10-11T10:00:00-01:00", v.getStringValue());
 		assertEquals("2005-10-11T10:00:00-01:00", v.getTrimmedCalendar().toXMLFormat());
 	}
 
     @Test
-	public void stringFormat3() throws XPathException {
+    void stringFormat3() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T24:00:00");
 		assertEquals("2005-10-12T00:00:00", v.getStringValue());
 	}
 
     @Test
-	public void stringFormat4() throws XPathException {
+    void stringFormat4() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:00:00-00:00");
 		assertEquals("2005-10-11T10:00:00Z", v.getStringValue());
 	}
 
     @Test
-	public void stringFormat5() throws XPathException {
+    void stringFormat5() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:00:00.5");
 		assertEquals("2005-10-11T10:00:00.5", v.getStringValue());
 	}
 
     @Test
-	public void stringFormat6() throws XPathException {
+    void stringFormat6() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:00:00.50");
 		assertEquals("2005-10-11T10:00:00.5", v.getStringValue());
 	}
 
     @Test
-	public void stringFormat7() throws XPathException {
+    void stringFormat7() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:00:00.0");
 		assertEquals("2005-10-11T10:00:00", v.getStringValue());
 	}
 
     @Test
-	public void stringFormat8() throws XPathException {
+    void stringFormat8() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:00:00");
 		assertEquals("2005-10-11T10:00:00", v.getStringValue());
 	}
 
     @Test
-	public void getPart1() throws XPathException {
+    void getPart1() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:05:02.6Z");
 		assertEquals(2005, v.getPart(AbstractDateTimeValue.YEAR));
 		assertEquals(10, v.getPart(AbstractDateTimeValue.MONTH));
@@ -115,7 +116,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void getPart2() throws XPathException {
+    void getPart2() throws XPathException {
 		final AbstractDateTimeValue v = new DateTimeValue("2005-10-11T10:05:02");
 		assertEquals(2005, v.getPart(AbstractDateTimeValue.YEAR));
 		assertEquals(10, v.getPart(AbstractDateTimeValue.MONTH));
@@ -126,14 +127,14 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void convert1() throws XPathException {
+    void convert1() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02+05:00");
 		AtomicValue v2 = v1.convertTo(Type.DATE_TIME);
 		assertDateEquals(v1, v2);
 	}
 
     @Test
-	public void convert2() throws XPathException {
+    void convert2() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02");
 		final AtomicValue v2 = v1.convertTo(Type.DATE_TIME);
 		assertDateEquals(v1, v2);
@@ -141,14 +142,14 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void convert3() throws XPathException {
+    void convert3() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02+05:00");
 		final AtomicValue v2 = v1.convertTo(Type.DATE);
 		assertDateEquals(new DateValue("2005-10-11+05:00"), v2);
 	}
 
     @Test
-	public void convert4() throws XPathException {
+    void convert4() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02");
 		final AtomicValue v2 = v1.convertTo(Type.DATE);
 		assertDateEquals(new DateValue("2005-10-11"), v2);
@@ -156,14 +157,14 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void convert5() throws XPathException {
+    void convert5() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02+05:00");
 		final AtomicValue v2 = v1.convertTo(Type.TIME);
 		assertDateEquals(new TimeValue("10:05:02+05:00"), v2);
 	}
 
     @Test
-	public void convert6() throws XPathException {
+    void convert6() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02");
 		final AtomicValue v2 = v1.convertTo(Type.TIME);
 		assertDateEquals(new TimeValue("10:05:02"), v2);
@@ -171,56 +172,56 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void convert7() throws XPathException {
+    void convert7() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02.123456");
 		final AtomicValue v2 = v1.convertTo(Type.TIME);
 		assertDateEquals(new TimeValue("10:05:02.123456"), v2);
 	}
 
     @Test
-	public void getType() throws XPathException {
+    void getType() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02");
 		assertEquals(Type.DATE_TIME, v1.getType());
 	}
 
     @Test
-	public void getTimezone1() throws XPathException {
+    void getTimezone1() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02");
 		assertEquals(Sequence.EMPTY_SEQUENCE, v1.getTimezone());
 	}
 
     @Test
-	public void getTimezone2() throws XPathException {
+    void getTimezone2() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02+05:30");
 		assertDurationEquals(new DayTimeDurationValue("PT5H30M"), (AtomicValue) v1.getTimezone());
 	}
 
     @Test
-	public void getTimezone3() throws XPathException {
+    void getTimezone3() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02-05:30");
 		assertDurationEquals(new DayTimeDurationValue("-PT5H30M"), (AtomicValue) v1.getTimezone());
 	}
 
     @Test
-	public void getTimezone4() throws XPathException {
+    void getTimezone4() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2005-10-11T10:05:02Z");
 		assertDurationEquals(new DayTimeDurationValue("P0D"), (AtomicValue) v1.getTimezone());
 	}
 
     @Test
-	public void withoutTimezone1() throws XPathException {
+    void withoutTimezone1() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T10:00:00");
 		assertEquals("2002-03-07T10:00:00", v1.withoutTimezone().toString());
 	}
 
     @Test
-	public void withoutTimezone2() throws XPathException {
+    void withoutTimezone2() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T10:00:00-07:00");
 		assertEquals("2002-03-07T10:00:00", v1.withoutTimezone().toString());
 	}
 
     @Test
-	public void adjustedToTimezone1() throws XPathException {
+    void adjustedToTimezone1() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T10:00:00");
 		final AbstractDateTimeValue v2 = v1.adjustedToTimezone(null);
 		assertEquals("2002-03-07T10:00:00-05:00", v2.getStringValue());
@@ -228,7 +229,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void adjustedToTimezone2() throws XPathException {
+    void adjustedToTimezone2() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T10:00:00-07:00");
 		final AbstractDateTimeValue v2 = v1.adjustedToTimezone(null);
 		assertEquals("2002-03-07T12:00:00-05:00", v2.getStringValue());
@@ -236,7 +237,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void adjustedToTimezone3() throws XPathException {
+    void adjustedToTimezone3() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T10:00:00");
 		final AbstractDateTimeValue v2 = v1.adjustedToTimezone(new DayTimeDurationValue("-PT10H"));
 		assertEquals("2002-03-07T10:00:00-10:00", v2.getStringValue());
@@ -244,7 +245,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void adjustedToTimezone4() throws XPathException {
+    void adjustedToTimezone4() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T10:00:00-07:00");
 		final AbstractDateTimeValue v2 = v1.adjustedToTimezone(new DayTimeDurationValue("-PT10H"));
 		assertEquals("2002-03-07T07:00:00-10:00", v2.getStringValue());
@@ -252,7 +253,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void adjustedToTimezone5() throws XPathException {
+    void adjustedToTimezone5() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T10:00:00-07:00");
 		final AbstractDateTimeValue v2 = v1.adjustedToTimezone(new DayTimeDurationValue("PT10H"));
 		assertEquals("2002-03-08T03:00:00+10:00", v2.getStringValue());
@@ -260,33 +261,33 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void adjustedToTimezone6() throws XPathException {
+    void adjustedToTimezone6() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T00:00:00+01:00");
 		final AbstractDateTimeValue v2 = v1.adjustedToTimezone(new DayTimeDurationValue("-PT8H"));
 		assertEquals("2002-03-06T15:00:00-08:00", v2.getStringValue());
 		assertEquals("2002-03-06T15:00:00-08:00", v2.getTrimmedCalendar().toXMLFormat());
 	}
 
-    @Test(expected = XPathException.class)
-	public void adjustedToTimezone7() throws XPathException {
-		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T00:00:00+01:00");
-        v1.adjustedToTimezone(new DayTimeDurationValue("-PT15H"));
-	}
-
-    @Test(expected = XPathException.class)
-	public void adjustedToTimezone8() throws XPathException {
-		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T00:00:00+01:00");
-        v1.adjustedToTimezone(new DayTimeDurationValue("PT14H01M"));
-	}
-
-    @Test(expected = XPathException.class)
-	public void adjustedToTimezone9() throws XPathException {
-		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T00:00:00+01:00");
-        v1.adjustedToTimezone(new DayTimeDurationValue("PT8H4S"));
-	}
+    @Test
+    void adjustedToTimezone7() throws XPathException {
+        final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T00:00:00+01:00");
+        assertThrows(XPathException.class, () -> v1.adjustedToTimezone(new DayTimeDurationValue("-PT15H")));
+    }
 
     @Test
-	public void adjustedToTimezone10() throws XPathException {
+    void adjustedToTimezone8() throws XPathException {
+        final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T00:00:00+01:00");
+        assertThrows(XPathException.class, () -> v1.adjustedToTimezone(new DayTimeDurationValue("PT14H01M")));
+    }
+
+    @Test
+    void adjustedToTimezone9() throws XPathException {
+        final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T00:00:00+01:00");
+        assertThrows(XPathException.class, () -> v1.adjustedToTimezone(new DayTimeDurationValue("PT8H4S")));
+    }
+
+    @Test
+    void adjustedToTimezone10() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-03-07T00:00:00");
 		final AbstractDateTimeValue v2 = v1.adjustedToTimezone(new DayTimeDurationValue("PT14H"));
 		assertEquals("2002-03-07T00:00:00+14:00", v2.getStringValue());
@@ -294,7 +295,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void compare1() throws XPathException {
+    void compare1() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-04-02T12:00:00-01:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2002-04-02T17:00:00+04:00");
 		assertEquals(0, v1.compareTo(null, v2));
@@ -302,7 +303,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void compare2() throws XPathException {
+    void compare2() throws XPathException {
 		final AbstractDateTimeValue  v1 = new DateTimeValue("2002-04-02T12:00:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2002-04-02T23:00:00+06:00");
 		assertEquals(0, v1.compareTo(null, v2));
@@ -310,7 +311,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void compare3() throws XPathException {
+    void compare3() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-04-02T12:00:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2002-04-02T17:00:00");
 		assertEquals(-1, v1.compareTo(null, v2));
@@ -318,7 +319,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void compare4() throws XPathException {
+    void compare4() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-04-02T12:00:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2002-04-02T12:00:00");
 		assertEquals(0, v1.compareTo(null, v2));
@@ -326,7 +327,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void compare5() throws XPathException {
+    void compare5() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-04-02T23:00:00-04:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2002-04-03T02:00:00-01:00");
 		assertEquals(0, v1.compareTo(null, v2));
@@ -334,7 +335,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void compare6() throws XPathException {
+    void compare6() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-04-02T12:00:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2002-04-02T12:00:00");
 		assertTrue(v1.compareTo(null, Comparison.EQ, v2));
@@ -346,7 +347,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void compare7() throws XPathException {
+    void compare7() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-04-02T12:00:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2002-04-02T17:00:00");
 		assertFalse(v1.compareTo(null, Comparison.EQ, v2));
@@ -358,14 +359,14 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void compare8() throws XPathException {
+    void compare8() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2006-09-14T04:15:16.559+04:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2006-10-14T04:15:16.559+04:00");
 		assertEquals(Constants.INFERIOR, v1.compareTo(v2));
 	}
 
     @Test
-	public void minMax1() throws XPathException {
+    void minMax1() throws XPathException {
 		final AbstractDateTimeValue v1 = new DateTimeValue("2002-04-02T12:00:00");
 		final AbstractDateTimeValue v2 = new DateTimeValue("2002-04-02T17:00:00");
 		assertDateEquals(v2, v1.max(null, v2));
@@ -375,7 +376,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void plus1() throws XPathException {
+    void plus1() throws XPathException {
 		final AbstractDateTimeValue t = new DateTimeValue("2000-10-30T11:12:00");
 		final DurationValue d = new YearMonthDurationValue("P1Y2M");
 		final AbstractDateTimeValue r = new DateTimeValue("2001-12-30T11:12:00");
@@ -383,7 +384,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void plus2() throws XPathException {
+    void plus2() throws XPathException {
 		final AbstractDateTimeValue t = new DateTimeValue("2000-10-30T11:12:00Z");
 		final DurationValue d = new YearMonthDurationValue("P1Y2M");
 		final AbstractDateTimeValue r = new DateTimeValue("2001-12-30T11:12:00Z");
@@ -391,7 +392,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void plus3() throws XPathException {
+    void plus3() throws XPathException {
 		final AbstractDateTimeValue t = new DateTimeValue("2000-10-30T11:12:00");
 		final DurationValue d = new DayTimeDurationValue("P3DT1H15M");
 		final AbstractDateTimeValue r = new DateTimeValue("2000-11-02T12:27:00");
@@ -399,7 +400,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void plus4() throws XPathException {
+    void plus4() throws XPathException {
 		final AbstractDateTimeValue t = new DateTimeValue("2000-10-30T11:12:00Z");
 		final DurationValue d = new DayTimeDurationValue("P3DT1H15M");
 		final AbstractDateTimeValue r = new DateTimeValue("2000-11-02T12:27:00Z");
@@ -407,7 +408,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void minus1() throws XPathException {
+    void minus1() throws XPathException {
 		final AbstractDateTimeValue t1 = new DateTimeValue("2000-10-30T06:12:00");
 		final AbstractDateTimeValue t2 = new DateTimeValue("1999-11-28T09:00:00Z");
 		final DurationValue d = new DayTimeDurationValue("P337DT2H12M");
@@ -415,7 +416,7 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void minus2() throws XPathException {
+    void minus2() throws XPathException {
 		final AbstractDateTimeValue t = new DateTimeValue("2000-10-30T11:12:00");
 		final DurationValue d = new YearMonthDurationValue("P1Y2M");
 		final AbstractDateTimeValue r = new DateTimeValue("1999-08-30T11:12:00");
@@ -423,19 +424,19 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 	}
 
     @Test
-	public void minus3() throws XPathException {
+    void minus3() throws XPathException {
 		final AbstractDateTimeValue t = new DateTimeValue("2000-10-30T11:12:00");
 		final DurationValue d = new DayTimeDurationValue("P3DT1H15M");
 		final AbstractDateTimeValue r = new DateTimeValue("2000-10-27T09:57:00");
 		assertDateEquals(r, t.minus(d));
 	}
 
-	// Issue GH-5045: huge xs:dayTimeDuration values used to make
-	// XMLGregorianCalendar.add() iterate per-day, locking up CPU for hours.
-	// The pre-validation guard must reject them with FODT0001 fast.
+    // Issue GH-5045: huge xs:dayTimeDuration values used to make
+    // XMLGregorianCalendar.add() iterate per-day, locking up CPU for hours.
+    // The pre-validation guard must reject them with FODT0001 fast.
 
-	@Test
-	public void plusHugeDayTimeDurationRejectsFast() throws XPathException {
+    @Test
+    void plusHugeDayTimeDurationRejectsFast() throws XPathException {
 		final AbstractDateTimeValue t = new DateTimeValue("2026-05-05T12:00:00Z");
 		final DurationValue d = new DayTimeDurationValue("P1712073600000D");
 		final long start = System.nanoTime();
@@ -446,11 +447,11 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 			assertSame(ErrorCodes.FODT0001, ex.getErrorCode());
 		}
 		final long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
-		assertTrue("Guard must reject in <1s; took " + elapsedMs + "ms", elapsedMs < 1000);
+		assertTrue(elapsedMs < 1000, "Guard must reject in <1s; took " + elapsedMs + "ms");
 	}
 
-	@Test
-	public void minusHugeDayTimeDurationRejectsFast() throws XPathException {
+    @Test
+    void minusHugeDayTimeDurationRejectsFast() throws XPathException {
 		final AbstractDateTimeValue t = new DateTimeValue("2026-05-05T12:00:00Z");
 		final DurationValue d = new DayTimeDurationValue("P1712073600000D");
 		final long start = System.nanoTime();
@@ -461,17 +462,17 @@ public class DateTimeTest extends AbstractTimeRelatedTestCase {
 			assertSame(ErrorCodes.FODT0001, ex.getErrorCode());
 		}
 		final long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
-		assertTrue("Guard must reject in <1s; took " + elapsedMs + "ms", elapsedMs < 1000);
+		assertTrue(elapsedMs < 1000, "Guard must reject in <1s; took " + elapsedMs + "ms");
 	}
 
-	@Test
-	public void plusLargeButPermittedDayTimeDurationWorks() throws XPathException {
+    @Test
+    void plusLargeButPermittedDayTimeDurationWorks() throws XPathException {
 		// 100,000 years -- well under the 1,000,000-year guard, must succeed.
 		final AbstractDateTimeValue t = new DateTimeValue("2026-05-05T12:00:00Z");
 		final DurationValue d = new DayTimeDurationValue("P36524250D");
 		final ComputableValue r = t.plus(d);
 		// Year arithmetic: 2026 + 100000 = 102026 (modulo Gregorian leap-year drift).
-		assertTrue("expected year ~102026, got " + r,
-				r.getStringValue().startsWith("102026") || r.getStringValue().startsWith("102025"));
+		assertTrue(r.getStringValue().startsWith("102026") || r.getStringValue().startsWith("102025"),
+				"expected year ~102026, got " + r);
 	}
 }

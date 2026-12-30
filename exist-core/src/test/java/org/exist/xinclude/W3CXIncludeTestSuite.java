@@ -21,6 +21,7 @@
  */
 package org.exist.xinclude;
 
+import java.util.stream.Stream;
 import org.exist.collections.Collection;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.DBBroker;
@@ -33,21 +34,24 @@ import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.Sequence;
-import org.junit.*;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.w3c.dom.*;
 
 import javax.xml.parsers.DocumentBuilder;
+
+import static org.junit.jupiter.api.Assertions.*;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
-
-import static org.junit.Assert.*;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * Runs the W3C XInclude 1.0 Test Suite against eXist-db's XInclude implementation.
@@ -57,10 +61,9 @@ import static org.junit.Assert.*;
  * serializes the input document with XInclude expansion and compares
  * the output to the expected result.
  */
-@RunWith(Parameterized.class)
 public class W3CXIncludeTestSuite {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static final String TEST_SUITE_DIR = "xinclude-test-suite";
@@ -69,28 +72,8 @@ public class W3CXIncludeTestSuite {
     // Track which contributor directories have been stored (avoid redundant uploads)
     private static final Set<String> storedContributors = new HashSet<>();
 
-    private final String testId;
-    private final String basedir;
-    private final String href;
-    private final String type;
-    private final String outputPath;
-    private final String description;
-    private final String features;
-
-    public W3CXIncludeTestSuite(String testId, String basedir, String href, String type,
-                                 String outputPath, String description, String features) {
-        this.testId = testId;
-        this.basedir = basedir;
-        this.href = href;
-        this.type = type;
-        this.outputPath = outputPath;
-        this.description = description;
-        this.features = features;
-    }
-
-    @Parameterized.Parameters(name = "{0}: {5}")
-    public static java.util.Collection<Object[]> data() throws Exception {
-        final List<Object[]> tests = new ArrayList<>();
+    public static Stream<Arguments> data() throws Exception {
+        final List<Arguments> tests = new ArrayList<>();
         final Path catalogPath = getTestSuitePath().resolve("testdescr.xml");
 
         final DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
@@ -124,46 +107,46 @@ public class W3CXIncludeTestSuite {
                     desc = descNodes.item(0).getTextContent().trim();
                 }
 
-                tests.add(new Object[]{id, basedir, tcHref, tcType, output, desc, tcFeatures});
+                tests.add(Arguments.of(id, basedir, tcHref, tcType, output, desc, tcFeatures));
             }
         }
 
         // Add XInclude 1.1 tests (not in testdescr.xml catalog)
-        tests.add(new Object[]{"xi11-attcopy-1", "xinclude-11/spec", "attcopy-1.xml", "success",
-                "result/attcopy-1.xml", "XInclude 1.1: Attribute copying with eg:root", "attcopy"});
-        tests.add(new Object[]{"xi11-attcopy-2", "xinclude-11/spec", "attcopy-2.xml", "success",
-                "result/attcopy-2.xml", "XInclude 1.1: Attribute copying with set", "attcopy"});
-        tests.add(new Object[]{"xi11-rfc5147-1", "xinclude-11/spec", "rfc5147-1.xml", "success",
-                "result/rfc5147-1.xml", "XInclude 1.1: RFC 5147 text fragment (line range)", "fragid"});
-        tests.add(new Object[]{"xi11-rfc5147-2", "xinclude-11/spec", "rfc5147-2.xml", "success",
-                "result/rfc5147-2.xml", "XInclude 1.1: RFC 5147 text fragment (char range)", "fragid"});
-        tests.add(new Object[]{"xi11-fallback", "xinclude-11/more", "fallback.xml", "success",
-                "result/fallback.xml", "XInclude 1.1: Integrity constraint error with fallback", "fragid"});
+        tests.add(Arguments.of("xi11-attcopy-1", "xinclude-11/spec", "attcopy-1.xml", "success",
+                "result/attcopy-1.xml", "XInclude 1.1: Attribute copying with eg:root", "attcopy"));
+        tests.add(Arguments.of("xi11-attcopy-2", "xinclude-11/spec", "attcopy-2.xml", "success",
+                "result/attcopy-2.xml", "XInclude 1.1: Attribute copying with set", "attcopy"));
+        tests.add(Arguments.of("xi11-rfc5147-1", "xinclude-11/spec", "rfc5147-1.xml", "success",
+                "result/rfc5147-1.xml", "XInclude 1.1: RFC 5147 text fragment (line range)", "fragid"));
+        tests.add(Arguments.of("xi11-rfc5147-2", "xinclude-11/spec", "rfc5147-2.xml", "success",
+                "result/rfc5147-2.xml", "XInclude 1.1: RFC 5147 text fragment (char range)", "fragid"));
+        tests.add(Arguments.of("xi11-fallback", "xinclude-11/more", "fallback.xml", "success",
+                "result/fallback.xml", "XInclude 1.1: Integrity constraint error with fallback", "fragid"));
 
         // XProc 3.0 XInclude tests (unique scenarios not in W3C suites)
-        tests.add(new Object[]{"xproc-016", "xproc3/input", "xproc-016.xml", "success",
-                "../result/xproc-016.xml", "XProc 3.0: parse=\"text\" on XML document", ""});
-        tests.add(new Object[]{"xproc-017", "xproc3/input", "xproc-017.xml", "success",
-                null, "XProc 3.0: fixup-xml-lang=\"true\"", "fixup-xml-lang"});
-        tests.add(new Object[]{"xproc-018", "xproc3/input", "xproc-018.xml", "success",
-                null, "XProc 3.0: fixup-xml-lang=\"true\" (variant)", "fixup-xml-lang"});
-        tests.add(new Object[]{"xproc-019", "xproc3/input", "xproc-019.xml", "success",
-                null, "XProc 3.0: fixup-xml-lang=\"false\" (default)", "fixup-xml-lang"});
+        tests.add(Arguments.of("xproc-016", "xproc3/input", "xproc-016.xml", "success",
+                "../result/xproc-016.xml", "XProc 3.0: parse=\"text\" on XML document", ""));
+        tests.add(Arguments.of("xproc-017", "xproc3/input", "xproc-017.xml", "success",
+                null, "XProc 3.0: fixup-xml-lang=\"true\"", "fixup-xml-lang"));
+        tests.add(Arguments.of("xproc-018", "xproc3/input", "xproc-018.xml", "success",
+                null, "XProc 3.0: fixup-xml-lang=\"true\" (variant)", "fixup-xml-lang"));
+        tests.add(Arguments.of("xproc-019", "xproc3/input", "xproc-019.xml", "success",
+                null, "XProc 3.0: fixup-xml-lang=\"false\" (default)", "fixup-xml-lang"));
 
-        return tests;
+        return tests.stream();
     }
 
-    @Test
-    public void runTestCase() throws Exception {
+    @MethodSource("data") @ParameterizedTest(name = "{0}: {5}")
+    void runTestCase(String testId, String basedir, String href, String type, String outputPath, String description, String features) throws Exception {
         // Skip tests requiring features eXist doesn't support
         if (features != null && !features.isEmpty()) {
-            Assume.assumeFalse("Skipping: requires xpointer-scheme", features.contains("xpointer-scheme"));
-            Assume.assumeFalse("Skipping: requires unexpanded-entities", features.contains("unexpanded-entities"));
-            Assume.assumeFalse("Skipping: requires unparsed-entities", features.contains("unparsed-entities"));
+            Assumptions.assumeFalse(features.contains("xpointer-scheme"), "Skipping: requires xpointer-scheme");
+            Assumptions.assumeFalse(features.contains("unexpanded-entities"), "Skipping: requires unexpanded-entities");
+            Assumptions.assumeFalse(features.contains("unparsed-entities"), "Skipping: requires unparsed-entities");
             // XInclude 1.1 features not yet supported
-            Assume.assumeFalse("Skipping: requires XInclude 1.1 attribute copying", features.contains("attcopy"));
-            Assume.assumeFalse("Skipping: requires XInclude 1.1 RFC 5147 fragid", features.contains("fragid"));
-            Assume.assumeFalse("Skipping: requires fixup-xml-lang processor parameter", features.contains("fixup-xml-lang"));
+            Assumptions.assumeFalse(features.contains("attcopy"), "Skipping: requires XInclude 1.1 attribute copying");
+            Assumptions.assumeFalse(features.contains("fragid"), "Skipping: requires XInclude 1.1 RFC 5147 fragid");
+            Assumptions.assumeFalse(features.contains("fixup-xml-lang"), "Skipping: requires fixup-xml-lang processor parameter");
         }
 
         // Skip tests that reference external HTTP URLs (network-dependent)
@@ -172,7 +155,7 @@ public class W3CXIncludeTestSuite {
         if (Files.exists(inputFile)) {
             final String content = new String(Files.readAllBytes(inputFile), StandardCharsets.UTF_8);
             if (content.contains("href=\"http://") || content.contains("href='http://")) {
-                Assume.assumeTrue("Skipping: references external HTTP URL", false);
+                Assumptions.assumeTrue(false, "Skipping: references external HTTP URL");
             }
         }
 
@@ -189,9 +172,10 @@ public class W3CXIncludeTestSuite {
         // Serialize with XInclude expansion
         // Use fn:serialize() to get proper XML output, not just text content
         final String xquery = String.format(
-                "let $doc := doc('%s')\n" +
-                "let $expanded := util:expand($doc, 'expand-xincludes=yes')\n" +
-                "return fn:serialize($expanded, map { 'method': 'xml', 'indent': false(), 'omit-xml-declaration': true() })",
+                """
+                let $doc := doc('%s')
+                let $expanded := util:expand($doc, 'expand-xincludes=yes')
+                return fn:serialize($expanded, map { 'method': 'xml', 'indent': false(), 'omit-xml-declaration': true() })""",
                 inputDocPath);
 
         if ("error".equals(type)) {
@@ -203,18 +187,18 @@ public class W3CXIncludeTestSuite {
                 // Expected — XInclude error (StackOverflow for infinite recursion tests)
             }
         } else {
-            assertNotNull("Success test must have expected output: " + testId, outputPath);
+            assertNotNull(outputPath, "Success test must have expected output: " + testId);
 
             final String result = executeXQuery(pool, xquery);
             final Path expectedPath = testSuitePath.resolve(basedir).resolve(outputPath);
-            assertTrue("Expected output file not found: " + expectedPath, Files.exists(expectedPath));
+            assertTrue(Files.exists(expectedPath), "Expected output file not found: " + expectedPath);
 
             final String expected = new String(Files.readAllBytes(expectedPath), StandardCharsets.UTF_8).trim();
 
             final String normalizedExpected = normalizeXml(expected);
             final String normalizedResult = normalizeXml(result);
 
-            assertEquals("Test " + testId + ": " + description, normalizedExpected, normalizedResult);
+            assertEquals(normalizedExpected, normalizedResult, "Test " + testId + ": " + description);
         }
     }
 
@@ -367,11 +351,11 @@ public class W3CXIncludeTestSuite {
         final URL url = W3CXIncludeTestSuite.class.getClassLoader().getResource(TEST_SUITE_DIR);
         if (url != null) {
             try {
-                return Paths.get(url.toURI());
+                return Path.of(url.toURI());
             } catch (final Exception e) {
                 // fall through
             }
         }
-        return Paths.get("src/test/resources", TEST_SUITE_DIR);
+        return Path.of("src/test/resources", TEST_SUITE_DIR);
     }
 }

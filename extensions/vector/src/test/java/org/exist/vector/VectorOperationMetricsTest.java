@@ -24,25 +24,25 @@ package org.exist.vector;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.vector.VectorOperationMetrics;
 import org.exist.test.ExistEmbeddedServer;
-import org.junit.After;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-public class VectorOperationMetricsTest {
+class VectorOperationMetricsTest {
 
-    @ClassRule
-    public static final ExistEmbeddedServer SERVER = new ExistEmbeddedServer(true, true);
+    @RegisterExtension
+    static final ExistEmbeddedServer SERVER = new ExistEmbeddedServer(true, true);
 
-    @After
-    public void resetMetrics() {
+    @AfterEach
+    void resetMetrics() {
         final String instanceId = SERVER.getBrokerPool().getId();
         VectorMetrics.forInstance(instanceId).reset();
     }
 
     @Test
-    public void bridgeRecordsKnnViaLifecycleHook() {
+    void bridgeRecordsKnnViaLifecycleHook() {
         final String instanceId = SERVER.getBrokerPool().getId();
         VectorOperationMetrics.recordKnn(instanceId, 42);
         assertEquals(1, VectorMetrics.forInstance(instanceId).getKnnQueryCount());
@@ -50,7 +50,7 @@ public class VectorOperationMetricsTest {
     }
 
     @Test
-    public void bridgeRecordsEmbedViaLifecycleHook() {
+    void bridgeRecordsEmbedViaLifecycleHook() {
         final String instanceId = SERVER.getBrokerPool().getId();
         VectorOperationMetrics.recordEmbed(instanceId, 99);
         assertEquals(1, VectorMetrics.forInstance(instanceId).getEmbedCallCount());
@@ -58,7 +58,7 @@ public class VectorOperationMetricsTest {
     }
 
     @Test
-    public void bridgeRoutesMetricsByInstanceId() {
+    void bridgeRoutesMetricsByInstanceId() {
         VectorOperationMetrics.register("bridge-a", (operation, durationNanos) -> {
             switch (operation) {
                 case EMBED -> VectorMetrics.forInstance("bridge-a").recordEmbed(durationNanos);
@@ -87,7 +87,7 @@ public class VectorOperationMetricsTest {
     }
 
     @Test
-    public void shutdownHookClearsMetricsBridge() {
+    void shutdownHookClearsMetricsBridge() {
         final BrokerPool pool = SERVER.getBrokerPool();
         final String instanceId = pool.getId();
         VectorExtensionLifecycle.onBrokerPoolShutdown(pool);

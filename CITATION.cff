@@ -10,7 +10,7 @@ authors:
 identifiers:
   - type: url
     value: >-
-      https://github.com/eXist-db/exist/releases/tag/eXist-7.0.0-beta3
+      https://github.com/eXist-db/exist/releases/tag/eXist-7.0.0-beta5
     description: The URL of the latest GitHub release
 repository-code: 'https://github.com/eXist-db/exist'
 url: 'https://exist-db.org/'
@@ -24,6 +24,6 @@ keywords:
   - xml
   - database
 license: LGPL-2.1
-commit: f51050928d177f878ce4706809af7d3d1e98afc3
-version: 7.0.0-beta3
-date-released: '2026-06-02'
+commit: 02d016e70d8295c9466f0d3727d9c071d912b36c
+version: 7.0.0-beta5
+date-released: '2026-09-15'

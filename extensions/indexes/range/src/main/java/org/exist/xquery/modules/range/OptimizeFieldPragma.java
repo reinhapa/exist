@@ -21,6 +21,7 @@
  */
 package org.exist.xquery.modules.range;
 
+import org.exist.util.XMLString;
 import org.exist.Namespaces;
 import org.exist.collections.Collection;
 import org.exist.dom.QName;
@@ -31,7 +32,7 @@ import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.*;
 import org.exist.xquery.value.*;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.util.*;
 
 import org.exist.xquery.modules.lucene.Query;
@@ -206,8 +207,10 @@ public class OptimizeFieldPragma extends AbstractPragma {
 
                     if (rice != null && rice.getNodePath().match(contextPath)) {
                         // check for a matching sub-path and retrieve field information
-                        final RangeIndexConfigField field = rice.getField(path);
-                        if (field != null) {
+                        final RangeIndexConfigField field = answeringField(rice, path, innerExpr, contextSequence);
+                        // fn:matches has no key to compare with a field, and keeps its own flags and regex syntax
+                        @Nullable final Expression keyArg = getKeyArg(innerExpr);
+                        if (field != null && keyArg != null) {
                             if (args == null) {
                                 // initialize args
                                 args = new ArrayList<>(4);
@@ -221,7 +224,7 @@ public class OptimizeFieldPragma extends AbstractPragma {
                             // operator
                             arg1.add(new LiteralValue(context, new StringValue(RangeQueryRewriter.getOperator(innerExpr).toString())));
                             // append right hand expression as additional parameter
-                            args.add(getKeyArg(innerExpr));
+                            args.add(keyArg);
 
                             // store the collected arguments with a reference to the predicate
                             // so they can be removed if a better match is found (if the predicate happens to be
@@ -280,6 +283,90 @@ public class OptimizeFieldPragma extends AbstractPragma {
             }
         }
         return null;
+    }
+
+    /**
+     * The field of a configuration that matches a predicate's path and can answer its comparison. Of several that
+     * match, one that compares the text as the comparison does without an index comes first, then one whose
+     * configuration changes the comparison ({@code case="no"}, whitespace treatment, a converter); within each, the
+     * order of the configuration decides.
+     *
+     * @param config the configuration matching the context path
+     * @param path the predicate's path
+     * @param expression the predicate's expression
+     * @param contextSequence the context, to evaluate a collation argument against
+     * @return the field, or null if no field matches or none of those that match can answer
+     */
+    private @Nullable RangeIndexConfigField answeringField(final ComplexRangeIndexConfigElement config,
+            final NodePath path, final Expression expression, final Sequence contextSequence) {
+        final List<RangeIndexConfigField> matching = new ArrayList<>(config.getFields(path));
+        // stable: fields that compare alike keep the order of the configuration
+        matching.sort(Comparator.comparing(OptimizeFieldPragma::changesComparison));
+        // a field passed over is only worth reporting if no other answers
+        final List<Runnable> declined = new ArrayList<>();
+        for (final RangeIndexConfigField field : matching) {
+            final RangeIndexConfigField answering = answeringOrNull(config, field, expression, contextSequence, declined);
+            if (answering != null) {
+                return answering;
+            }
+        }
+        declined.forEach(Runnable::run);
+        return null;
+    }
+
+    /**
+     * Whether the field compares something other than the text of a node, as it is or as XPath casts it to the type of
+     * the field.
+     */
+    private static boolean changesComparison(final RangeIndexConfigField field) {
+        return field.getTypeConverter() != null || Type.subTypeOf(field.getType(), Type.STRING)
+                && (!field.isCaseSensitive() || field.whitespaceTreatment() != XMLString.SUPPRESS_NONE);
+    }
+
+    /**
+     * The field itself if it can answer the comparison, or null if it cannot. A field compares in the
+     * collation of its configuration (one analyzer serves them all), by codepoint if it has none, or case-insensitively
+     * with {@code case="no"}, and through the configuration's filters if it has any; a comparison naming another
+     * collation is left to a lookup, which evaluates it as written.
+     */
+    private @Nullable RangeIndexConfigField answeringOrNull(final ComplexRangeIndexConfigElement config,
+            final RangeIndexConfigField field, final Expression expression, final Sequence contextSequence,
+            final List<Runnable> declined) {
+        if (!keyTypeAgrees(field, expression, contextSequence)) {
+            declined.add(() -> IndexKeyTyping.reportDeclined(expression, "Range index field " + field.getName()));
+            return null;
+        }
+        final GeneralComparison comparison = IndexCollation.namingCollation(expression);
+        if (comparison == null || IndexCollation.answers(comparison, contextSequence, config.getCollator(),
+                field.isCaseSensitive(), config.hasFilters(), RangeQueryRewriter.getOperator(expression))) {
+            return field;
+        }
+        declined.add(() -> IndexCollation.reportDeclined(expression, "Range index field " + field.getName()));
+        return null;
+    }
+
+    /**
+     * Whether a field compares in the type the comparison compares in, for the keys it has now. The field's lookup
+     * evaluates its key the same way, against the whole context.
+     *
+     * @param field the field that matches the predicate's path
+     * @param expression the predicate's expression
+     * @param contextSequence the context, to evaluate the key against
+     * @return true if the field may answer the comparison
+     */
+    private boolean keyTypeAgrees(final RangeIndexConfigField field, final Expression expression,
+            final Sequence contextSequence) {
+        final GeneralComparison comparison = RangeQueryRewriter.comparisonOf(expression);
+        if (comparison == null) {
+            return true;
+        }
+        try {
+            return IndexKeyTyping.answers(comparison.indexKeyKind(), field.getType(),
+                    Atomize.atomize(comparison.getRight().eval(contextSequence, null)));
+        } catch (final XPathException e) {
+            // the comparison reports the error when it is evaluated; the index is no reason to say so here
+            return false;
+        }
     }
 
     private @Nullable Expression getKeyArg(final Expression expression) {

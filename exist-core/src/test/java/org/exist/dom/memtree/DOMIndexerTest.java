@@ -21,13 +21,14 @@
  */
 package org.exist.dom.memtree;
 
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.util.Optional;
 import java.util.Properties;
 import javax.xml.transform.OutputKeys;
 
-import com.googlecode.junittoolbox.ParallelRunner;
 import org.exist.EXistException;
 
 import org.exist.collections.Collection;
@@ -49,20 +50,22 @@ import org.exist.xquery.XQuery;
 import org.exist.xquery.value.Item;
 import org.exist.xquery.value.Sequence;
 import org.exist.xquery.value.SequenceIterator;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.SAXException;
+import org.junit.jupiter.api.extension.RegisterExtension;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests the serializing of constructed in-memory fragments.
  * 
  * @author wolf
  */
-@RunWith(ParallelRunner.class)
+@Execution(ExecutionMode.CONCURRENT)
 public class DOMIndexerTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private final static String XML =
@@ -98,8 +101,8 @@ public class DOMIndexerTest {
         "return" +
         "   <result>{$a/title, $a/f:name, $a}</result>";
 
-    @Test
-    public void store() throws PermissionDeniedException, IOException, EXistException, SAXException, LockException, AuthenticationException {
+    @BeforeAll
+    static void store() throws PermissionDeniedException, IOException, EXistException, SAXException, LockException, AuthenticationException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager txnMgr = pool.getTransactionManager();
 
@@ -117,7 +120,7 @@ public class DOMIndexerTest {
     }
 
     @Test
-    public void xQuery() throws EXistException, PermissionDeniedException, SAXException, XPathException, IOException {
+    void xQuery() throws EXistException, PermissionDeniedException, SAXException, XPathException, IOException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final StringWriter out = new StringWriter()) {
@@ -133,7 +136,7 @@ public class DOMIndexerTest {
                 next.toSAX(broker, serializer, props);
             }
             serializer.endDocument();
-            out.toString();
+            assertTrue(out.toString().contains("Racing bike"), out.toString());
         }
     }
 }

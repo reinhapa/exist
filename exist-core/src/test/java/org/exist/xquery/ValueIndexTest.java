@@ -27,10 +27,9 @@ import java.nio.file.Path;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.xmldb.IndexQueryService;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.Resource;
 import org.xmldb.api.base.ResourceIterator;
@@ -40,16 +39,19 @@ import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XPathQueryService;
 import org.xmldb.api.modules.XUpdateQueryService;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author wolf
  */
 public class ValueIndexTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     protected static final String ITEMS_FILENAME = "items.xml";
@@ -101,16 +103,16 @@ public class ValueIndexTest {
     
     private Collection testCollection;
 
-    @Before
-    public void setUp() throws ClassNotFoundException, IllegalAccessException, InstantiationException, XMLDBException {
+    @BeforeEach
+    void setUp() throws ClassNotFoundException, IllegalAccessException, InstantiationException, XMLDBException {
         final CollectionManagementService service = existEmbeddedServer.getRoot()
                 .getService(CollectionManagementService.class);
         testCollection = service.createCollection("test");
         assertNotNull(testCollection);
     }
 
-    @After
-    public void tearDown() throws Exception {
+    @AfterEach
+    void tearDown() throws Exception {
         final CollectionManagementService service = existEmbeddedServer.getRoot()
                 .getService(CollectionManagementService.class);
         service.removeCollection("test");
@@ -126,14 +128,14 @@ public class ValueIndexTest {
 	}
 
     @Test
-    public void strings() throws XMLDBException, URISyntaxException {
+    void strings() throws XMLDBException, URISyntaxException {
         configureCollection(CONFIG_PATH);
         XPathQueryService service = storeXMLFileAndGetQueryService(ITEMS_FILENAME, ITEMS_FILE);
         queryResource(service, ITEMS_FILENAME, "//item[@id = 'i2']", 1);
         queryResource(service, ITEMS_FILENAME, "//item[name = 'Racing Bicycle']", 1);
         queryResource(service, ITEMS_FILENAME, "//item[name > 'Racing Bicycle']", 4);
         queryResource(service, ITEMS_FILENAME, "//item[itemno = 3]", 1);
-        queryResource(service, ITEMS_FILENAME, "//item[itemno eq 3]", 1);
+        assertValueComparisonFails(service, ITEMS_FILENAME, "//item[itemno eq 3]");
         ResourceSet result = queryResource(service, ITEMS_FILENAME, "for $i in //item[stock <= 10] return $i/itemno", 5);
         for (long i = 0; i < result.getSize(); i++) {
             Resource res = result.getResource(i);
@@ -142,18 +144,18 @@ public class ValueIndexTest {
         queryResource(service, ITEMS_FILENAME, "//item[stock > 20]", 1);
         queryResource(service, ITEMS_FILENAME, "declare namespace x=\"http://www.foo.com\"; //item[x:rating > 8.0]", 2);
         queryResource(service, ITEMS_FILENAME, "declare namespace xx=\"http://test.com\"; //item[@xx:test = 123]", 1);
-        queryResource(service, ITEMS_FILENAME, "declare namespace xx=\"http://test.com\"; //item[@xx:test eq 123]", 1);
+        assertValueComparisonFails(service, ITEMS_FILENAME, "declare namespace xx=\"http://test.com\"; //item[@xx:test eq 123]");
         queryResource(service, ITEMS_FILENAME, "//item[mixed = 'uneven']", 1);
         queryResource(service, ITEMS_FILENAME, "//item[mixed eq 'uneven']", 1);
         queryResource(service, ITEMS_FILENAME, "//item[mixed = 'external']", 1);
         queryResource(service, ITEMS_FILENAME, "//item[fn:matches(mixed, 'un.*')]", 2);
         queryResource(service, ITEMS_FILENAME, "//item[price/@specialprice = false()]", 2);
         queryResource(service, ITEMS_FILENAME, "//item[price/@specialprice = true()]", 1);
-        queryResource(service, ITEMS_FILENAME, "//item[price/@specialprice eq true()]", 1);
+        assertValueComparisonFails(service, ITEMS_FILENAME, "//item[price/@specialprice eq true()]");
     }
 
     @Test
-    public void strFunctions() throws XMLDBException {
+    void strFunctions() throws XMLDBException {
         configureCollection(CONFIG_PATH);
         XMLResource resource = testCollection.createResource("mondial-test.xml", XMLResource.class);
         resource.setContent(CITY);
@@ -182,18 +184,18 @@ public class ValueIndexTest {
         queryResource(service, "mondial-test.xml", "//city[matches(name, '^lin$', 'i')]", 0);
     }
 
-	/*
+    /*
      * Bugfix
      *
      * These following two tests were put in place to demonstrate bugs in how the index matching functions work,
      * as a precursor to a fix, which was committed 2/3/2010. The issue was that the 2nd parameter
-	 * to the string matching functions was incorrectly interpreted as a regex, which causd an exception
-	 * to be thrown if the string included characters that have special meaning in a regex, eg. '*' for contains.
-	 *
-	 * andrzej@chaeron.com
+     * to the string matching functions was incorrectly interpreted as a regex, which causd an exception
+     * to be thrown if the string included characters that have special meaning in a regex, eg. '*' for contains.
+     *
+     * andrzej@chaeron.com
      */
     @Test
-	public void pathIndexStringMatchingFunctions() throws XMLDBException {
+    void pathIndexStringMatchingFunctions() throws XMLDBException {
         configureCollection(CONFIG_PATH);
         XMLResource resource = testCollection.createResource( "mondial-test.xml", XMLResource.class );
         resource.setContent( CITY );
@@ -204,10 +206,10 @@ public class ValueIndexTest {
         queryResource(service, "mondial-test.xml", "//city[ starts-with( name, '^*' ) ]", 0);
         queryResource(service, "mondial-test.xml", "//city[ contains( name, '^*' ) ]", 0);
         queryResource(service, "mondial-test.xml", "//city[ ends-with( name, '^*' ) ]", 0);
-	}    
+	}
 
     @Test
-	public void pathIndexStringMatchingFunctions2() throws XMLDBException {
+    void pathIndexStringMatchingFunctions2() throws XMLDBException {
         configureCollection(CONFIG_PATH);
         XMLResource resource = testCollection.createResource( "mondial-test.xml", XMLResource.class );
         resource.setContent( CITY );
@@ -217,19 +219,19 @@ public class ValueIndexTest {
         queryResource(service, "mondial-test.xml", "//city[ starts-with( name, '(*' ) ]", 0);
         queryResource(service, "mondial-test.xml", "//city[ contains( name, '*' ) ]", 0);
         queryResource(service, "mondial-test.xml", "//city[ ends-with( name, '(*' ) ]", 0);
-	}    
+	}
 
-	/*
+    /*
      * Bugfix
      *
      * These following two tests were put in place to test a bug fix for QName matching functions, which was committed 2/19/2010. The issue was that the 2nd parameter
-	 * to the string matching functions was incorrectly interpreted as a regex, for QName indexes, which causd an exception
-	 * to be thrown if the string included characters that have special meaning in a regex, eg. '*' for contains.
-	 *
-	 * andrzej@chaeron.com
+     * to the string matching functions was incorrectly interpreted as a regex, for QName indexes, which causd an exception
+     * to be thrown if the string included characters that have special meaning in a regex, eg. '*' for contains.
+     *
+     * andrzej@chaeron.com
      */
     @Test
-	public void qnameIndexStringMatchingFunctions() throws XMLDBException {
+    void qnameIndexStringMatchingFunctions() throws XMLDBException {
         configureCollection( CONFIG_QNAME );
         XMLResource resource = testCollection.createResource( "mondial-test.xml", XMLResource.class );
         resource.setContent( CITY );
@@ -240,10 +242,10 @@ public class ValueIndexTest {
         queryResource(service, "mondial-test.xml", "//city[ starts-with( name, '^*' ) ]", 0);
         queryResource(service, "mondial-test.xml", "//city[ contains( name, '^*' ) ]", 0);
         queryResource(service, "mondial-test.xml", "//city[ ends-with( name, '^*' ) ]", 0);
-	}    
+	}
 
     @Test
-	public void qnameIndexStringMatchingFunctions2() throws XMLDBException {
+    void qnameIndexStringMatchingFunctions2() throws XMLDBException {
         configureCollection( CONFIG_QNAME );
         XMLResource resource = testCollection.createResource( "mondial-test.xml", XMLResource.class );
         resource.setContent( CITY );
@@ -253,10 +255,10 @@ public class ValueIndexTest {
         queryResource(service, "mondial-test.xml", "//city[ starts-with( name, '(*' ) ]", 0);
         queryResource(service, "mondial-test.xml", "//city[ contains( name, '*' ) ]", 0);
         queryResource(service, "mondial-test.xml", "//city[ ends-with( name, '(*' ) ]", 0);
-	}    
+	}
 
     @Test
-    public void strFunctionsQName() throws XMLDBException {
+    void strFunctionsQName() throws XMLDBException {
         configureCollection(CONFIG_QNAME);
         XMLResource resource = testCollection.createResource("mondial-test.xml", XMLResource.class);
         resource.setContent(CITY);
@@ -286,7 +288,7 @@ public class ValueIndexTest {
     }
 
     @Test
-    public void qnameIndex() throws XMLDBException, URISyntaxException {
+    void qnameIndex() throws XMLDBException, URISyntaxException {
         configureCollection(CONFIG_QNAME);
         XPathQueryService service = storeXMLFileAndGetQueryService(ITEMS_FILENAME, ITEMS_FILE);
         queryResource(service, ITEMS_FILENAME, "//((#exist:optimize#) { item[stock = 10] })", 1);
@@ -302,7 +304,7 @@ public class ValueIndexTest {
     }
 
     @Test
-    public void indexScan() throws XMLDBException, URISyntaxException {
+    void indexScan() throws XMLDBException, URISyntaxException {
         configureCollection(CONFIG_PATH);
         String queryBody =
             """
@@ -337,7 +339,7 @@ public class ValueIndexTest {
     }
 
     @Test
-    public void updates() throws Exception {
+    void updates() throws Exception {
         configureCollection(CONFIG_PATH);
         storeXMLFileAndGetQueryService(ITEMS_FILENAME, ITEMS_FILE);
         for (int i = 100; i <= 150; i++) {
@@ -359,17 +361,17 @@ public class ValueIndexTest {
             XPathQueryService query = testCollection.getService(XPathQueryService.class);
             XUpdateQueryService update = testCollection.getService(XUpdateQueryService.class);
             long mods = update.updateResource(ITEMS_FILENAME, append);
-            assertEquals(mods, 1);
+            assertEquals(1, mods);
             queryResource(query, ITEMS_FILENAME, "//item[price = 55.50]", 1);
             queryResource(query, ITEMS_FILENAME, "//item[@id = 'i" + i + "']",1);
             mods = update.updateResource(ITEMS_FILENAME, remove);
-            assertEquals(mods, 1);
+            assertEquals(1, mods);
             queryResource(query, ITEMS_FILENAME, "//item[itemno = " + i + "]", 0);
         }
     }
 
     @Test
-    public void updatesQName() throws Exception {
+    void updatesQName() throws Exception {
         configureCollection(CONFIG_QNAME);
         storeXMLFileAndGetQueryService(ITEMS_FILENAME, ITEMS_FILE);
         for (int i = 100; i <= 150; i++) {
@@ -391,14 +393,27 @@ public class ValueIndexTest {
             XPathQueryService query = testCollection.getService(XPathQueryService.class);
             XUpdateQueryService update = testCollection.getService(XUpdateQueryService.class);
             long mods = update.updateResource(ITEMS_FILENAME, append);
-            assertEquals(mods, 1);
+            assertEquals(1, mods);
             queryResource(query, ITEMS_FILENAME, "//((#exist:optimize#) { item[price = 55.50] })", 1);
             queryResource(query, ITEMS_FILENAME, "//((#exist:optimize#) { item[@id = 'i" + i + "']})",1);
             queryResource(query, ITEMS_FILENAME, "//((#exist:optimize#) { item[itemno = " + i + "] })", 1);
             mods = update.updateResource(ITEMS_FILENAME, remove);
-            assertEquals(mods, 1);
+            assertEquals(1, mods);
             queryResource(query, ITEMS_FILENAME, "//((#exist:optimize#) { item[itemno = " + i + "] })", 0);
         }
+    }
+
+    /**
+     * A value comparison compares the text as a string, so a number or a boolean as its key is a type error, with the
+     * index too.
+     *
+     * @param service the query service
+     * @param resource the name of the resource to query
+     * @param query a query with such a value comparison
+     */
+    private void assertValueComparisonFails(final XPathQueryService service, final String resource, final String query) {
+        final XMLDBException e = assertThrows(XMLDBException.class, () -> service.queryResource(resource, query));
+        assertTrue(e.getMessage().contains("XPTY0004"), e.getMessage());
     }
 
     protected ResourceSet queryResource(XPathQueryService service,
@@ -417,7 +432,7 @@ public class ValueIndexTest {
         if (message == null)
             assertEquals(expected, result.getSize());
         else
-            assertEquals(message, expected, result.getSize());
+            assertEquals(expected, result.getSize(), message);
         return result;
     }
 

@@ -41,20 +41,26 @@ import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.Item;
 import org.exist.xquery.value.Sequence;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 public class InspectModuleTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static final XmldbURI TEST_COLLECTION = XmldbURI.ROOT_COLLECTION_URI.append("test-inspectModule");
@@ -71,7 +77,7 @@ public class InspectModuleTest {
             declare function x:fun1() as xs:string {
               "hello from fun1"
             };
-            
+
             (:~
              : Some other description.
              :
@@ -83,7 +89,7 @@ public class InspectModuleTest {
             declare function x:fun2($one as xs:int, $two as xs:float) as xs:string {
               "hello from fun2"
             };
-            
+
             (:~
              : This is a multiline description and therefore
              : spans multiple
@@ -94,7 +100,7 @@ public class InspectModuleTest {
             declare function x:fun3() {
               "hello from fun3"
             };
-            
+
             (:~
              : An annotated function.
              :
@@ -103,16 +109,59 @@ public class InspectModuleTest {
             declare %public %x:path("/x/y/z") function x:fun4() {
               "hello from fun4"
             };
+
+            (:~
+             : Selects taxonomy[@type = "reign"] from the source.
+             : THIS SENTENCE MUST SURVIVE.
+             :)
+            declare function x:fun5() {
+              "hello from fun5"
+            };
+
+            (:~
+             : Costs 5 @ 3 dollars each. Write to info@exist-db.org for a quote@
+             :)
+            declare function x:fun6() {
+              "hello from fun6"
+            };
+
+            (:~
+             : A description before the tags.
+             :
+             : @param $one takes x/@attr as its value
+             : @return a result mentioning info@exist-db.org
+             :)
+            declare function x:fun7($one as xs:int) {
+              "hello from fun7"
+            };
+
+            (:~
+             : A description whose later lines open with an '@'.
+             : @home is where the heart is.
+             : @2024 was a good year.
+             : @exist-db.org is the domain.
+             :)
+            declare function x:fun8() {
+              "hello from fun8"
+            };
+
+            (:~
+             : Tags xqDoc defines still open a tag.
+             : @since 1.0
+             : @author Some One
+             :)
+            declare function x:fun9() {
+              "hello from fun9"
+            };
             """;
     private static final String MAIN_MODULE = """
             import module namespace inspect = "http://exist-db.org/xquery/inspection";
-            
+
             inspect:inspect-module(xs:anyURI("xmldb:exist://%s"))/function[@name eq "%s"]
             """;
 
-    @Ignore("https://github.com/eXist-db/exist/issues/1386")
     @Test
-    public void withAtSignInline() throws PermissionDeniedException, XPathException, EXistException {
+    void withAtSignInline() throws PermissionDeniedException, XPathException, EXistException {
         final String functionName = "x:fun1";
         final String expectedDescription = "Some description.";
         final String[] expectedAnnotations = {};
@@ -123,8 +172,48 @@ public class InspectModuleTest {
         assertInspection(functionName, expectedDescription, expectedParameters, expectedAnnotations, expectedAnnotationValues, expectedReturn);
     }
 
+    /** eXist-db/exist#1386: an '@' mid-prose must not truncate the description. */
     @Test
-    public void withParamsAndReturn() throws PermissionDeniedException, XPathException, EXistException {
+    void atSignInDescriptionDoesNotTruncate() throws PermissionDeniedException, XPathException, EXistException {
+        assertDescription("x:fun5",
+                "Selects taxonomy[@type = \"reign\"] from the source.\n THIS SENTENCE MUST SURVIVE.");
+    }
+
+    /** eXist-db/exist#1386: a bare '@', an email address, and a trailing '@' are all prose. */
+    @Test
+    void bareAtSignAndEmailInDescriptionSurvive() throws PermissionDeniedException, XPathException, EXistException {
+        assertDescription("x:fun6",
+                "Costs 5 @ 3 dollars each. Write to info@exist-db.org for a quote@");
+    }
+
+    /**
+     * eXist-db/exist#1386, raised in review: a line opening with an unrecognized '@word' is prose,
+     * not a tag. Previously such a line vanished from the description and reappeared as an element
+     * named after the word — including names XML does not permit, such as "2024".
+     */
+    @Test
+    void lineStartAtSignThatIsNotAnXQDocTagIsProse() throws PermissionDeniedException, XPathException, EXistException {
+        assertDescription("x:fun8",
+                "A description whose later lines open with an '@'.\n @home is where the heart is."
+                        + "\n @2024 was a good year.\n @exist-db.org is the domain.");
+    }
+
+    /** ...while the tags xqDoc does define still open a tag at line start. */
+    @Test
+    void lineStartXQDocTagsStillParseAsTags() throws PermissionDeniedException, XPathException, EXistException {
+        assertDescription("x:fun9", "Tags xqDoc defines still open a tag.");
+    }
+
+    /** eXist-db/exist#1386: tags still parse, and an '@' inside a tag's value survives too. */
+    @Test
+    void tagsStillParseWithAtSignsInTheirValues() throws PermissionDeniedException, XPathException, EXistException {
+        assertInspection("x:fun7", "A description before the tags.",
+                new String[]{ "takes x/@attr as its value" }, new String[]{}, new String[]{},
+                "a result mentioning info@exist-db.org");
+    }
+
+    @Test
+    void withParamsAndReturn() throws PermissionDeniedException, XPathException, EXistException {
         final String functionName = "x:fun2";
         final String expectedDescription = "Some other description.";
         final String[] expectedAnnotations = {};
@@ -136,7 +225,7 @@ public class InspectModuleTest {
     }
 
     @Test
-    public void multilineDescription() throws PermissionDeniedException, XPathException, EXistException {
+    void multilineDescription() throws PermissionDeniedException, XPathException, EXistException {
         final String functionName = "x:fun3";
         final String expectedDescription = "This is a multiline description and therefore\n spans multiple\n lines.";
         final String[] expectedAnnotations = {};
@@ -148,7 +237,7 @@ public class InspectModuleTest {
     }
 
     @Test
-    public void onAnnotatedFunction() throws PermissionDeniedException, XPathException, EXistException {
+    void onAnnotatedFunction() throws PermissionDeniedException, XPathException, EXistException {
         final String functionName = "x:fun4";
         final String expectedDescription = "An annotated function.";
         final String[] expectedAnnotations = { "public", "x:path" };
@@ -157,6 +246,32 @@ public class InspectModuleTest {
         final String expectedReturn = "another result";
 
         assertInspection(functionName, expectedDescription, expectedParameters, expectedAnnotations, expectedAnnotationValues, expectedReturn);
+    }
+
+    /**
+     * Asserts only the description of a function, for cases that declare no tags.
+     *
+     * @param functionName the function to inspect
+     * @param expectedDescription the description text expected to survive parsing
+     */
+    private static void assertDescription(final String functionName, final String expectedDescription)
+            throws XPathException, PermissionDeniedException, EXistException {
+        final BrokerPool pool = existEmbeddedServer.getBrokerPool();
+        final XQuery xqueryService = pool.getXQueryService();
+        try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
+             final Txn transaction = pool.getTransactionManager().beginTransaction()) {
+
+            final Sequence result = xqueryService.execute(broker,
+                    MAIN_MODULE.formatted(MODULE_LOAD_PATH, functionName), null);
+
+            assertEquals(1, result.getItemCount());
+            final Element function = (Element) result.itemAt(0);
+            final NodeList descriptions = function.getElementsByTagName("description");
+            assertEquals(1, descriptions.getLength());
+            assertEquals(expectedDescription, descriptions.item(0).getFirstChild().getNodeValue());
+
+            transaction.commit();
+        }
     }
 
     private static void assertInspection(
@@ -179,7 +294,7 @@ public class InspectModuleTest {
             assertNotNull(result);
             assertEquals(1, result.getItemCount());
             final Item item1 = result.itemAt(0);
-            assertTrue(item1 instanceof ElementImpl);
+            assertInstanceOf(ElementImpl.class, item1);
 
             final Element function = (Element)item1;
 
@@ -213,8 +328,8 @@ public class InspectModuleTest {
         }
     }
 
-    @BeforeClass
-    public static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
+    @BeforeAll
+    static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -228,8 +343,8 @@ public class InspectModuleTest {
         }
     }
 
-    @AfterClass
-    public static void teardown() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterAll
+    static void teardown() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
             final Txn transaction = pool.getTransactionManager().beginTransaction()) {

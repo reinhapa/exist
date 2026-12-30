@@ -22,14 +22,14 @@
 package org.exist.xquery;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Regression tests for issue #4255 — DynamicTypeCheck was comparing a DOM
@@ -41,18 +41,18 @@ import static org.junit.Assert.assertEquals;
  */
 public class IntersectElementReturnTypeTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer embedded =
             new ExistXmldbEmbeddedServer(false, true, true);
 
-    @BeforeClass
-    public static void store() throws XMLDBException {
+    @BeforeAll
+    static void store() throws XMLDBException {
         embedded.executeQuery(
                 "xmldb:store('/db', 'issue4255.xml', <root><x/><y/><z/></root>)");
     }
 
-    @AfterClass
-    public static void cleanup() throws XMLDBException {
+    @AfterAll
+    static void cleanup() throws XMLDBException {
         try {
             embedded.executeQuery("xmldb:remove('/db', 'issue4255.xml')");
         } catch (final XMLDBException ignored) {
@@ -60,7 +60,7 @@ public class IntersectElementReturnTypeTest {
     }
 
     @Test
-    public void persistentIntersectAgainstElementReturnType() throws XMLDBException {
+    void persistentIntersectAgainstElementReturnType() throws XMLDBException {
         final String query = """
                 declare function local:f() as element() {
                     let $root := doc('/db/issue4255.xml')/root
@@ -75,7 +75,7 @@ public class IntersectElementReturnTypeTest {
     }
 
     @Test
-    public void inMemoryIntersectAgainstElementReturnType() throws XMLDBException {
+    void inMemoryIntersectAgainstElementReturnType() throws XMLDBException {
         final String query = """
                 declare function local:f() as element() {
                     let $root := <root><x/><y/><z/></root>
@@ -90,7 +90,7 @@ public class IntersectElementReturnTypeTest {
     }
 
     @Test
-    public void persistentUnionAgainstElementReturnType() throws XMLDBException {
+    void persistentUnionAgainstElementReturnType() throws XMLDBException {
         // Sanity: same fix path should keep union working
         final String query = """
                 declare function local:f() as element()+ {
@@ -106,7 +106,7 @@ public class IntersectElementReturnTypeTest {
     }
 
     @Test
-    public void persistentExceptAgainstElementReturnType() throws XMLDBException {
+    void persistentExceptAgainstElementReturnType() throws XMLDBException {
         // Sanity: same fix path should keep except working
         final String query = """
                 declare function local:f() as element() {

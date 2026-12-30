@@ -38,6 +38,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import org.exist.xquery.*;
+import org.exist.xquery.Module;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -53,7 +54,7 @@ import java.util.regex.Pattern;
 import org.exist.xquery.modules.ModuleUtils;
 import org.exist.xquery.modules.ModuleUtils.ContextMapEntryModifier;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import static org.exist.xquery.FunctionDSL.functionDefs;
 
@@ -287,5 +288,10 @@ public class SQLModule extends AbstractInternalModule {
                 }
             }
         });
+    }
+
+    public static final class Factory implements ModuleFactory {
+        @Override public String getNamespaceURI() { return NAMESPACE_URI; }
+        @Override public Class<? extends Module> getModuleClass() { return SQLModule.class; }
     }
 }

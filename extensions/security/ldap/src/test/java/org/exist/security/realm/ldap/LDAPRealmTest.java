@@ -21,8 +21,6 @@
  */
 package org.exist.security.realm.ldap;
 
-import static org.junit.Assert.*;
-
 import java.io.InputStream;
 
 import org.exist.config.Configuration;
@@ -30,18 +28,19 @@ import org.exist.config.Configurator;
 import org.exist.security.AuthenticationException;
 import org.exist.security.Account;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.Ignore;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * @author <a href="mailto:shabanovd@gmail.com">Dmitriy Shabanov</a>
  *
  */
-public class LDAPRealmTest {
+class LDAPRealmTest {
 
 	private static String config = 
 		"<realm id=\"LDAP\">" +
@@ -52,31 +51,31 @@ public class LDAPRealmTest {
 		"</realm>";
 
 	private static LDAPRealm realm;
-	
-	/**
-	 * @throws java.lang.Exception
+
+    /**
+     * @throws java.lang.Exception
 	 */
-	@BeforeClass
-	public static void setUpBeforeClass() throws Exception {
+    @BeforeAll
+    static void setUpBeforeClass() throws Exception {
 		try (final InputStream is = UnsynchronizedByteArrayInputStream.builder().setByteArray(config.getBytes(UTF_8)).get()) {
 			Configuration config = Configurator.parse(is);
 			realm = new LDAPRealm(null, config);
 		}
 	}
 
-	/**
-	 * @throws java.lang.Exception
+    /**
+     * @throws java.lang.Exception
 	 */
-	@AfterClass
-	public static void tearDownAfterClass() {
+    @AfterAll
+    static void tearDownAfterClass() {
 	}
 
-	/**
-	 * Test method for {@link org.exist.security.realm.ldap.LDAPRealm#authenticate(java.lang.String, java.lang.Object)}.
-	 */
-	@Ignore("Requires external LDAP server")
-	@Test
-	public void testAuthenticate() {
+    /**
+     * Test method for {@link org.exist.security.realm.ldap.LDAPRealm#authenticate(java.lang.String, java.lang.Object)}.
+     */
+    @Disabled("Requires external LDAP server")
+    @Test
+    void testAuthenticate() {
 		Account account = null;
 		try {
 			account = realm.authenticate("admin", "passwd");

@@ -24,13 +24,19 @@ package org.exist.indexing.lucene;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.*;
+import java.util.function.Consumer;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.facet.FacetsConfig;
 import org.apache.lucene.queryparser.classic.QueryParserBase;
+import org.exist.EXistException;
 import org.exist.dom.QName;
+import org.exist.indexing.IndexConfigurationProblem;
+import org.exist.indexing.ReportsConfigurationProblems;
+import org.exist.storage.BrokerPool;
+import org.exist.storage.DBBroker;
 import org.exist.indexing.lucene.analyzers.NoDiacriticsStandardAnalyzer;
 import org.exist.storage.NodePath;
 import org.exist.storage.NodePath2;
@@ -41,9 +47,9 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
-public class LuceneConfig {
+public class LuceneConfig implements ReportsConfigurationProblems {
 
     public final static LuceneConfig DEFAULT_CONFIG = new LuceneConfig();
 
@@ -71,6 +77,9 @@ public class LuceneConfig {
     private Map<String, LuceneIndexConfig> namedIndexes = new TreeMap<>();
     
     private Map<String, FieldType> fieldTypes = new HashMap<>();
+
+    /** The dimension of each vector field name of this configuration, see {@link #checkVectorDimensions}. */
+    private Map<String, Integer> vectorDimensions = new HashMap<>();
     
     private Set<QName> inlineNodes = null;
     private Set<QName> ignoreNodes = null;
@@ -88,6 +97,14 @@ public class LuceneConfig {
 
     private List<ModuleImport> imports = null;
 
+    /** The index named in the problems this configuration reports. */
+    static final String PROBLEM_INDEX = "lucene";
+
+    private final List<IndexConfigurationProblem> problems = new ArrayList<>();
+
+    /** The pool whose brokers compile the expressions for a report, or null: the expressions are then not checked. */
+    private BrokerPool pool = null;
+
     protected FacetsConfig facetsConfig = new FacetsConfig();
 
     public LuceneConfig() {
@@ -95,6 +112,7 @@ public class LuceneConfig {
 
     public LuceneConfig(NodeList configNodes, Map<String, String> namespaces) throws DatabaseConfigurationException {
         parseConfig(configNodes, namespaces);
+        checkQueryTime();
     }
 
     /**
@@ -108,6 +126,7 @@ public class LuceneConfig {
     	this.wildcardPaths = other.wildcardPaths;
     	this.namedIndexes = other.namedIndexes;
     	this.fieldTypes = other.fieldTypes;
+    	this.vectorDimensions = other.vectorDimensions;
     	this.inlineNodes = other.inlineNodes;
     	this.ignoreNodes = other.ignoreNodes;
     	this.boost = other.boost;
@@ -116,6 +135,127 @@ public class LuceneConfig {
     	this.facetsConfig = other.facetsConfig;
     	this.imports = other.imports;
     	this.queryParser = other.queryParser;
+    	this.problems.addAll(other.problems);
+    	this.pool = other.pool;
+    }
+
+    /**
+     * @param pool the pool whose brokers compile field and facet expressions when the problems are asked for
+     */
+    void setBrokerPool(final BrokerPool pool) {
+        this.pool = pool;
+    }
+
+    @Override
+    public List<IndexConfigurationProblem> getConfigurationProblems() {
+        final List<IndexConfigurationProblem> all = new ArrayList<>(problems);
+        if (pool != null) {
+            try (final DBBroker broker = pool.getBroker()) {
+                forEachIndexConfig(idxConf -> {
+                    for (final AbstractFieldConfig fieldConfig : idxConf.getFacetsAndFields()) {
+                        all.addAll(fieldConfig.compileProblems(broker, describeField(fieldConfig)));
+                    }
+                });
+            } catch (final EXistException e) {
+                LOG.warn("The expressions of the lucene index could not be checked: {}", e.getMessage());
+            }
+        }
+        return all;
+    }
+
+    private void forEachIndexConfig(final Consumer<LuceneIndexConfig> action) {
+        final List<LuceneIndexConfig> all = new ArrayList<>(wildcardPaths);
+        paths.values().forEach(all::add);
+        for (final LuceneIndexConfig first : all) {
+            for (LuceneIndexConfig idxConf = first; idxConf != null; idxConf = idxConf.getNext()) {
+                action.accept(idxConf);
+            }
+        }
+    }
+
+    private static String describeField(final AbstractFieldConfig fieldConfig) {
+        if (fieldConfig instanceof LuceneFieldConfig field) {
+            return "field name=\"" + field.getName() + '"';
+        }
+        if (fieldConfig instanceof LuceneFacetConfig facet) {
+            return "facet dimension=\"" + facet.getDimension() + '"';
+        }
+        return "vector-field";
+    }
+
+    private void report(final IndexConfigurationProblem.Severity severity, final String definition, final String effect) {
+        problems.add(new IndexConfigurationProblem(severity, PROBLEM_INDEX, definition, null, effect));
+    }
+
+    /** Names what an element is, as a reader of the configuration finds it, such as {@code text qname="a"}. */
+    private static String describe(final Element element) {
+        final String name = element.getLocalName();
+        return switch (name == null ? "" : name) {
+            case INDEX_ELEMENT -> element.hasAttribute(LuceneIndexConfig.QNAME_ATTR)
+                    ? "text qname=\"" + element.getAttribute(LuceneIndexConfig.QNAME_ATTR) + '"'
+                    : "text match=\"" + element.getAttribute(LuceneIndexConfig.MATCH_ATTR) + '"';
+            case CONFIG_ROOT -> {
+                final String boostValue = element.getAttribute(BOOST_ATTRIB);
+                yield element.hasAttribute(BOOST_ATTRIB) && !isFloat(boostValue)
+                        ? "lucene boost=\"" + boostValue + '"'
+                        : "lucene vector-store=\"" + element.getAttribute(VECTOR_STORE) + '"';
+            }
+            case ANALYZER_ELEMENT -> element.hasAttribute("id")
+                    ? "analyzer id=\"" + element.getAttribute("id") + '"'
+                    : "analyzer class=\"" + element.getAttribute("class") + '"';
+            case PARSER_ELEMENT -> "parser class=\"" + element.getAttribute("class") + '"';
+            case MODULE_ELEMENT -> "module prefix=\"" + element.getAttribute(ATTR_MODULE_PREFIX) + '"';
+            case FIELD_TYPE_ELEMENT -> "fieldType id=\"" + element.getAttribute("id") + '"';
+            default -> name + " qname=\"" + element.getAttribute(LuceneIndexConfig.QNAME_ATTR) + '"';
+        };
+    }
+
+    private static boolean isFloat(final String value) {
+        try {
+            Float.parseFloat(value);
+            return true;
+        } catch (final NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /** What an element that cannot be read takes with it: a lucene element leaves out everything inside it. */
+    private static String omission(final Element element, final String reason) {
+        final StringBuilder effect = new StringBuilder("not indexed: ");
+        if (CONFIG_ROOT.equals(element.getLocalName())) {
+            effect.append("the whole lucene element is ignored, with");
+            final List<String> inside = new ArrayList<>();
+            for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
+                if (child.getNodeType() == Node.ELEMENT_NODE) {
+                    inside.add(describe((Element) child));
+                }
+            }
+            effect.append(inside.isEmpty() ? " nothing inside it" : " " + String.join(", ", inside));
+            effect.append(": ");
+        }
+        return effect.append(reason).toString();
+    }
+
+    /** What the queries do when a lookup they make does not find what is configured: the entries are written anyway. */
+    private void checkQueryTime() {
+        if (queryParser != null && !queryParser.isEmpty()) {
+            try {
+                Class.forName(queryParser);
+            } catch (final ClassNotFoundException e) {
+                report(IndexConfigurationProblem.Severity.WARNING, "parser class=\"" + queryParser + '"',
+                        "indexed, but queries use the default parser: the class is not found");
+            }
+        }
+        final String indexSuffix = ":index";
+        for (final LuceneIndexConfig idxConf : namedIndexes.values()) {
+            final String id = idxConf.getAnalyzerId();
+            if (id != null && id.endsWith(indexSuffix)
+                    && analyzers.getAnalyzerById(id.substring(0, id.length() - indexSuffix.length()) + ":query") == null) {
+                report(IndexConfigurationProblem.Severity.WARNING, idxConf.describe(),
+                        "indexed, but queries use the analyzer " + id + ": there is no "
+                                + id.substring(0, id.length() - indexSuffix.length()) + ":query");
+            }
+        }
     }
 
     /**
@@ -314,6 +454,21 @@ public class LuceneConfig {
         return paths.values();
     }
 
+    /**
+     * Returns every configured index head — qname paths, wildcard paths, and named indexes — for
+     * full introspection of the configured fields and facets (e.g. ft:fields). Each head may chain
+     * further configs via {@link LuceneIndexConfig#getNext()}.
+     *
+     * @return all configured index heads
+     */
+    public Collection<LuceneIndexConfig> getAllIndexConfigurations() {
+        // a named index is registered by its path too, so the paths hold every configuration once
+        final List<LuceneIndexConfig> all = new ArrayList<>(paths.size() + wildcardPaths.size());
+        all.addAll(paths.values());
+        all.addAll(wildcardPaths);
+        return all;
+    }
+
     public Analyzer getAnalyzer(QName qname) {
         if (qname == null) {
             return analyzers.getDefaultAnalyzer();
@@ -507,7 +662,7 @@ public class LuceneConfig {
                                 final String vs = elem.getAttribute(VECTOR_STORE).trim();
                                 if (!vs.isEmpty()) {
                                     if (VECTOR_STORE_LUCENE.equalsIgnoreCase(vs) || VECTOR_STORE_DB.equalsIgnoreCase(vs)) {
-                                        vectorStore = vs.toLowerCase();
+                                        vectorStore = vs.toLowerCase(Locale.ROOT);
                                     } else {
                                         throw new DatabaseConfigurationException("lucene vector-store must be 'lucene' or 'db', got: " + vs);
                                     }
@@ -516,7 +671,11 @@ public class LuceneConfig {
                                 break;
                             }
                             case ANALYZER_ELEMENT:
-                                analyzers.addAnalyzer((Element) node);
+                                final Element analyzerElement = (Element) node;
+                                analyzers.addAnalyzer(analyzerElement, (severity, reason) -> report(severity, describe(analyzerElement),
+                                        severity == IndexConfigurationProblem.Severity.ERROR
+                                                ? "not indexed: not registered, " + reason
+                                                : "indexed, but " + reason));
                                 break;
                             case PARSER_ELEMENT:
                                 queryParser = ((Element) node).getAttribute("class");
@@ -535,6 +694,7 @@ public class LuceneConfig {
                                 // found an index definition
                                 Element elem = (Element) node;
                                 LuceneIndexConfig config = new LuceneIndexConfig(this, elem, namespaces, analyzers, fieldTypes);
+                                checkVectorDimensions(config);
                                 // if it is a named index, add it to the namedIndexes map
                                 if (config.getName() != null) {
                                     namedIndexes.put(config.getName(), config);
@@ -576,9 +736,35 @@ public class LuceneConfig {
                     
                 } catch (DatabaseConfigurationException e) {
                     LOG.warn("Invalid lucene configuration element: {}", e.getMessage());
+                    report(IndexConfigurationProblem.Severity.ERROR, describe((Element) node), omission((Element) node, e.getMessage()));
 				}
             }
         }
+    }
+
+    /**
+     * A vector field name has one dimension in a collection's configuration. The same name at different dimensions
+     * in different collections is allowed, the query vector's dimension picks the space, but within one collection
+     * a second dimension would be a space no query vector reaches by mistake (385 for 384).
+     *
+     * @param config the index configuration just parsed
+     * @throws DatabaseConfigurationException if a vector field name is configured with two dimensions
+     */
+    private void checkVectorDimensions(final LuceneIndexConfig config) throws DatabaseConfigurationException {
+        final Map<String, Integer> found = new HashMap<>(vectorDimensions);
+        for (LuceneIndexConfig c = config; c != null; c = c.getNext()) {
+            for (final AbstractFieldConfig fc : c.getFacetsAndFields()) {
+                if (fc instanceof LuceneVectorFieldConfig vfc) {
+                    final Integer known = found.putIfAbsent(vfc.getName(), vfc.getDimension());
+                    if (known != null && known != vfc.getDimension()) {
+                        throw new DatabaseConfigurationException("vector-field '" + vfc.getName()
+                                + "' is configured with dimension " + known + " and with dimension " + vfc.getDimension()
+                                + " in one collection");
+                    }
+                }
+            }
+        }
+        vectorDimensions.putAll(found);
     }
 
     private class PathIterator implements Iterator<LuceneIndexConfig> {

@@ -21,7 +21,6 @@
  */
 package org.exist.http.urlrewrite;
 
-import org.exist.http.urlrewrite.XQueryURLRewrite.RequestWrapper;
 import org.w3c.dom.Element;
 
 import jakarta.servlet.RequestDispatcher;
@@ -32,10 +31,13 @@ import jakarta.servlet.http.HttpServletRequest;
 public class PathForward extends Forward {
     private final ServletConfig filterConfig;
     private String servletName;
+    private final boolean optional;
 
     public PathForward(final ServletConfig filterConfig, final Element config, final String uri) throws ServletException {
         super(config, uri);
         this.filterConfig = filterConfig;
+        final String optionalAttribute = config.getAttribute("optional");
+        this.optional = "true".equals(optionalAttribute) || "yes".equals(optionalAttribute);
         final String url = config.getAttribute("url");
         servletName = config.getAttribute("servlet");
         if (servletName.isEmpty()) {
@@ -53,10 +55,16 @@ public class PathForward extends Forward {
         super(other);
         this.filterConfig = other.filterConfig;
         this.servletName = other.servletName;
+        this.optional = other.optional;
     }
 
     @Override
-    protected void setAbsolutePath(final RequestWrapper request) {
+    protected boolean isOptional() {
+        return optional;
+    }
+
+    @Override
+    protected void setAbsolutePath(final ControllerRequestWrapper request) {
         request.setPaths(target, servletName);
     }
 

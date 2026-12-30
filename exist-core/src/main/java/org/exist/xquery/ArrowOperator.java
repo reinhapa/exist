@@ -32,13 +32,14 @@ import org.exist.xquery.value.Type;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Implements the XQuery 3.1 arrow operator.
  *
  * @author wolf
  */
-public class ArrowOperator extends AbstractExpression {
+public class ArrowOperator extends AbstractExpression implements Operands {
 
     private QName qname = null;
     private Expression leftExpr;
@@ -155,8 +156,7 @@ public class ArrowOperator extends AbstractExpression {
             throw new XPathException(this, ErrorCodes.XPTY0004,
                 "Type error: expected function, got " + Type.getTypeName(item0.getType()));
         }
-        final FunctionReference fref = (FunctionReference) item0;
-        try {
+        try (final FunctionReference fref = (FunctionReference) item0) {
             final List<Expression> fparams = new ArrayList<>(parameters.size() + 1);
             fparams.add(new ContextParam(context, leftValue));
             fparams.addAll(parameters);
@@ -167,8 +167,6 @@ public class ArrowOperator extends AbstractExpression {
             fref.analyze(new AnalyzeContextInfo(cachedContextInfo));
             // Evaluate the function
             return fref.eval(null);
-        } finally {
-            fref.close();
         }
     }
 
@@ -199,6 +197,18 @@ public class ArrowOperator extends AbstractExpression {
             parameters.get(i).dump(dumper);
         }
         dumper.display(')');
+    }
+
+    @Override
+    public void forEachOperand(final Consumer<Expression> action) {
+        if (namedCall != null) {
+            // namedCall owns leftExpr and parameters as its arguments: listed next to it, they would be asked twice, and
+            // the time would double with every arrow of a chain.
+            Operands.each(action, namedCall);
+            return;
+        }
+        Operands.each(action, leftExpr, funcSpec);
+        Operands.each(action, parameters);
     }
 
     @Override

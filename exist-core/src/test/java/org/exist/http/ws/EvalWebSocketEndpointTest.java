@@ -35,17 +35,21 @@ import org.exist.security.internal.aider.UserAider;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.DBBroker;
 import org.exist.storage.txn.Txn;
+import org.exist.security.Submission;
 import org.exist.test.ExistWebServer;
 import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
-
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import jakarta.websocket.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -57,8 +61,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.Assert.*;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * Integration tests for the /ws/eval WebSocket endpoint.
@@ -86,12 +89,12 @@ public class EvalWebSocketEndpointTest {
             };
             """;
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer =
             new ExistWebServer(true, false, true, true);
 
-    @BeforeClass
-    public static void storeTestModule() throws Exception {
+    @BeforeAll
+    static void storeTestModule() throws Exception {
         final BrokerPool pool = BrokerPool.getInstance();
         final SecurityManager securityManager = pool.getSecurityManager();
         try (final DBBroker broker = pool.get(Optional.of(securityManager.getSystemSubject()));
@@ -115,8 +118,8 @@ public class EvalWebSocketEndpointTest {
         }
     }
 
-    @AfterClass
-    public static void cleanupTestModule() throws Exception {
+    @AfterAll
+    static void cleanupTestModule() throws Exception {
         final BrokerPool pool = BrokerPool.getInstance();
         final SecurityManager securityManager = pool.getSecurityManager();
         try (final DBBroker broker = pool.get(Optional.of(securityManager.getSystemSubject()));
@@ -190,8 +193,85 @@ public class EvalWebSocketEndpointTest {
         return result;
     }
 
+    /**
+     * Who may submit an XQuery is configured for the database, and the endpoint follows it: guest
+     * has credentials, but is refused unless everybody may submit.
+     */
     @Test
-    public void simpleEval() throws Exception {
+    void guestIsRefusedUnlessEverybodyMaySubmit() throws Exception {
+        final org.exist.util.Configuration configuration = BrokerPool.getInstance().getConfiguration();
+        final Object configured = configuration.getProperty(Submission.PROPERTY_XQUERY_SUBMISSION);
+        try {
+            configuration.setProperty(Submission.PROPERTY_XQUERY_SUBMISSION, Submission.AUTHENTICATED);
+            assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY, closeCodeAfterEval("guest", "guest"));
+            assertNull(closeCodeAfterEval("admin", ""), "A user who is logged in may submit");
+
+            configuration.setProperty(Submission.PROPERTY_XQUERY_SUBMISSION, Submission.DISABLED);
+            assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY, closeCodeAfterEval("admin", ""));
+
+            configuration.setProperty(Submission.PROPERTY_XQUERY_SUBMISSION, Submission.ENABLED);
+            assertNull(closeCodeAfterEval("guest", "guest"), "Everybody may submit");
+        } finally {
+            configuration.setProperty(Submission.PROPERTY_XQUERY_SUBMISSION, configured);
+        }
+    }
+
+    /**
+     * Open a session, submit a query, and wait for its result or for the server to close the session.
+     *
+     * @return the code the server closed the session with, or null if the query was answered
+     */
+    private CloseReason.CloseCode closeCodeAfterEval(final String username, final String password) throws Exception {
+        final CountDownLatch done = new CountDownLatch(1);
+        final AtomicReference<CloseReason.CloseCode> closeCode = new AtomicReference<>();
+        final AtomicBoolean answered = new AtomicBoolean();
+
+        final WebSocketContainer container = ContainerProvider.getWebSocketContainer();
+        final Session session = container.connectToServer(new Endpoint() {
+            @Override
+            public void onOpen(final Session session, final EndpointConfig config) {
+                session.addMessageHandler(new MessageHandler.Whole<String>() {
+                    @Override
+                    public void onMessage(final String message) {
+                        try {
+                            final Map<String, Object> parsed = parseJson(message);
+                            if ("result".equals(parsed.get("type")) && Boolean.FALSE.equals(parsed.get("more"))) {
+                                answered.set(true);
+                                done.countDown();
+                            }
+                        } catch (final IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onClose(final Session session, final CloseReason reason) {
+                closeCode.compareAndSet(null, reason.getCloseCode());
+                done.countDown();
+            }
+        }, createAuthConfig(username, password), getWsUri());
+
+        try {
+            try {
+                session.getBasicRemote().sendText(
+                        """
+                                {"action":"eval","id":"q-1","query":"1 + 1"}""");
+            } catch (final IOException | IllegalStateException e) {
+                // the server has closed the session already
+            }
+            assertTrue(done.await(5, TimeUnit.SECONDS), "Should be answered or closed within 5s");
+            return answered.get() ? null : closeCode.get();
+        } finally {
+            if (session.isOpen()) {
+                session.close();
+            }
+        }
+    }
+
+    @Test
+    void simpleEval() throws Exception {
         final CountDownLatch resultLatch = new CountDownLatch(1);
         final AtomicReference<String> resultData = new AtomicReference<>();
         final List<String> allMessages = new CopyOnWriteArrayList<>();
@@ -221,20 +301,21 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-1\",\"query\":\"1 + 1\"}");
+                    """
+                            {"action":"eval","id":"q-1","query":"1 + 1"}""");
 
-            assertTrue("Should receive result within 5s", resultLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(resultLatch.await(5, TimeUnit.SECONDS), "Should receive result within 5s");
             assertEquals("2", resultData.get());
 
             // Should have received at least one progress message and one result
-            assertTrue("Should have multiple messages", allMessages.size() >= 2);
+            assertTrue(allMessages.size() >= 2, "Should have multiple messages");
         } finally {
             session.close();
         }
     }
 
     @Test
-    public void evalWithVariables() throws Exception {
+    void evalWithVariables() throws Exception {
         final CountDownLatch doneLatch = new CountDownLatch(1);
         final AtomicReference<String> resultData = new AtomicReference<>();
         final AtomicReference<String> errorData = new AtomicReference<>();
@@ -266,12 +347,13 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-2\"," +
-                    "\"query\":\"declare variable $x external; xs:integer($x) * 2\"," +
-                    "\"variables\":{\"x\":\"21\"}}");
+                    """
+                            {"action":"eval","id":"q-2",\
+                            "query":"declare variable $x external; xs:integer($x) * 2",\
+                            "variables":{"x":"21"}}""");
 
-            assertTrue("Should receive response within 5s", doneLatch.await(5, TimeUnit.SECONDS));
-            assertNull("Should not have error: " + errorData.get(), errorData.get());
+            assertTrue(doneLatch.await(5, TimeUnit.SECONDS), "Should receive response within 5s");
+            assertNull(errorData.get(), "Should not have error: " + errorData.get());
             assertEquals("42", resultData.get());
         } finally {
             session.close();
@@ -279,7 +361,7 @@ public class EvalWebSocketEndpointTest {
     }
 
     @Test
-    public void compileError() throws Exception {
+    void compileError() throws Exception {
         final CountDownLatch errorLatch = new CountDownLatch(1);
         final AtomicReference<Map<String, Object>> errorMsg = new AtomicReference<>();
 
@@ -306,9 +388,10 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-3\",\"query\":\"let $x := retrun\"}");
+                    """
+                            {"action":"eval","id":"q-3","query":"let $x := retrun"}""");
 
-            assertTrue("Should receive error within 5s", errorLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(errorLatch.await(5, TimeUnit.SECONDS), "Should receive error within 5s");
             final Map<String, Object> error = errorMsg.get();
             assertNotNull(error.get("message"));
             assertEquals("q-3", error.get("id"));
@@ -318,7 +401,7 @@ public class EvalWebSocketEndpointTest {
     }
 
     @Test
-    public void compileAction() throws Exception {
+    void compileAction() throws Exception {
         final CountDownLatch compileLatch = new CountDownLatch(1);
         final AtomicReference<Map<String, Object>> compileMsg = new AtomicReference<>();
 
@@ -346,10 +429,11 @@ public class EvalWebSocketEndpointTest {
         try {
             // Valid query
             session.getBasicRemote().sendText(
-                    "{\"action\":\"compile\",\"id\":\"c-1\",\"query\":\"1 + 1\"}");
+                    """
+                            {"action":"compile","id":"c-1","query":"1 + 1"}""");
 
-            assertTrue("Should receive compile result within 5s",
-                    compileLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(compileLatch.await(5, TimeUnit.SECONDS),
+                    "Should receive compile result within 5s");
             assertEquals(true, compileMsg.get().get("success"));
         } finally {
             session.close();
@@ -357,7 +441,7 @@ public class EvalWebSocketEndpointTest {
     }
 
     @Test
-    public void compileActionWithError() throws Exception {
+    void compileActionWithError() throws Exception {
         final CountDownLatch compileLatch = new CountDownLatch(1);
         final AtomicReference<Map<String, Object>> compileMsg = new AtomicReference<>();
 
@@ -384,10 +468,11 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"compile\",\"id\":\"c-2\",\"query\":\"let $x := retrun\"}");
+                    """
+                            {"action":"compile","id":"c-2","query":"let $x := retrun"}""");
 
-            assertTrue("Should receive compile result within 5s",
-                    compileLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(compileLatch.await(5, TimeUnit.SECONDS),
+                    "Should receive compile result within 5s");
             assertEquals(false, compileMsg.get().get("success"));
             assertEquals("c-2", compileMsg.get().get("id"));
         } finally {
@@ -396,7 +481,7 @@ public class EvalWebSocketEndpointTest {
     }
 
     @Test
-    public void streamingResults() throws Exception {
+    void streamingResults() throws Exception {
         final List<Map<String, Object>> resultChunks = new CopyOnWriteArrayList<>();
         final CountDownLatch finalLatch = new CountDownLatch(1);
 
@@ -426,33 +511,34 @@ public class EvalWebSocketEndpointTest {
         try {
             // Generate 500 items with chunk-size 100 → expect 5 chunks
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-5\"," +
-                    "\"query\":\"1 to 500\"," +
-                    "\"chunk-size\":100,\"streaming\":true}");
+                    """
+                            {"action":"eval","id":"q-5",\
+                            "query":"1 to 500",\
+                            "chunk-size":100,"streaming":true}""");
 
-            assertTrue("Should receive all chunks within 10s",
-                    finalLatch.await(10, TimeUnit.SECONDS));
+            assertTrue(finalLatch.await(10, TimeUnit.SECONDS),
+                    "Should receive all chunks within 10s");
 
-            assertEquals("Should have 5 result chunks", 5, resultChunks.size());
+            assertEquals(5, resultChunks.size(), "Should have 5 result chunks");
 
             // First 4 chunks should have more=true
             for (int i = 0; i < 4; i++) {
-                assertEquals("Chunk " + i + " should have more=true",
-                        true, resultChunks.get(i).get("more"));
+                assertEquals(true,
+                        resultChunks.get(i).get("more"), "Chunk " + i + " should have more=true");
             }
             // Last chunk should have more=false
             assertEquals(false, resultChunks.get(4).get("more"));
 
             // Last chunk should have timing
-            assertNotNull("Last chunk should have timing",
-                    resultChunks.get(4).get("timing"));
+            assertNotNull(resultChunks.get(4).get("timing"),
+                    "Last chunk should have timing");
         } finally {
             session.close();
         }
     }
 
     @Test
-    public void cancellation() throws Exception {
+    void cancellation() throws Exception {
         final CountDownLatch cancelledLatch = new CountDownLatch(1);
         final AtomicReference<Map<String, Object>> cancelledMsg = new AtomicReference<>();
         final CountDownLatch progressLatch = new CountDownLatch(1);
@@ -492,15 +578,16 @@ public class EvalWebSocketEndpointTest {
                     "\"max-execution-time\":" + CANCEL_MAX_EXECUTION_MS + "}");
 
             // Wait for the server to confirm the query is executing before cancelling.
-            assertTrue("Query should start executing within 10s",
-                    progressLatch.await(10, TimeUnit.SECONDS));
+            assertTrue(progressLatch.await(10, TimeUnit.SECONDS),
+                    "Query should start executing within 10s");
 
             session.getBasicRemote().sendText(
-                    "{\"action\":\"cancel\",\"id\":\"q-cancel\"}");
+                    """
+                            {"action":"cancel","id":"q-cancel"}""");
 
             // Await longer than max-execution-time so the watchdog safety net can fire on slow CI.
-            assertTrue("Should receive cancelled/error within " + CANCEL_AWAIT_SEC + "s",
-                    cancelledLatch.await(CANCEL_AWAIT_SEC, TimeUnit.SECONDS));
+            assertTrue(cancelledLatch.await(CANCEL_AWAIT_SEC, TimeUnit.SECONDS),
+                    "Should receive cancelled/error within " + CANCEL_AWAIT_SEC + "s");
             assertEquals("q-cancel", cancelledMsg.get().get("id"));
         } finally {
             session.close();
@@ -508,7 +595,7 @@ public class EvalWebSocketEndpointTest {
     }
 
     @Test
-    public void timing() throws Exception {
+    void timing() throws Exception {
         final CountDownLatch resultLatch = new CountDownLatch(1);
         final AtomicReference<Map<String, Object>> resultMsg = new AtomicReference<>();
 
@@ -536,17 +623,18 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-timing\",\"query\":\"1 to 100\"}");
+                    """
+                            {"action":"eval","id":"q-timing","query":"1 to 100"}""");
 
-            assertTrue("Should receive result within 5s", resultLatch.await(5, TimeUnit.SECONDS));
-            assertNotNull("Should have timing object", resultMsg.get().get("timing"));
+            assertTrue(resultLatch.await(5, TimeUnit.SECONDS), "Should receive result within 5s");
+            assertNotNull(resultMsg.get().get("timing"), "Should have timing object");
         } finally {
             session.close();
         }
     }
 
     @Test
-    public void progressReporting() throws Exception {
+    void progressReporting() throws Exception {
         final List<Map<String, Object>> progressMessages = new CopyOnWriteArrayList<>();
         final CountDownLatch doneLatch = new CountDownLatch(1);
 
@@ -575,22 +663,23 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-prog\",\"query\":\"1 to 100\"}");
+                    """
+                            {"action":"eval","id":"q-prog","query":"1 to 100"}""");
 
-            assertTrue("Should complete within 5s", doneLatch.await(5, TimeUnit.SECONDS));
-            assertFalse("Should have at least one progress message",
-                    progressMessages.isEmpty());
+            assertTrue(doneLatch.await(5, TimeUnit.SECONDS), "Should complete within 5s");
+            assertFalse(progressMessages.isEmpty(),
+                    "Should have at least one progress message");
 
             // Should have parsing and/or evaluating phases
-            assertTrue("Should have phase field",
-                    progressMessages.stream().allMatch(m -> m.containsKey("phase")));
+            assertTrue(progressMessages.stream().allMatch(m -> m.containsKey("phase")),
+                    "Should have phase field");
         } finally {
             session.close();
         }
     }
 
     @Test
-    public void serializationOptions() throws Exception {
+    void serializationOptions() throws Exception {
         final CountDownLatch resultLatch = new CountDownLatch(1);
         final AtomicReference<String> resultData = new AtomicReference<>();
 
@@ -618,21 +707,22 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-ser\"," +
-                    "\"query\":\"<root><item>1</item></root>\"," +
-                    "\"serialization\":{\"method\":\"adaptive\"}}");
+                    """
+                            {"action":"eval","id":"q-ser",\
+                            "query":"<root><item>1</item></root>",\
+                            "serialization":{"method":"adaptive"}}""");
 
-            assertTrue("Should receive result within 5s", resultLatch.await(5, TimeUnit.SECONDS));
-            assertNotNull("Should have result data", resultData.get());
+            assertTrue(resultLatch.await(5, TimeUnit.SECONDS), "Should receive result within 5s");
+            assertNotNull(resultData.get(), "Should have result data");
             // Adaptive serialization wraps elements in their XML representation
-            assertTrue("Result should contain XML", resultData.get().contains("<root>"));
+            assertTrue(resultData.get().contains("<root>"), "Result should contain XML");
         } finally {
             session.close();
         }
     }
 
     @Test
-    public void maxExecutionTime() throws Exception {
+    void maxExecutionTime() throws Exception {
         final CountDownLatch errorLatch = new CountDownLatch(1);
         final AtomicReference<Map<String, Object>> errorMsg = new AtomicReference<>();
 
@@ -665,8 +755,8 @@ public class EvalWebSocketEndpointTest {
                     "\"max-execution-time\":" + TIMEOUT_MAX_EXECUTION_MS + "}");
 
             final long errorWaitMs = TIMEOUT_MAX_EXECUTION_MS + TIMEOUT_AWAIT_SLACK_MS;
-            assertTrue("Should receive timeout response within " + errorWaitMs + "ms",
-                    errorLatch.await(errorWaitMs, TimeUnit.MILLISECONDS));
+            assertTrue(errorLatch.await(errorWaitMs, TimeUnit.MILLISECONDS),
+                    "Should receive timeout response within " + errorWaitMs + "ms");
             assertEquals("q-timeout", errorMsg.get().get("id"));
         } finally {
             session.close();
@@ -674,7 +764,7 @@ public class EvalWebSocketEndpointTest {
     }
 
     @Test
-    public void invalidMessage() throws Exception {
+    void invalidMessage() throws Exception {
         final CountDownLatch errorLatch = new CountDownLatch(1);
 
         final WebSocketContainer container = ContainerProvider.getWebSocketContainer();
@@ -700,14 +790,14 @@ public class EvalWebSocketEndpointTest {
         try {
             session.getBasicRemote().sendText("not valid json{{{");
 
-            assertTrue("Should receive error within 5s", errorLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(errorLatch.await(5, TimeUnit.SECONDS), "Should receive error within 5s");
         } finally {
             session.close();
         }
     }
 
     @Test
-    public void missingQuery() throws Exception {
+    void missingQuery() throws Exception {
         final CountDownLatch errorLatch = new CountDownLatch(1);
 
         final WebSocketContainer container = ContainerProvider.getWebSocketContainer();
@@ -732,9 +822,10 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-noquery\"}");
+                    """
+                            {"action":"eval","id":"q-noquery"}""");
 
-            assertTrue("Should receive error within 5s", errorLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(errorLatch.await(5, TimeUnit.SECONDS), "Should receive error within 5s");
         } finally {
             session.close();
         }
@@ -746,7 +837,7 @@ public class EvalWebSocketEndpointTest {
      * Two eval actions on the same connection should produce independent results.
      */
     @Test
-    public void concurrentQueries() throws Exception {
+    void concurrentQueries() throws Exception {
         final CountDownLatch doneLatch = new CountDownLatch(2);
         final Map<String, String> results = new ConcurrentHashMap<>();
 
@@ -776,12 +867,14 @@ public class EvalWebSocketEndpointTest {
         try {
             // Fire two queries concurrently on the same connection
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"conc-1\",\"query\":\"2 + 3\"}");
+                    """
+                            {"action":"eval","id":"conc-1","query":"2 + 3"}""");
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"conc-2\",\"query\":\"10 * 7\"}");
+                    """
+                            {"action":"eval","id":"conc-2","query":"10 * 7"}""");
 
-            assertTrue("Both queries should complete within 5s",
-                    doneLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(doneLatch.await(5, TimeUnit.SECONDS),
+                    "Both queries should complete within 5s");
             assertEquals("5", results.get("conc-1"));
             assertEquals("70", results.get("conc-2"));
         } finally {
@@ -793,7 +886,7 @@ public class EvalWebSocketEndpointTest {
      * Stream 100K+ items and verify chunk count.
      */
     @Test
-    public void largeResultStreaming() throws Exception {
+    void largeResultStreaming() throws Exception {
         final int totalItems = 100000;
         final int chunkSize = 1000;
         final int expectedChunks = totalItems / chunkSize; // 100
@@ -829,18 +922,18 @@ public class EvalWebSocketEndpointTest {
                     "\"query\":\"1 to " + totalItems + "\"," +
                     "\"chunk-size\":" + chunkSize + ",\"streaming\":true}");
 
-            assertTrue("Should receive all chunks within 60s",
-                    finalLatch.await(60, TimeUnit.SECONDS));
+            assertTrue(finalLatch.await(60, TimeUnit.SECONDS),
+                    "Should receive all chunks within 60s");
 
-            assertEquals("Should have " + expectedChunks + " result chunks",
-                    expectedChunks, resultChunks.size());
+            assertEquals(expectedChunks,
+                    resultChunks.size(), "Should have " + expectedChunks + " result chunks");
 
             // Last chunk should have timing and items
             final Map<String, Object> lastChunk = resultChunks.get(resultChunks.size() - 1);
             assertEquals(false, lastChunk.get("more"));
-            assertNotNull("Last chunk should have timing", lastChunk.get("timing"));
-            assertEquals("Total items should be " + totalItems,
-                    (long) totalItems, lastChunk.get("items"));
+            assertNotNull(lastChunk.get("timing"), "Last chunk should have timing");
+            assertEquals((long) totalItems,
+                    lastChunk.get("items"), "Total items should be " + totalItems);
         } finally {
             session.close();
         }
@@ -850,7 +943,7 @@ public class EvalWebSocketEndpointTest {
      * xs:base64Binary result should serialize without error.
      */
     @Test
-    public void binaryResultHandling() throws Exception {
+    void binaryResultHandling() throws Exception {
         final CountDownLatch doneLatch = new CountDownLatch(1);
         final AtomicReference<String> resultData = new AtomicReference<>();
         final AtomicReference<String> errorData = new AtomicReference<>();
@@ -883,14 +976,15 @@ public class EvalWebSocketEndpointTest {
         try {
             // xs:base64Binary('SGVsbG8=') is base64 for "Hello"
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-bin\"," +
-                    "\"query\":\"xs:base64Binary('SGVsbG8=')\"}");
+                    """
+                            {"action":"eval","id":"q-bin",\
+                            "query":"xs:base64Binary('SGVsbG8=')"}""");
 
-            assertTrue("Should receive response within 5s", doneLatch.await(5, TimeUnit.SECONDS));
-            assertNull("Should not have error: " + errorData.get(), errorData.get());
-            assertNotNull("Should have result data", resultData.get());
-            assertTrue("Result should contain base64 data",
-                    resultData.get().contains("SGVsbG8="));
+            assertTrue(doneLatch.await(5, TimeUnit.SECONDS), "Should receive response within 5s");
+            assertNull(errorData.get(), "Should not have error: " + errorData.get());
+            assertNotNull(resultData.get(), "Should have result data");
+            assertTrue(resultData.get().contains("SGVsbG8="),
+                    "Result should contain base64 data");
         } finally {
             session.close();
         }
@@ -900,7 +994,7 @@ public class EvalWebSocketEndpointTest {
      * Map and array results should serialize with adaptive method.
      */
     @Test
-    public void mapArrayResultSerialization() throws Exception {
+    void mapArrayResultSerialization() throws Exception {
         final CountDownLatch doneLatch = new CountDownLatch(1);
         final AtomicReference<String> resultData = new AtomicReference<>();
         final AtomicReference<String> errorData = new AtomicReference<>();
@@ -932,16 +1026,17 @@ public class EvalWebSocketEndpointTest {
 
         try {
             session.getBasicRemote().sendText(
-                    "{\"action\":\"eval\",\"id\":\"q-map\"," +
-                    "\"query\":\"map { 'key': 'value', 'nums': [1, 2, 3] }\"," +
-                    "\"serialization\":{\"method\":\"adaptive\"}}");
+                    """
+                            {"action":"eval","id":"q-map",\
+                            "query":"map { 'key': 'value', 'nums': [1, 2, 3] }",\
+                            "serialization":{"method":"adaptive"}}""");
 
-            assertTrue("Should receive response within 5s", doneLatch.await(5, TimeUnit.SECONDS));
-            assertNull("Should not have error: " + errorData.get(), errorData.get());
-            assertNotNull("Should have result data", resultData.get());
+            assertTrue(doneLatch.await(5, TimeUnit.SECONDS), "Should receive response within 5s");
+            assertNull(errorData.get(), "Should not have error: " + errorData.get());
+            assertNotNull(resultData.get(), "Should have result data");
             // Adaptive serialization of maps uses {"key":"value",...} format
-            assertTrue("Result should contain key",
-                    resultData.get().contains("key"));
+            assertTrue(resultData.get().contains("key"),
+                    "Result should contain key");
         } finally {
             session.close();
         }
@@ -951,7 +1046,7 @@ public class EvalWebSocketEndpointTest {
      * Query that imports a module stored in the database via module-load-path.
      */
     @Test
-    public void moduleLoadPath() throws Exception {
+    void moduleLoadPath() throws Exception {
         final CountDownLatch doneLatch = new CountDownLatch(1);
         final AtomicReference<String> resultData = new AtomicReference<>();
         final AtomicReference<String> errorData = new AtomicReference<>();
@@ -990,8 +1085,8 @@ public class EvalWebSocketEndpointTest {
                     "\"query\":\"" + escapeJson(query) + "\"," +
                     "\"module-load-path\":\"" + TEST_COLLECTION + "\"}");
 
-            assertTrue("Should receive response within 5s", doneLatch.await(5, TimeUnit.SECONDS));
-            assertNull("Should not have error: " + errorData.get(), errorData.get());
+            assertTrue(doneLatch.await(5, TimeUnit.SECONDS), "Should receive response within 5s");
+            assertNull(errorData.get(), "Should not have error: " + errorData.get());
             assertEquals("Hello, World!", resultData.get());
         } finally {
             session.close();
@@ -1003,7 +1098,7 @@ public class EvalWebSocketEndpointTest {
      * Non-DBA user should get permission denied.
      */
     @Test
-    public void adminCancelRequiresDba() throws Exception {
+    void adminCancelRequiresDba() throws Exception {
         final CountDownLatch errorLatch = new CountDownLatch(1);
         final AtomicReference<Map<String, Object>> errorMsg = new AtomicReference<>();
 
@@ -1032,11 +1127,12 @@ public class EvalWebSocketEndpointTest {
         try {
             // non-DBA user tries admin-cancel
             session.getBasicRemote().sendText(
-                    "{\"action\":\"admin-cancel\",\"id\":\"12345\"}");
+                    """
+                            {"action":"admin-cancel","id":"12345"}""");
 
-            assertTrue("Should receive error within 5s", errorLatch.await(5, TimeUnit.SECONDS));
-            assertTrue("Should mention permission denied",
-                    ((String) errorMsg.get().get("message")).contains("Permission denied"));
+            assertTrue(errorLatch.await(5, TimeUnit.SECONDS), "Should receive error within 5s");
+            assertTrue(((String) errorMsg.get().get("message")).contains("Permission denied"),
+                    "Should mention permission denied");
         } finally {
             session.close();
         }
@@ -1047,7 +1143,7 @@ public class EvalWebSocketEndpointTest {
      * are broadcast when a query runs on /ws/eval.
      */
     @Test
-    public void monitorChannelReceivesQueryEvents() throws Exception {
+    void monitorChannelReceivesQueryEvents() throws Exception {
         final List<Map<String, Object>> monitorMessages = new CopyOnWriteArrayList<>();
         final CountDownLatch monitorEventLatch = new CountDownLatch(1);
         final CountDownLatch evalDoneLatch = new CountDownLatch(1);
@@ -1084,7 +1180,7 @@ public class EvalWebSocketEndpointTest {
         }, ClientEndpointConfig.Builder.create().build(), monitorUri);
 
         try {
-            assertTrue("Should subscribe within 2s", subscribedLatch.await(2, TimeUnit.SECONDS));
+            assertTrue(subscribedLatch.await(2, TimeUnit.SECONDS), "Should subscribe within 2s");
             Thread.sleep(200); // allow server to process subscription
 
             // 2. Run a query on /ws/eval
@@ -1113,16 +1209,16 @@ public class EvalWebSocketEndpointTest {
                         "{\"action\":\"eval\",\"id\":\"q-monitor\"," +
                         "\"query\":\"1 to 100\"}");
 
-                assertTrue("Eval should complete within 5s",
-                        evalDoneLatch.await(5, TimeUnit.SECONDS));
+                assertTrue(evalDoneLatch.await(5, TimeUnit.SECONDS),
+                        "Eval should complete within 5s");
 
                 // Wait for monitor events (broadcast is async, snapshot is every 1s)
-                assertTrue("Should receive at least one monitor event within 3s",
-                        monitorEventLatch.await(3, TimeUnit.SECONDS));
+                assertTrue(monitorEventLatch.await(3, TimeUnit.SECONDS),
+                        "Should receive at least one monitor event within 3s");
 
-                assertFalse("Should have monitor messages", monitorMessages.isEmpty());
-                assertTrue("All monitor messages should have type=monitor",
-                        monitorMessages.stream().allMatch(m -> "monitor".equals(m.get("type"))));
+                assertFalse(monitorMessages.isEmpty(), "Should have monitor messages");
+                assertTrue(monitorMessages.stream().allMatch(m -> "monitor".equals(m.get("type"))),
+                        "All monitor messages should have type=monitor");
             } finally {
                 evalSession.close();
             }
@@ -1135,7 +1231,7 @@ public class EvalWebSocketEndpointTest {
      * Disconnect mid-query: the server should cancel the query and release resources.
      */
     @Test
-    public void connectionCleanup() throws Exception {
+    void connectionCleanup() throws Exception {
         final CountDownLatch progressLatch = new CountDownLatch(1);
 
         final WebSocketContainer container = ContainerProvider.getWebSocketContainer();
@@ -1166,8 +1262,8 @@ public class EvalWebSocketEndpointTest {
                 "\"max-execution-time\":" + CANCEL_MAX_EXECUTION_MS + "}");
 
         // Wait for evaluating phase, then abruptly close
-        assertTrue("Should reach evaluating phase within 5s",
-                progressLatch.await(5, TimeUnit.SECONDS));
+        assertTrue(progressLatch.await(5, TimeUnit.SECONDS),
+                "Should reach evaluating phase within 5s");
         session.close();
 
         // Allow session-close cancellation to finish before later tests reuse the broker pool
@@ -1181,7 +1277,7 @@ public class EvalWebSocketEndpointTest {
      * After sending invalid JSON, the connection should stay alive for subsequent valid messages.
      */
     @Test
-    public void errorRecovery() throws Exception {
+    void errorRecovery() throws Exception {
         final CountDownLatch errorLatch = new CountDownLatch(1);
         final CountDownLatch resultLatch = new CountDownLatch(1);
         final AtomicReference<String> resultData = new AtomicReference<>();
@@ -1213,12 +1309,12 @@ public class EvalWebSocketEndpointTest {
         try {
             // Send invalid JSON
             session.getBasicRemote().sendText("{{{{not json}}}}");
-            assertTrue("Should receive error within 5s", errorLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(errorLatch.await(5, TimeUnit.SECONDS), "Should receive error within 5s");
 
             // Connection should still be alive — send a valid query
             session.getBasicRemote().sendText(
                     "{\"action\":\"eval\",\"id\":\"q-recovery\",\"query\":\"42\"}");
-            assertTrue("Should receive result within 5s", resultLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(resultLatch.await(5, TimeUnit.SECONDS), "Should receive result within 5s");
             assertEquals("42", resultData.get());
         } finally {
             session.close();
@@ -1230,7 +1326,7 @@ public class EvalWebSocketEndpointTest {
      * Should either cancel or complete without hanging.
      */
     @Test
-    public void rapidCancel() throws Exception {
+    void rapidCancel() throws Exception {
         final CountDownLatch doneLatch = new CountDownLatch(1);
         final AtomicReference<String> responseType = new AtomicReference<>();
 
@@ -1268,9 +1364,9 @@ public class EvalWebSocketEndpointTest {
             session.getBasicRemote().sendText(
                     "{\"action\":\"cancel\",\"id\":\"q-rapid\"}");
 
-            assertTrue("Should receive a response within 30s",
-                    doneLatch.await(30, TimeUnit.SECONDS));
-            assertNotNull("Should get some response type", responseType.get());
+            assertTrue(doneLatch.await(30, TimeUnit.SECONDS),
+                    "Should receive a response within 30s");
+            assertNotNull(responseType.get(), "Should get some response type");
         } finally {
             session.close();
         }

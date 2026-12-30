@@ -27,7 +27,7 @@ import org.exist.dom.QName;
 import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A receiver is similar to the SAX content handler and lexical handler interfaces, but
@@ -69,6 +69,21 @@ public interface Receiver<T extends INodeHandle> {
 	void processingInstruction(String target, String data) throws SAXException;
 	
 	void documentType(String name, String publicId, String systemId) throws SAXException;
+
+	/**
+	 * The document type with the declarations of its internal subset that the database keeps.
+	 * A receiver that does not write them ignores them.
+	 *
+	 * @param name the name of the document element
+	 * @param publicId the public id, or null
+	 * @param systemId the system id, or null
+	 * @param internalSubset the declarations, to be written between <code>[</code> and <code>]</code>, or null
+	 * @throws SAXException if the document type cannot be handled
+	 */
+	default void documentType(final String name, final String publicId, final String systemId, final String internalSubset)
+			throws SAXException {
+		documentType(name, publicId, systemId);
+	}
 
     void highlightText(CharSequence seq) throws SAXException;
     

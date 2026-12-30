@@ -33,6 +33,7 @@
 package org.exist.storage.blob;
 
 import com.evolvedbinary.j8fu.tuple.Tuple2;
+import java.util.stream.Stream;
 import org.exist.EXistException;
 import org.exist.scheduler.Scheduler;
 import org.exist.security.SecurityManager;
@@ -55,32 +56,29 @@ import org.exist.util.crypto.digest.MessageDigest;
 import org.exist.util.crypto.digest.StreamableDigest;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
 import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
-import org.junit.AfterClass;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-import org.junit.runners.Parameterized.Parameter;
-import org.junit.runners.Parameterized.Parameters;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Random;
+import java.nio.file.Files;
 
 import static com.evolvedbinary.j8fu.tuple.Tuple.Tuple;
 import static org.easymock.EasyMock.*;
 import static org.exist.storage.journal.Journal.*;
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * @author <a href="mailto:adam@evolvedbinary.com">Adam Retter</a>
  */
-@RunWith(Parameterized.class)
 public class BlobStoreRecoveryTest {
 
     private static final boolean SIMULATE_CRASH = false;
@@ -89,25 +87,21 @@ public class BlobStoreRecoveryTest {
     private static final DigestType DIGEST_TYPE = DigestType.BLAKE_256;
     private final Random random = new Random();
 
-    @Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        return Arrays.asList(new Object[][] {
-                { "crash", SIMULATE_CRASH },
-                { "shutdown", CLEAN_SHUTDOWN }
-        });
-    }
-
-    @Parameter
     public String testTypeName;
-
-    @Parameter(value = 1)
     public boolean cleanShutdown;
 
-    @Rule
-    public final TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    Path temporaryFolder;
 
-    @AfterClass
-    public static void cleanup() {
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("crash", SIMULATE_CRASH),
+            Arguments.of("shutdown", CLEAN_SHUTDOWN)
+        );
+    }
+
+    @AfterAll
+    static void cleanup() {
         BrokerPool.FORCE_CORRUPTION = false;
     }
 
@@ -129,15 +123,16 @@ public class BlobStoreRecoveryTest {
      *
      * Expect that the Blob is present after recovery.
      */
-    @Test
-    public void addCommit() throws IOException, BrokerPoolServiceException, EXistException {
-        final Path blobDbx = temporaryFolder.getRoot().toPath().resolve("blob.dbx");
-        final Path blobDir = temporaryFolder.newFolder("blob").toPath();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addCommit(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
 
         final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
 
         // write the data
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
@@ -146,7 +141,7 @@ public class BlobStoreRecoveryTest {
 
 
         // test the recovery
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             final BlobId blobId = new BlobId(tempBin1._2.getValue());
@@ -165,15 +160,16 @@ public class BlobStoreRecoveryTest {
      *
      * Expect that the Blob is NOT present after recovery.
      */
-    @Test
-    public void addNoCommit() throws IOException, BrokerPoolServiceException, EXistException {
-        final Path blobDbx = temporaryFolder.getRoot().toPath().resolve("blob.dbx");
-        final Path blobDir = temporaryFolder.newFolder("blob").toPath();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addNoCommit(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
 
         final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
 
         // write the data
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             addNoCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
@@ -182,7 +178,7 @@ public class BlobStoreRecoveryTest {
 
 
         // test the recovery
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             final BlobId blobId = new BlobId(tempBin1._2.getValue());
@@ -199,15 +195,16 @@ public class BlobStoreRecoveryTest {
      *
      * Expect that the Blob is NOT present after recovery.
      */
-    @Test
-    public void addCommit_removeCommit() throws IOException, BrokerPoolServiceException, EXistException {
-        final Path blobDbx = temporaryFolder.getRoot().toPath().resolve("blob.dbx");
-        final Path blobDir = temporaryFolder.newFolder("blob").toPath();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addCommitRemoveCommit(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
 
         final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
 
         // write the data
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
@@ -217,7 +214,7 @@ public class BlobStoreRecoveryTest {
 
 
         // test the recovery
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             final BlobId blobId = new BlobId(tempBin1._2.getValue());
@@ -234,15 +231,16 @@ public class BlobStoreRecoveryTest {
      *
      * Expect that the Blob is present after recovery.
      */
-    @Test
-    public void addCommit_removeNoCommit() throws IOException, BrokerPoolServiceException, EXistException {
-        final Path blobDbx = temporaryFolder.getRoot().toPath().resolve("blob.dbx");
-        final Path blobDir = temporaryFolder.newFolder("blob").toPath();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addCommitRemoveNoCommit(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
 
         final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
 
         // write the data
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
@@ -252,7 +250,7 @@ public class BlobStoreRecoveryTest {
 
 
         // test the recovery
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             final BlobId blobId = new BlobId(tempBin1._2.getValue());
@@ -271,15 +269,16 @@ public class BlobStoreRecoveryTest {
      *
      * Expect that the Blob is present after recovery.
      */
-    @Test
-    public void addCommit_addCommit() throws IOException, BrokerPoolServiceException, EXistException {
-        final Path blobDbx = temporaryFolder.getRoot().toPath().resolve("blob.dbx");
-        final Path blobDir = temporaryFolder.newFolder("blob").toPath();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addCommitAddCommit(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
 
         final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
 
         // write the data
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
@@ -289,7 +288,7 @@ public class BlobStoreRecoveryTest {
 
 
         // test the recovery
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             final BlobId blobId = new BlobId(tempBin1._2.getValue());
@@ -308,15 +307,16 @@ public class BlobStoreRecoveryTest {
      *
      * Expect that the Blob is present after recovery.
      */
-    @Test
-    public void addCommit_addNoCommit() throws IOException, BrokerPoolServiceException, EXistException {
-        final Path blobDbx = temporaryFolder.getRoot().toPath().resolve("blob.dbx");
-        final Path blobDir = temporaryFolder.newFolder("blob").toPath();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addCommitAddNoCommit(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
 
         final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
 
         // write the data
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
@@ -326,7 +326,7 @@ public class BlobStoreRecoveryTest {
 
 
         // test the recovery
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             final BlobId blobId = new BlobId(tempBin1._2.getValue());
@@ -345,15 +345,16 @@ public class BlobStoreRecoveryTest {
      *
      * Expect that the Blob is present after recovery.
      */
-    @Test
-    public void addCommit_addCommit_removeCommit() throws IOException, BrokerPoolServiceException, EXistException {
-        final Path blobDbx = temporaryFolder.getRoot().toPath().resolve("blob.dbx");
-        final Path blobDir = temporaryFolder.newFolder("blob").toPath();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addCommitAddCommitRemoveCommit(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
 
         final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
 
         // write the data
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
@@ -364,7 +365,7 @@ public class BlobStoreRecoveryTest {
 
 
         // test the recovery
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             final BlobId blobId = new BlobId(tempBin1._2.getValue());
@@ -383,15 +384,16 @@ public class BlobStoreRecoveryTest {
      *
      * Expect that the Blob is present after recovery.
      */
-    @Test
-    public void addCommit_addCommit_removeNoCommit() throws IOException, BrokerPoolServiceException, EXistException {
-        final Path blobDbx = temporaryFolder.getRoot().toPath().resolve("blob.dbx");
-        final Path blobDir = temporaryFolder.newFolder("blob").toPath();
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addCommitAddCommitRemoveNoCommit(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
 
         final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
 
         // write the data
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
@@ -402,7 +404,7 @@ public class BlobStoreRecoveryTest {
 
 
         // test the recovery
-        try (final BlobDb blobDb = newBlobDb(temporaryFolder.getRoot().toPath(), blobDbx,  blobDir)) {
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
             blobDb.blobStore.open();
 
             final BlobId blobId = new BlobId(tempBin1._2.getValue());
@@ -412,6 +414,53 @@ public class BlobStoreRecoveryTest {
             assertArrayEquals(tempBin1._1, tempBin1._1);
             if (blobDb.blobStore instanceof BlobStoreImpl impl) {
                 assertEquals(2, impl.getReferenceCount(blobId).intValue());
+            }
+        }
+    }
+
+    /**
+     * Add three different Blobs, each committed, then stop (either by shutdown or simulated crash), and recover: as
+     * for the other tests here, recovery replays the journal at the next start, so that each Blob's reference count is
+     * set again by {@code UpdateBlobRefCountLoggable#redo}, through {@code BlobStoreImpl#updateBlogRefCount}.
+     *
+     * Expect that all three Blobs are present after recovery, each with a reference count of 1: setting the count of
+     * one Blob must find its own entry in blob.dbx, after the entries of the others, and not overwrite another's.
+     */
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void addCommitThreeBlobs(String testTypeName, boolean cleanShutdown) throws IOException, BrokerPoolServiceException, EXistException {
+        initBlobStoreRecoveryTest(testTypeName, cleanShutdown);
+        final Path blobDbx = temporaryFolder.resolve("blob.dbx");
+        final Path blobDir = Files.createDirectories(temporaryFolder.resolve("blob"));
+
+        final Tuple2<byte[], MessageDigest> tempBin1 = generateTestFile();
+        final Tuple2<byte[], MessageDigest> tempBin2 = generateTestFile();
+        final Tuple2<byte[], MessageDigest> tempBin3 = generateTestFile();
+
+        // write the data
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
+            blobDb.blobStore.open();
+
+            addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin1._1);
+            addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin2._1);
+            addCommit(blobDb.transactionManager, blobDb.blobStore, tempBin3._1);
+        }
+        // NOTE: when BlobDB is closed by the ARM expression above it simulates a crash as BrokerPool.FORCE_CORRUPTION = true was set in #newBlobDb()
+
+
+        // test the recovery
+        try (final BlobDb blobDb = newBlobDb(temporaryFolder, blobDbx,  blobDir)) {
+            blobDb.blobStore.open();
+
+            for (final Tuple2<byte[], MessageDigest> tempBin : List.of(tempBin1, tempBin2, tempBin3)) {
+                final BlobId blobId = new BlobId(tempBin._2.getValue());
+                final Tuple2<byte[], MessageDigest> actual = getCommit(blobDb.transactionManager, blobDb.blobStore, blobId);
+                assertNotNull(actual, "blob " + (List.of(tempBin1, tempBin2, tempBin3).indexOf(tempBin) + 1) + " of 3 is missing after recovery");
+                assertEquals(tempBin._2, actual._2);
+                assertArrayEquals(tempBin._1, actual._1);
+                if (blobDb.blobStore instanceof BlobStoreImpl impl) {
+                    assertNotNull(impl.getReferenceCount(blobId), "blob " + blobId + " has no reference count after recovery");
+                    assertEquals(1, impl.getReferenceCount(blobId).intValue());
+                }
             }
         }
     }
@@ -480,9 +529,9 @@ public class BlobStoreRecoveryTest {
         replay(mockConfiguration);
 
         final BrokerPool mockBrokerPool = createNiceMock(BrokerPool.class);
-        if (!cleanShutdown) {
-            mockBrokerPool.FORCE_CORRUPTION = true;  // NOTE: needed so we don't checkpoint at clean shutdown and can simulate a crash!
-        }
+        // NOTE: set for each database, as the flag is static: a crash needs it set, so that no checkpoint is written at
+        // close, and a clean shutdown needs it cleared, or it would inherit a crash variant's flag and be replayed too
+        BrokerPool.FORCE_CORRUPTION = !cleanShutdown;
 
         final SecurityManager mockSecurityManager = createNiceMock(SecurityManager.class);
         final Subject mockSystemSubject = createNiceMock(Subject.class);
@@ -568,5 +617,11 @@ public class BlobStoreRecoveryTest {
         final MessageDigest expectedDataDigest = streamableDigest.copyMessageDigest();
 
         return Tuple(data, expectedDataDigest);
+    }
+
+
+    public void initBlobStoreRecoveryTest(String testTypeName, boolean cleanShutdown) {
+        this.testTypeName = testTypeName;
+        this.cleanShutdown = cleanShutdown;
     }
 }

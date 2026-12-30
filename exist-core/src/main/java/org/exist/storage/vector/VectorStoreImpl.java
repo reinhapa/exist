@@ -34,7 +34,7 @@ import org.exist.util.FileUtils;
 import org.exist.util.FixedByteArray;
 import org.exist.xquery.TerminatedException;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Path;
@@ -60,6 +60,15 @@ public class VectorStoreImpl implements VectorStore {
         final Path file = dataDir.resolve(FILE_NAME);
         this.bfile = new BFile(pool, VECTOR_DBX_ID, FILE_FORMAT_VERSION_ID, true, file,
                 pool.getCacheManager(), 1.25, 0.03);
+    }
+
+    /**
+     * The file that holds the vectors. Its changes are journaled, so recovery needs it to redo and undo them.
+     *
+     * @return the file of {@code vector.dbx}
+     */
+    public BFile getFile() {
+        return bfile;
     }
 
     /**

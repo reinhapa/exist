@@ -21,15 +21,15 @@
  */
 package xquery.optimizer;
 
-import org.exist.test.runner.XSuite;
-import org.junit.runner.RunWith;
+import org.exist.test.xqsuite.XQSuite;
 
 /**
- * XQuery optimizer tests
+ * XQuery optimizer tests.
+ *
+ * The files of this suite run concurrently, see {@link org.exist.test.xqsuite.XQSuite#parallel()} for what they must not share.
  */
-@RunWith(XSuite.class)
-@XSuite.XSuiteFiles({
+@XQSuite(value = {
     "src/test/xquery/optimizer"
-})
+}, parallel = true)
 public class OptimizerTests {
 }

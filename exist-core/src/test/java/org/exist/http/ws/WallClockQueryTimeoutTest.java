@@ -21,18 +21,18 @@
  */
 package org.exist.http.ws;
 
-import org.junit.Test;
-
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import org.junit.jupiter.api.Test;
 
-public class WallClockQueryTimeoutTest {
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class WallClockQueryTimeoutTest {
 
     @Test
-    public void scheduleInvokesCallbackAfterDelay() throws Exception {
+    void scheduleInvokesCallbackAfterDelay() throws Exception {
         final WallClockQueryTimeout timeout = new WallClockQueryTimeout();
         final CountDownLatch latch = new CountDownLatch(1);
         timeout.schedule(50, latch::countDown);
@@ -41,7 +41,7 @@ public class WallClockQueryTimeoutTest {
     }
 
     @Test
-    public void cancelPreventsCallback() throws Exception {
+    void cancelPreventsCallback() throws Exception {
         final WallClockQueryTimeout timeout = new WallClockQueryTimeout();
         final CountDownLatch latch = new CountDownLatch(1);
         timeout.schedule(200, latch::countDown);

@@ -22,8 +22,8 @@
 package org.exist.collections.triggers;
 
 import java.io.IOException;
-import java.util.Arrays;
 
+import java.util.stream.Stream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.exist.EXistException;
@@ -32,43 +32,42 @@ import org.exist.security.PermissionDeniedException;
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.util.LockException;
 import org.exist.xmldb.IndexQueryService;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.exist.collections.CollectionConfiguration.DEFAULT_COLLECTION_CONFIG_FILE;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-import org.junit.runners.Parameterized.Parameter;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.*;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XQueryService;
-
-import org.junit.runners.Parameterized.Parameters;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * Test proper configuration of triggers in collection.xconf, in particular if there's
  * only a configuration for the parent collection, but not the child. The trigger should
  * be created with the correct base collection.
  */
-@RunWith(Parameterized.class)
 public class TriggerConfigTest {
 
     private static final Logger LOG = LogManager.getLogger(TriggerConfigTest.class);
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
-    @Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        return Arrays.asList(new Object[][] {
-            { "/db/triggers" },
-            { "/db/triggers/sub1" },
-            { "/db/triggers/sub1/sub2" }
-        });
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("/db/triggers"),
+            Arguments.of("/db/triggers/sub1"),
+            Arguments.of("/db/triggers/sub1/sub2")
+        );
     }
 
     private static final String COLLECTION_CONFIG =
@@ -91,12 +90,11 @@ public class TriggerConfigTest {
 		+ "</test>";
 
     private final static String BASE_URI = "xmldb:exist://";
-
-    @Parameter
     public String testCollection;
 
-    @Test
-    public void storeDocument() {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void storeDocument(String testCollection) {
+        initTriggerConfigTest(testCollection);
         try {
             Collection root = DatabaseManager.getCollection(BASE_URI + testCollection, "admin", "");
             IndexQueryService iqs = root.getService(IndexQueryService.class);
@@ -115,8 +113,9 @@ public class TriggerConfigTest {
         }
     }
 
-    @Test
-    public void removeDocument() {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void removeDocument(String testCollection) {
+        initTriggerConfigTest(testCollection);
         try {
             Collection root = DatabaseManager.getCollection(BASE_URI + testCollection, "admin", "");
             IndexQueryService iqs = root.getService(IndexQueryService.class);
@@ -138,8 +137,9 @@ public class TriggerConfigTest {
         }
     }
 
-    @Test
-    public void removeTriggers() {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void removeTriggers(String testCollection) {
+        initTriggerConfigTest(testCollection);
         try {
             Collection root = DatabaseManager.getCollection(BASE_URI + testCollection, "admin", "");
             IndexQueryService iqs = root.getService(IndexQueryService.class);
@@ -151,15 +151,16 @@ public class TriggerConfigTest {
 
             XQueryService qs = root.getService(XQueryService.class);
             ResourceSet result = qs.query("if (doc-available('" + testCollection + "/messages.xml')) then doc('" + testCollection + "/messages.xml')/events/event[@id = 'STORE-DOCUMENT'] else ()");
-            assertEquals("No trigger should have fired. Configuration was removed", 0, result.getSize());
+            assertEquals(0, result.getSize(), "No trigger should have fired. Configuration was removed");
         } catch (XMLDBException e) {
             LOG.error(e.getMessage(), e);
             fail(e.getMessage());
         }
     }
 
-    @Test
-    public void updateTriggers() {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void updateTriggers(String testCollection) {
+        initTriggerConfigTest(testCollection);
         try {
             Collection root = DatabaseManager.getCollection(BASE_URI + testCollection, "admin", "");
             IndexQueryService iqs = root.getService(IndexQueryService.class);
@@ -184,8 +185,8 @@ public class TriggerConfigTest {
         }
     }
 
-    @After
-    public void cleanDB() {
+    @AfterEach
+    void cleanDB() {
         try {
             Collection config = DatabaseManager.getCollection(BASE_URI + "/db/system/config" + testCollection, "admin", "");
             if (config != null) {
@@ -207,8 +208,8 @@ public class TriggerConfigTest {
         }
     }
 
-    @BeforeClass
-    public static void initDB() throws XMLDBException {
+    @BeforeAll
+    static void initDB() throws XMLDBException {
         CollectionManagementService mgmt = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         Collection testCol = mgmt.createCollection("triggers");
 
@@ -218,8 +219,12 @@ public class TriggerConfigTest {
         }
     }
 
-    @AfterClass
-    public static void closeDB() throws LockException, TriggerException, PermissionDeniedException, EXistException, IOException {
+    @AfterAll
+    static void closeDB() throws LockException, TriggerException, PermissionDeniedException, EXistException, IOException {
         TestUtils.cleanupDB();
+    }
+
+    public void initTriggerConfigTest(String testCollection) {
+        this.testCollection = testCollection;
     }
 }

@@ -21,17 +21,16 @@
  */
 package org.exist.dom.memtree;
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.easymock.EasyMock;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.verify;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.easymock.EasyMock.replay;
 import org.exist.util.hashtable.NamePool;
 import org.exist.xquery.XQueryContext;
-import org.junit.Test;
-import static org.junit.Assert.assertEquals;
-
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.xml.sax.SAXException;
@@ -40,14 +39,14 @@ import org.xml.sax.SAXException;
  *
  * @author aretter
  */
-@RunWith(ParallelRunner.class)
-public class DocumentBuilderReceiverTest {
+@Execution(ExecutionMode.CONCURRENT)
+class DocumentBuilderReceiverTest {
 
     private static String ATOM_NS = "http://www.w3.org/2005/Atom";
 //    private static String ATOM_PREFIX = "atom";
     
     @Test
-    public void when_prefix_is_known_in_context_dont_use_if_namespace_equals_default_namespace() throws SAXException {
+    void when_prefix_is_known_in_context_dont_use_if_namespace_equals_default_namespace() throws SAXException {
         
         final String entry_name = "entry";
         final String id_name = "id";
@@ -88,9 +87,8 @@ public class DocumentBuilderReceiverTest {
     }
 
     @Test
-    public void use_given_namespace_prefix() throws SAXException {
+    void use_given_namespace_prefix() throws SAXException {
         // if an explicit namespace prefix is present, it should be used
-        // unless a different mapping was defined in context
         final String title = "title";
         final String titleQName = "atom:title";
 
@@ -98,8 +96,6 @@ public class DocumentBuilderReceiverTest {
 
         expect(mockContext.getDatabase()).andReturn(null);
         expect(mockContext.getSharedNamePool()).andReturn(new NamePool());
-        // no namespace mapping in context
-        expect(mockContext.getPrefixForURI(ATOM_NS)).andReturn(null);
 
         replay(mockContext);
 
@@ -119,13 +115,14 @@ public class DocumentBuilderReceiverTest {
         Document doc = builder.getDocument();
         Node entryNode = doc.getFirstChild();
 
-        assertEquals("Explicit namespace prefix should be preserved", titleQName, entryNode.getNodeName());
+        assertEquals(titleQName, entryNode.getNodeName(), "Explicit namespace prefix should be preserved");
     }
 
     @Test
-    public void use_namespace_prefix_from_context() throws SAXException {
-        // if a namespace is mapped in the current context, use its prefix and overwrite
-        // local prefix
+    void keepGivenNamespacePrefixWhateverTheContextMaps() throws SAXException {
+        // the element keeps the prefix it has: a prefix the query context maps to the
+        // same namespace must not replace it (the context isn't asked: an unexpected
+        // call on the mock fails the test)
         final String title = "title";
         final String titleQName = "atom:title";
 
@@ -133,8 +130,6 @@ public class DocumentBuilderReceiverTest {
 
         expect(mockContext.getDatabase()).andReturn(null);
         expect(mockContext.getSharedNamePool()).andReturn(new NamePool());
-        // namespace mapping in context
-        expect(mockContext.getPrefixForURI(ATOM_NS)).andReturn("a");
 
         replay(mockContext);
 
@@ -154,6 +149,6 @@ public class DocumentBuilderReceiverTest {
         Document doc = builder.getDocument();
         Node entryNode = doc.getFirstChild();
 
-        assertEquals("Explicit namespace prefix should be preserved", "a:title", entryNode.getNodeName());
+        assertEquals(titleQName, entryNode.getNodeName(), "Explicit namespace prefix should be preserved");
     }
 }

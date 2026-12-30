@@ -26,6 +26,8 @@ module namespace vs="http://exist-db.org/xquery/vector-search/test";
 declare namespace test="http://exist-db.org/xquery/xqsuite";
 declare namespace stats="http://exist-db.org/xquery/profiling";
 
+import module namespace vector="http://exist-db.org/xquery/vector";
+
 (:~
  : Test data for vector search. dimension=4.
  : Base64: little-endian float32, 24 chars each. Text: space-separated floats.
@@ -186,7 +188,7 @@ declare variable $vs:XCONF_EMBEDDING_LOCAL :=
             <lucene>
                 <text qname="article">
                     <field name="title" expression="title"/>
-                    <vector-field name="embedding" expression="title" dimension="384" similarity="cosine"
+                    <vector-field name="embedding-minilm" expression="title" dimension="384" similarity="cosine"
                         embedding="local" model="all-MiniLM-L6-v2" model-path="target/onnx-models/all-MiniLM-L6-v2"/>
                 </text>
             </lucene>
@@ -200,22 +202,25 @@ declare variable $vs:XCONF_EMBEDDING_LOCAL_NO_MODEL :=
             <lucene>
                 <text qname="article">
                     <field name="title" expression="title"/>
-                    <vector-field name="embedding" expression="title" dimension="384" similarity="cosine"
+                    <vector-field name="embedding-minilm" expression="title" dimension="384" similarity="cosine"
                         embedding="local" model="all-MiniLM-L6-v2" model-path="target/onnx-models/nonexistent-model-12345"/>
                 </text>
             </lucene>
         </index>
     </collection>;
 
-(:~ Config with embedding=http (OpenAI API URL). Without OPENAI_API_KEY, provider returns null; text indexing still works. :)
+(:~ Config with embedding=http, whose service cannot be reached: a closed port of this machine, so that a key in the
+ : environment of whoever runs the tests never sends anything out. The path names api.openai.com because only such
+ : addresses are accepted, and the dimension stays within the limit of 1024: either way the whole text element is
+ : dropped from the configuration. :)
 declare variable $vs:XCONF_EMBEDDING_HTTP_NO_KEY :=
     <collection xmlns="http://exist-db.org/collection-config/1.0">
         <index xmlns:xs="http://www.w3.org/2001/XMLSchema">
             <lucene>
                 <text qname="article">
                     <field name="title" expression="title"/>
-                    <vector-field name="embedding" expression="title" dimension="1536" similarity="cosine"
-                        embedding="http" model="text-embedding-3-small" model-path="https://api.openai.com/v1"/>
+                    <vector-field name="embedding-http" expression="title" dimension="1024" similarity="cosine"
+                        embedding="http" model="text-embedding-3-small" model-path="http://127.0.0.1:9/api.openai.com/v1"/>
                 </text>
             </lucene>
         </index>
@@ -247,7 +252,7 @@ declare variable $vs:XCONF_INLINE_VECTOR :=
                 <text qname="article">
                     <inline qname="bold"/>
                     <field name="title" expression="p"/>
-                    <vector-field name="embedding" expression="." dimension="384" similarity="cosine"
+                    <vector-field name="embedding-minilm" expression="." dimension="384" similarity="cosine"
                         embedding="local" model="all-MiniLM-L6-v2" model-path="target/onnx-models/all-MiniLM-L6-v2"/>
                 </text>
             </lucene>
@@ -265,7 +270,7 @@ declare variable $vs:XCONF_INLINE_NO_EXPRESSION :=
                 <text qname="article">
                     <inline qname="bold"/>
                     <field name="title" expression="p"/>
-                    <vector-field name="embedding" dimension="384" similarity="cosine"
+                    <vector-field name="embedding-minilm" dimension="384" similarity="cosine"
                         embedding="local" model="all-MiniLM-L6-v2" model-path="target/onnx-models/all-MiniLM-L6-v2"/>
                 </text>
             </lucene>
@@ -754,12 +759,11 @@ function vs:embedding-local-no-model-text-still-searchable() {
 };
 
 (:~
- : embedding=http with API URL but no OPENAI_API_KEY: no crash, text indexing still works.
+ : embedding=http with a service that cannot be used: no crash, text indexing still works.
  : TDD: graceful degradation when HTTP provider has no API key.
  : Pending: investigate why text search returns 0 in test env (config loads, collection created).
  :)
 declare
-    %test:pending("embedding=http collection: verify text indexing in test env")
     %test:assertEquals(1)
 function vs:embedding-http-no-key-text-still-searchable() {
     count(collection($vs:COLLECTION_EMBEDDING_HTTP_NO_KEY)//article[ft:query(., "Hello")])
@@ -767,11 +771,11 @@ function vs:embedding-http-no-key-text-still-searchable() {
 
 (:~
  : embedding=local with real model: text embedded at index time, vector search finds hits.
- : Run via VectorSearchEmbeddingTest (Java) with assumeTrue when model exists.
+ : Covered by VectorSearchEmbeddingIT (vector-it), which runs with -Ponnx-model.
  : XQSuite: pending so it does not fail when model is absent.
  :)
 declare
-    %test:pending("Run via VectorSearchEmbeddingTest when model at target/onnx-models/all-MiniLM-L6-v2")
+    %test:pending("Needs the ONNX model; covered by VectorSearchEmbeddingIT#embeddingLocalIndexedAndQueried in vector-it")
     %test:assertEquals(2)
 function vs:embedding-local-indexed-and-queried() {
     let $query-vec := vector:embed("Hello world", "all-MiniLM-L6-v2", "target/onnx-models/all-MiniLM-L6-v2")
@@ -792,7 +796,7 @@ function vs:inline-elements-fulltext-finds-cute() {
  : Inline elements + vector (expression="."): XPath string value, no element names in vectors.
  :)
 declare
-    %test:pending("Run via VectorSearchEmbeddingTest when model at target/onnx-models/all-MiniLM-L6-v2")
+    %test:pending("Needs the ONNX model; covered by VectorSearchEmbeddingIT#inlineElementsDoNotPolluteVectors in vector-it")
     %test:assertEquals(1)
 function vs:inline-elements-vector-no-element-name-pollution() {
     let $query-vec := vector:embed("cute cat", "all-MiniLM-L6-v2", "target/onnx-models/all-MiniLM-L6-v2")
@@ -803,7 +807,7 @@ function vs:inline-elements-vector-no-element-name-pollution() {
  : Inline elements + vector (no expression): DefaultTextExtractor path; inline applies; no element names.
  :)
 declare
-    %test:pending("Run via VectorSearchEmbeddingTest when model at target/onnx-models/all-MiniLM-L6-v2")
+    %test:pending("Needs the ONNX model; covered by VectorSearchEmbeddingIT#inlineElementsWithoutExpressionDoNotPolluteVectors in vector-it")
     %test:assertEquals(1)
 function vs:inline-elements-vector-no-expression() {
     let $query-vec := vector:embed("cute cat", "all-MiniLM-L6-v2", "target/onnx-models/all-MiniLM-L6-v2")
@@ -1152,20 +1156,37 @@ function vs:profiler-none-when-unknown-field() {
     collection($vs:COLLECTION)//article[ft:query-field-vector("unknown_field", [1.0, 0.0, 0.0, 0.0], 2)]
 };
 
-(:~ ft:query-vector with configured vector-field reports OPTIMIZED. :)
+(:~ ft:query-vector with configured vector-field reports BASIC when the field is computed by an expression: an element
+ : may have no entry, so the nodes the step selects are ranked as written. :)
 declare
     %test:stats
-    %test:assertXPath("$result//stats:index[@type eq 'lucene-vector'][@optimization-level eq 'OPTIMIZED']")
+    %test:assertXPath("$result//stats:index[@type eq 'lucene-vector'][@optimization-level eq 'BASIC']")
 function vs:profiler-optimized-when-vector-config-present() {
     collection($vs:COLLECTION)//article[ft:query-vector(., [1.0, 0.0, 0.0, 0.0], 2)]
 };
 
-(:~ ft:query-field-vector with configured field name reports OPTIMIZED. :)
+(:~ ft:query-field-vector with configured field name reports BASIC when the field is computed by an expression. :)
 declare
     %test:stats
-    %test:assertXPath("$result//stats:index[@type eq 'lucene-vector'][@optimization-level eq 'OPTIMIZED']")
+    %test:assertXPath("$result//stats:index[@type eq 'lucene-vector'][@optimization-level eq 'BASIC']")
 function vs:profiler-optimized-query-field-vector() {
     collection($vs:COLLECTION)//article[ft:query-field-vector("embedding", [1.0, 0.0, 0.0, 0.0], 2)]
+};
+
+(:~ A child step is evaluated as written, not pre-selected, so ft:query-vector reports BASIC there, as ft:query does. :)
+declare
+    %test:stats
+    %test:assertXPath("$result//stats:index[@type eq 'lucene-vector'][@optimization-level eq 'BASIC'] and empty($result//stats:index[@optimization-level eq 'OPTIMIZED'])")
+function vs:profiler-basic-when-evaluated-as-written() {
+    collection($vs:COLLECTION)/articles/article[ft:query-vector(., [1.0, 0.0, 0.0, 0.0], 2)]
+};
+
+(:~ ft:query-field-vector on a child step reports BASIC too. :)
+declare
+    %test:stats
+    %test:assertXPath("$result//stats:index[@type eq 'lucene-vector'][@optimization-level eq 'BASIC'] and empty($result//stats:index[@optimization-level eq 'OPTIMIZED'])")
+function vs:profiler-basic-query-field-vector-evaluated-as-written() {
+    collection($vs:COLLECTION)/articles/article[ft:query-field-vector("embedding", [1.0, 0.0, 0.0, 0.0], 2)]
 };
 
 (:~ Unknown vector field short-circuits to empty (no Lucene KNN on missing config). :)

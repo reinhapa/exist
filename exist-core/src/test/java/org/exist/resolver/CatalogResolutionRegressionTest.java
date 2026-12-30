@@ -21,7 +21,9 @@
  */
 package org.exist.resolver;
 
-import org.junit.Test;
+import org.exist.util.XMLReaderObjectFactory;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.xml.sax.InputSource;
 import org.xml.sax.XMLReader;
 import org.xml.sax.helpers.DefaultHandler;
@@ -29,15 +31,16 @@ import org.xmlresolver.Resolver;
 
 import javax.xml.parsers.SAXParserFactory;
 import java.io.StringReader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 import static com.evolvedbinary.j8fu.tuple.Tuple.Tuple;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Regression tests for two long-standing catalog-resolution issues, exercised directly against
@@ -47,7 +50,7 @@ import static org.junit.Assert.assertNull;
  * default SAX validation pipeline ({@code org.exist.xquery.functions.validation.Jaxp}) use to parse
  * documents.
  */
-public class CatalogResolutionRegressionTest {
+class CatalogResolutionRegressionTest {
 
     /**
      * Regression test for <a href="https://github.com/eXist-db/exist/issues/1975">#1975</a>:
@@ -60,11 +63,11 @@ public class CatalogResolutionRegressionTest {
      * mechanism elsewhere in the test suite.
      */
     @Test
-    public void catalogResolvesPublicEntityWithNoBaseUri() throws Exception {
+    void catalogResolvesPublicEntityWithNoBaseUri() throws Exception {
         final Path tempDir = Files.createTempDirectory("catalog-1975-test");
         try {
             final Path dtd = tempDir.resolve("greeting.dtd");
-            Files.writeString(dtd, "<!ENTITY greeting \"Hello from catalog\">", StandardCharsets.UTF_8);
+            Files.writeString(dtd, "<!ENTITY greeting \"Hello from catalog\">");
 
             final Path catalog = tempDir.resolve("catalog.xml");
             Files.writeString(catalog, """
@@ -72,7 +75,7 @@ public class CatalogResolutionRegressionTest {
                     <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
                         <public publicId="-//EXIST-TEST//GREETING//EN" uri="%s"/>
                     </catalog>
-                    """.formatted(dtd.toUri()), StandardCharsets.UTF_8);
+                    """.formatted(dtd.toUri()));
 
             final String resolved = parseWithCatalog(catalog.toUri().toString(),
                     "<!DOCTYPE root PUBLIC \"-//EXIST-TEST//GREETING//EN\" \"greeting.dtd\">"
@@ -94,8 +97,8 @@ public class CatalogResolutionRegressionTest {
      * This is governed by {@code org.xmlresolver.ResolverFeature#ALWAYS_RESOLVE}, which {@link
      * ResolverFactory} never sets, relying on the library default of {@code false}.
      */
-    @Test(timeout = 5000)
-    public void catalogWithoutMatchingEntryDoesNotFetchUnmatchedRemoteSystemId() throws Exception {
+    @Test @Timeout(value = 5000, unit = TimeUnit.MILLISECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void catalogWithoutMatchingEntryDoesNotFetchUnmatchedRemoteSystemId() throws Exception {
         final Path tempDir = Files.createTempDirectory("catalog-2476-test");
         try {
             final Path catalog = tempDir.resolve("catalog.xml");
@@ -104,7 +107,7 @@ public class CatalogResolutionRegressionTest {
                     <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
                         <public publicId="-//SOME//KNOWN//EN" uri="known.dtd"/>
                     </catalog>
-                    """, StandardCharsets.UTF_8);
+                    """);
 
             final Resolver resolver = ResolverFactory.newResolver(
                     List.of(Tuple(catalog.toUri().toString(), Optional.<InputSource>empty())));
@@ -114,8 +117,8 @@ public class CatalogResolutionRegressionTest {
             // behavior) rather than declining, this call would hang/time out instead of returning
             // promptly.
             final InputSource result = resolver.resolveEntity(null, null, null, "http://203.0.113.1:1/unmatched.dtd");
-            assertNull("a catalog with no matching entry must decline to resolve, not fetch the literal URI itself",
-                    result);
+            assertNull(result,
+                    "a catalog with no matching entry must decline to resolve, not fetch the literal URI itself");
         } finally {
             Files.deleteIfExists(tempDir.resolve("catalog.xml"));
             Files.deleteIfExists(tempDir);
@@ -144,5 +147,97 @@ public class CatalogResolutionRegressionTest {
         xmlReader.parse(new InputSource(new StringReader(xml)));
 
         return characters.toString();
+    }
+
+    /**
+     * With validation disabled the external DTD subset must still be read when the catalog can
+     * supply it, otherwise the entities it declares are reported as skipped and silently lost.
+     */
+    @Test
+    void nonValidatingReaderExpandsEntitiesFromCatalogDtd() throws Exception {
+        final Path tempDir = Files.createTempDirectory("catalog-nonvalidating-test");
+        try {
+            final Path dtd = tempDir.resolve("greeting.dtd");
+            Files.writeString(dtd, "<!ENTITY greeting \"Hello from catalog\">");
+
+            final Path catalog = tempDir.resolve("catalog.xml");
+            Files.writeString(catalog, """
+                    <?xml version="1.0"?>
+                    <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                        <public publicId="-//EXIST-TEST//GREETING//EN" uri="%s"/>
+                    </catalog>
+                    """.formatted(dtd.toUri()));
+
+            final ParseResult result = parseNonValidating(catalog.toUri().toString(),
+                    "<!DOCTYPE root PUBLIC \"-//EXIST-TEST//GREETING//EN\" \"greeting.dtd\">"
+                            + "<root>&greeting;</root>");
+            assertEquals("Hello from catalog", result.text());
+            assertTrue(result.skipped().isEmpty(), "no entity should be skipped: " + result.skipped());
+        } finally {
+            Files.deleteIfExists(tempDir.resolve("greeting.dtd"));
+            Files.deleteIfExists(tempDir.resolve("catalog.xml"));
+            Files.deleteIfExists(tempDir);
+        }
+    }
+
+    /**
+     * With validation disabled, an external DTD the catalog does not know about must not be
+     * fetched (see #2476): the document is still parsed, and a reference to an entity the DTD would
+     * have declared is reported as skipped so the caller can reject it.
+     */
+    @Test
+    void nonValidatingReaderDoesNotFetchDtdMissingFromCatalog() throws Exception {
+        final Path tempDir = Files.createTempDirectory("catalog-nonvalidating-miss-test");
+        try {
+            final Path catalog = tempDir.resolve("catalog.xml");
+            Files.writeString(catalog, """
+                    <?xml version="1.0"?>
+                    <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                        <public publicId="-//SOME//KNOWN//EN" uri="known.dtd"/>
+                    </catalog>
+                    """);
+
+            // nothing listens on port 1: if the DTD were fetched, the parse would fail with a connection error
+            final String doctype = "<!DOCTYPE root PUBLIC \"-//UNKNOWN//EN\" \"http://127.0.0.1:1/unknown.dtd\">";
+
+            final ParseResult noReference = parseNonValidating(catalog.toUri().toString(), doctype + "<root>text</root>");
+            assertEquals("text", noReference.text());
+
+            final ParseResult withReference = parseNonValidating(catalog.toUri().toString(), doctype + "<root>a&missing;b</root>");
+            assertEquals("ab", withReference.text());
+            assertEquals(List.of("missing"), withReference.skipped());
+        } finally {
+            Files.deleteIfExists(tempDir.resolve("catalog.xml"));
+            Files.deleteIfExists(tempDir);
+        }
+    }
+
+    private record ParseResult(String text, List<String> skipped) { }
+
+    private static ParseResult parseNonValidating(final String catalogUri, final String xml) throws Exception {
+        final Resolver resolver = ResolverFactory.newResolver(List.of(Tuple(catalogUri, Optional.<InputSource>empty())));
+
+        final SAXParserFactory factory = SAXParserFactory.newInstance();
+        factory.setNamespaceAware(true);
+        final XMLReader xmlReader = factory.newSAXParser().getXMLReader();
+        XercesXmlResolverAdapter.setXmlReaderEntityResolver(xmlReader, resolver);
+        XMLReaderObjectFactory.setReaderValidationMode(XMLReaderObjectFactory.VALIDATION_SETTING.DISABLED, xmlReader);
+
+        final StringBuilder characters = new StringBuilder();
+        final List<String> skipped = new java.util.ArrayList<>();
+        xmlReader.setContentHandler(new DefaultHandler() {
+            @Override
+            public void characters(final char[] ch, final int start, final int length) {
+                characters.append(ch, start, length);
+            }
+
+            @Override
+            public void skippedEntity(final String name) {
+                skipped.add(name);
+            }
+        });
+
+        xmlReader.parse(new InputSource(new StringReader(xml)));
+        return new ParseResult(characters.toString(), skipped);
     }
 }

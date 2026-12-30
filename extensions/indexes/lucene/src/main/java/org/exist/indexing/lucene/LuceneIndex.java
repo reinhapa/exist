@@ -26,7 +26,7 @@ import com.evolvedbinary.j8fu.function.FunctionE;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.lucene.analysis.Analyzer;
-import org.apache.lucene.analysis.miscellaneous.PerFieldAnalyzerWrapper;
+import org.exist.indexing.lucene.analyzers.FieldAnalyzerWrapper;
 import org.apache.lucene.analysis.standard.StandardAnalyzer;
 import org.apache.lucene.facet.taxonomy.SearcherTaxonomyManager;
 import org.apache.lucene.facet.taxonomy.TaxonomyWriter;
@@ -51,8 +51,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
@@ -68,18 +69,58 @@ public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
     protected Directory taxoDirectory;
 
     protected Analyzer defaultAnalyzer;
-    protected Map<String, Analyzer> fieldAnalyzers;
-    protected PerFieldAnalyzerWrapper fieldAnalyzerWrapper;
+    protected FieldAnalyzerWrapper fieldAnalyzerWrapper;
 
     protected double bufferSize = IndexWriterConfig.DEFAULT_RAM_BUFFER_SIZE_MB;
 
     protected IndexWriter cachedWriter = null;
+
+    /** The key of the index format in the user data of an index's commits. */
+    public static final String FORMAT_KEY = "exist.index-format";
+
+    /**
+     * The format of the index on disk. An index with entries whose last commit carries another format, or none, is
+     * rebuilt from the documents at startup. Change it with any change to what the index writes that this version
+     * cannot read.
+     * <ol start="2">
+     * <li>The index's own field names have a colon, see {@link LuceneFieldNames}.</li>
+     * <li>A vector field's vectors are in the field {@link LuceneFieldNames#vectorField}, by name and dimension.</li>
+     * <li>A typed range index reads values as XPath casts them, holds integers and floats as double points and the
+     * types derived from {@code xs:string} as strings, and marks the years of an {@code xs:dateTime} outside 0000
+     * to 9999.</li>
+     * <li>A field that holds other than text is named after the kind of its content too, see
+     * {@link LuceneFieldNames#fieldName} (#7124).</li>
+     * <li>Every range field that matches a node gets its value, and a field its whole text (#6992).</li>
+     * </ol>
+     */
+    public static final String FORMAT = "6";
+
+    /**
+     * The key in the user data of a commit that marks an index emptied because it was too old to open: it is rebuilt at
+     * every startup until a rebuild has run, although it has no entries.
+     */
+    static final String REBUILD_PENDING_KEY = "exist.rebuild-pending";
+
+    /** Whether the index on disk has entries in another format, see {@link #isRebuildRequired()}. */
+    private boolean rebuildRequired = false;
+
+    /** The time between two reports of how many vectors a reindex of the database has embedded again. */
+    private static final long VECTOR_PROGRESS_INTERVAL = TimeUnit.MINUTES.toNanos(1);
+
+    /**
+     * The vectors embedded again by the reindex of the database that runs from {@link #remove()} to
+     * {@link #markRebuilt()}, such as the rebuild of an index in another format at startup; null outside it.
+     */
+    private volatile RecomputedVectors recomputedVectors = null;
     protected DirectoryTaxonomyWriter cachedTaxonomyWriter = null;
 
     protected SearcherTaxonomyManager searcherManager = null;
     protected ReaderManager readerManager = null;
 
-    protected boolean needsCommit = false;
+    protected volatile boolean needsCommit = false;
+
+    /** Incremented whenever a writer is released, i.e. whenever the index may have changed. */
+    private final AtomicLong modificationCount = new AtomicLong();
 
     public String getDirName() {
         return DIR_NAME;
@@ -91,27 +132,34 @@ public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
         if (LOG.isDebugEnabled())
             LOG.debug("Configuring Lucene index");
 
-        String bufferSizeParam = config.getAttribute("buffer");
-        if (!bufferSizeParam.isEmpty())
-            try {
-                bufferSize = Double.parseDouble(bufferSizeParam);
-            } catch (NumberFormatException e) {
-                LOG.warn("Invalid buffer size setting for Lucene index: {}", bufferSizeParam, e);
-            }
+        if (config != null) {
+            String bufferSizeParam = config.getAttribute("buffer");
+            if (!bufferSizeParam.isEmpty())
+                try {
+                    bufferSize = Double.parseDouble(bufferSizeParam);
+                } catch (NumberFormatException e) {
+                    LOG.warn("Invalid buffer size setting for Lucene index: {}", bufferSizeParam, e);
+                }
 
-        if (LOG.isDebugEnabled())
-            LOG.debug("Using buffer size: {}", bufferSize);
-        
-        NodeList nl = config.getElementsByTagName("analyzer");
-        if (nl.getLength() > 0) {
-            Element node = (Element) nl.item(0);
-            defaultAnalyzer = AnalyzerConfig.configureAnalyzer(node);
+            if (LOG.isDebugEnabled())
+                LOG.debug("Using buffer size: {}", bufferSize);
+
+            NodeList nl = config.getElementsByTagName("analyzer");
+            if (nl.getLength() > 0) {
+                Element node = (Element) nl.item(0);
+                defaultAnalyzer = AnalyzerConfig.configureAnalyzer(node);
+            }
         }
 
         if (defaultAnalyzer == null)
             defaultAnalyzer = new StandardAnalyzer();
         if (LOG.isDebugEnabled())
             LOG.debug("Using default analyzer: {}", defaultAnalyzer.getClass().getName());
+    }
+
+    public static final class Factory implements org.exist.indexing.IndexFactory {
+        @Override public String getDefaultId() { return "lucene-index"; }
+        @Override public Class<? extends AbstractIndex> getIndexClass() { return LuceneIndex.class; }
     }
 
     @Override
@@ -132,13 +180,39 @@ public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
             }
 
             directory = FSDirectory.open(dir);
+            boolean tooOld = false;
+            try {
+                rebuildRequired = isRebuildRequired(directory);
+            } catch (final IndexFormatTooOldException e) {
+                // written by an older Lucene, such as an index of eXist-db 6: its content is derived from the documents
+                LOG.warn("The index in {} was written by an older Lucene version, which this version cannot open; it is emptied and rebuilt from the documents at startup: {}",
+                        dir.toAbsolutePath(), e.getMessage());
+                directory.close();
+                try (final Stream<Path> files = Files.list(dir)) {
+                    files.forEach(FileUtils::deleteQuietly);
+                }
+                Files.createDirectories(taxoDir);
+                directory = FSDirectory.open(dir);
+                tooOld = true;
+                rebuildRequired = true;
+            }
+            if (rebuildRequired && !tooOld) {
+                LOG.warn("The index in {} was written in another format; it is rebuilt from the documents at startup", dir.toAbsolutePath());
+            }
             taxoDirectory = FSDirectory.open(taxoDir);
 
-            fieldAnalyzers = new HashMap<>();
-            fieldAnalyzerWrapper = new PerFieldAnalyzerWrapper(defaultAnalyzer, fieldAnalyzers);
+            fieldAnalyzerWrapper = new FieldAnalyzerWrapper(defaultAnalyzer);
             final IndexWriterConfig idxWriterConfig = new IndexWriterConfig(fieldAnalyzerWrapper);
             idxWriterConfig.setRAMBufferSizeMB(bufferSize);
             cachedWriter = new IndexWriter(directory, idxWriterConfig);
+            if (tooOld) {
+                // the emptied index has no entries to show it needs a rebuild: record it until one has run
+                cachedWriter.setLiveCommitData(Map.of(REBUILD_PENDING_KEY, "true").entrySet());
+                cachedWriter.commit();
+            } else if (!rebuildRequired) {
+                // not on an index in another format: a commit would mark it as this format without rebuilding it
+                cachedWriter.setLiveCommitData(Map.of(FORMAT_KEY, FORMAT).entrySet());
+            }
             cachedTaxonomyWriter = new DirectoryTaxonomyWriter(taxoDirectory);
 
             searcherManager = new SearcherTaxonomyManager(cachedWriter, true, null, cachedTaxonomyWriter);
@@ -185,6 +259,7 @@ public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
 
     @Override
     public void remove() throws DBException {
+        recomputedVectors = new RecomputedVectors(System::nanoTime, VECTOR_PROGRESS_INTERVAL);
         close();
         Path dir = getDataDir().resolve(getDirName());
         try (Stream<Path> stream = Files.list(dir)) {
@@ -198,6 +273,70 @@ public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
     @Override
     public IndexWorker getWorker(DBBroker broker) {
         return new LuceneIndexWorker(this, broker);
+    }
+
+    /**
+     * Whether the index must be rebuilt: it has entries and its last commit does not carry {@link #FORMAT}, so this
+     * version may neither find nor remove them, or it was emptied with a rebuild pending.
+     *
+     * @throws IndexFormatTooOldException if the index was written by a Lucene version this one cannot read
+     */
+    private static boolean isRebuildRequired(final Directory directory) throws IOException {
+        if (!DirectoryReader.indexExists(directory)) {
+            return false;
+        }
+        final SegmentInfos commit = SegmentInfos.readLatestCommit(directory);
+        final Map<String, String> userData = commit.getUserData();
+        return userData.containsKey(REBUILD_PENDING_KEY)
+                || (commit.totalMaxDoc() > 0 && !FORMAT.equals(userData.get(FORMAT_KEY)));
+    }
+
+    @Override
+    public boolean isRebuildRequired() {
+        return rebuildRequired;
+    }
+
+    @Override
+    public synchronized void markRebuilt() throws DBException {
+        final RecomputedVectors recomputed = recomputedVectors;
+        recomputedVectors = null;
+        if (recomputed != null && recomputed.total() > 0) {
+            LOG.info("Reindex: embedded the vectors of {} nodes again in {} ({})",
+                    recomputed.total(), recomputed.elapsed(), recomputed.byField());
+        }
+        if (cachedWriter == null) {
+            return;
+        }
+        // replaces a pending rebuild too
+        cachedWriter.setLiveCommitData(Map.of(FORMAT_KEY, FORMAT).entrySet());
+        try {
+            cachedTaxonomyWriter.commit();
+            cachedWriter.commit();
+        } catch (final IOException e) {
+            throw new DBException("Failed to record the format of the Lucene index: " + e.getMessage());
+        }
+        rebuildRequired = false;
+    }
+
+    /**
+     * Counts a node whose vector field embedding="local" or "http" a reindex of the database has embedded again, and
+     * logs the first node of each field and, every minute, the progress: embedding every node again can take hours.
+     *
+     * @param field the vector field
+     * @param model the embedding model of the field
+     */
+    void vectorRecomputed(final String field, final String model) {
+        final RecomputedVectors recomputed = recomputedVectors;
+        if (recomputed == null) {
+            return;
+        }
+        if (recomputed.add(field)) {
+            LOG.info("Reindex: embedding the vectors of field '{}' again with model {}, node by node", field, model);
+        }
+        if (recomputed.isProgressDue()) {
+            LOG.info("Reindex: embedded the vectors of {} nodes again in {} ({})",
+                    recomputed.total(), recomputed.elapsed(), recomputed.byField());
+        }
     }
 
     @Override
@@ -214,9 +353,23 @@ public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
      * with custom analyzers (e.g. WhitespaceAnalyzer) per config.
      */
     public void addFieldAnalyzer(String field, Analyzer analyzer) {
-        if (fieldAnalyzers != null && field != null && analyzer != null) {
-            fieldAnalyzers.put(field, analyzer);
+        if (fieldAnalyzerWrapper != null && field != null && analyzer != null) {
+            fieldAnalyzerWrapper.addAnalyzer(field, analyzer);
         }
+    }
+
+    /**
+     * Adds a document with the given analyzers for its fields, which are used for this document only and
+     * whatever other threads register for the same field names in the meantime.
+     *
+     * @param writer the index writer
+     * @param document the document to add
+     * @param analyzers the analyzer of each field of the document that has one of its own
+     *
+     * @throws IOException if the document cannot be added
+     */
+    public void addDocument(final IndexWriter writer, final Iterable<? extends IndexableField> document, final Map<String, Analyzer> analyzers) throws IOException {
+        fieldAnalyzerWrapper.withAnalyzers(analyzers, () -> writer.addDocument(document));
     }
 
     public IndexWriter getWriter() throws IOException {
@@ -235,12 +388,27 @@ public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
         if (writer == null)
             return;
         needsCommit = true;
+        modificationCount.incrementAndGet();
+    }
+
+    /**
+     * A count that changes whenever the index may have changed, without locking: anything derived
+     * from the index's content, such as a rewritten query, stays valid while the count does. A
+     * reader acquired through {@link #withReader} after the count was read shows at least the
+     * changes it counts.
+     *
+     * @return the modification count
+     */
+    public long getModificationCount() {
+        return modificationCount.get();
     }
 
     protected void commit() {
     	if (!needsCommit) {
             return;
         }
+        // read before the commit starts: a write released from now on is not necessarily part of this commit
+        final long committedModificationCount = modificationCount.get();
         try {
             if(LOG.isDebugEnabled()) {
                 LOG.debug("Committing Lucene index");
@@ -249,7 +417,13 @@ public class LuceneIndex extends AbstractIndex implements RawBackupSupport {
                 cachedTaxonomyWriter.commit();
                 cachedWriter.commit();
             }
-            needsCommit = false;
+            // Compare and clear under the monitor releaseWriter() holds while it sets the flag and bumps the
+            // count: without it a release could land between the compare and the clear, and its flag would be lost.
+            synchronized (this) {
+                if (modificationCount.get() == committedModificationCount) {
+                    needsCommit = false;
+                }
+            }
         } catch(CorruptIndexException cie) {
             LOG.error("Detected corrupt Lucene index on writer release and commit: {}", cie.getMessage(), cie);
         } catch(IOException ioe) {

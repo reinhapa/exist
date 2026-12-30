@@ -36,22 +36,21 @@ import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.Sequence;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.exist.samples.Samples.SAMPLES;
 
 import org.xml.sax.SAXException;
-
+import org.junit.jupiter.api.extension.RegisterExtension;
 public class ShutdownTest {
 
-    @ClassRule
+    @RegisterExtension
     public static ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     @Test
-	public void shutdown() throws EXistException, LockException, SAXException, PermissionDeniedException, XPathException, IOException {
+    void shutdown() throws EXistException, LockException, SAXException, PermissionDeniedException, XPathException, IOException {
 		for (int i = 0; i < 2; i++) {
 			storeAndShutdown();
 		}

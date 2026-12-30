@@ -28,7 +28,7 @@ import org.exist.xquery.ErrorCodes;
 import org.exist.xquery.Expression;
 import org.exist.xquery.XPathException;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.math.RoundingMode;
 import java.util.function.IntSupplier;
 
@@ -149,6 +149,19 @@ public abstract class NumericValue extends ComputableValue {
      */
     protected abstract @Nullable IntSupplier createComparisonWith(final NumericValue other);
 
+    /**
+     * Compares two floating point numbers as XPath does: negative zero and positive zero are one value,
+     * where {@link Double#compare(double, double)} puts {@code -0} below {@code 0}. Any other pair, NaN
+     * included, is ordered as {@code Double.compare} orders it. A float widened to a double compares the same.
+     *
+     * @param a the first number
+     * @param b the second number
+     * @return {@link Constants#INFERIOR}, {@link Constants#EQUAL} or {@link Constants#SUPERIOR}
+     */
+    protected static int compareFloatingPoint(final double a, final double b) {
+        return a == b ? Constants.EQUAL : Double.compare(a, b);
+    }
+
     @Override
     public final int compareTo(final Collator collator, final AtomicValue other) throws XPathException {
         if (other.isEmpty()) {
@@ -157,11 +170,9 @@ public abstract class NumericValue extends ComputableValue {
         }
 
         if (Type.subTypeOfUnion(other.getType(), Type.NUMERIC)) {
-            if (isNaN()) {
+            if (isNaN() && ((NumericValue) other).isNaN()) {
                 //NaN does not equal itself.
-                if (((NumericValue) other).isNaN()) {
-                    return Constants.INFERIOR;
-                }
+                return Constants.INFERIOR;
             }
 
             final IntSupplier comparison = createComparisonWith((NumericValue) other);

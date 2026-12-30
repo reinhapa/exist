@@ -81,12 +81,36 @@ docker inspect --format='{{json .State.Health}}' exist
 ```
 
 ### Logging
-There is a slight modification to eXist's logger to ease access to the logs via:
+The container writes all its logs to the console, where Docker collects them:
 ```bash
 docker logs exist
 ```
 
-This works best when providing the `-t` flag when running an image.
+There are no log files inside the container, `/exist/logs` stays empty. 
+The image uses `/exist/etc/log4j2-container.xml` instead of the `log4j2.xml` of a regular installation. 
+Messages that usually go to separate files, e.g. `restxq.log`, are part of the same output. 
+Each line has the name of the Java source file it comes from, which you can use as a filter:
+```bash
+docker logs exist 2>&1 | grep -E '\((RestXq|ExistXqueryRegistry|ResourceFunctionExecutorImpl)'
+```
+
+HTTP requests are not logged by default, because the entries contain the IP addresses of clients. 
+Use `-e EXIST_REQUEST_LOG_LEVEL=info` with `docker run` to log them.
+
+To get the separate log files back, switch to `log4j2.xml`. Mount a directory to read them from the host:
+```bash
+docker run -dit -p 8080:8080 \
+  -e JDK_JAVA_OPTIONS="-Dlog4j.configurationFile=/exist/etc/log4j2.xml" \
+  -v "$(pwd)/logs:/exist/logs" \
+  --name exist existdb/existdb:latest
+```
+
+Without a mounted directory you can copy single files out of the container:
+```bash
+docker cp exist:/exist/logs/restxq.log .
+```
+
+With this configuration `EXIST_REQUEST_LOG_LEVEL=info` writes the HTTP requests to `logs/jetty/requests.log`.
 
 ## Use as base image
 A common usage of these images is as a base image for your own applications. 
@@ -254,36 +278,44 @@ bats exist-docker/src/test/bats/*.bats
 ```
 The tests use fixtures and are creating a modified image call `ex-mod`. By default they expect a name container `exist-ci` to be up and running. When running test locally you must ensure that no previous image `ex-mod` exists, and that `exist-ci` is running before starting the testsuite. 
 
-### Available Arguments and Defaults
-eXist-db's cache size and maximum brokers can be configured at build time using the following syntax.
-```bash
-mvn -DskipTests clean package docker:build --build-arg MAX_CACHE=312 MAX_BROKER=15 .
-```
-
-NOTE: Due to the fact that the final images does not provide a shell, setting ENV variables via docker does not work.
-```bash
-# !This has no effect!
-docker run -dit -p8080:8080 -e MAX_BROKER=10 ae4d6d653d30
-```
-
-If you wish to permanently adopt a customized cache or broker configuration, 
-you can either make a local copy of the `Dockerfile` and edit the default values there.
+### Cache Size and Brokers
+The image sets eXist-db's cache size (256 MB) and the maximum number of brokers (20) as Java system properties in `JAVA_TOOL_OPTIONS`.
+To change them, set the properties in `JDK_JAVA_OPTIONS`. The `java` launcher applies it after `JAVA_TOOL_OPTIONS`, so all other settings of the image stay in place.
 
 ```bash
-ARG MAX_BROKER=10
+docker run -dit -p 8080:8080 \
+  -e JDK_JAVA_OPTIONS="-Dorg.exist.db-connection.cacheSize=512M -Dorg.exist.db-connection.pool.max=15" \
+  existdb/existdb:latest
 ```
 
-Or modify eXist-db's configuration files via xslt scripts located at `exist-docker/src/main/xslt/`.
+Or in your own image:
+
+```docker
+FROM existdb/existdb:latest
+ENV JDK_JAVA_OPTIONS="-Dorg.exist.db-connection.cacheSize=512M"
+```
+
+### Build Arguments
+`CACHE_MEM`, `MAX_BROKER` and `JVM_MAX_RAM_PERCENTAGE` are build arguments of our `Dockerfile`. They only apply when you build the image from this repository:
+
+```bash
+mvn -DskipTests -Ddependency-check.skip=true -Ddocker=true -pl exist-docker -am clean package
+cp exist-docker/target/classes/Dockerfile exist-docker/target/exist-docker-*-docker-dir/
+docker build --build-arg CACHE_MEM=512 --build-arg MAX_BROKER=15 \
+  -t existdb/existdb:local exist-docker/target/exist-docker-*-docker-dir/
+```
+
+NOTE: `docker run -e CACHE_MEM=512`, or an `ARG CACHE_MEM` in a Dockerfile that starts `FROM` our image, has no effect.
+
+You can also modify eXist-db's configuration files via xslt scripts located at `exist-docker/src/main/xslt/`.
 For multi-stage builds e.g. [xmlstarlet](http://xmlstar.sourceforge.net) let's you modify the default config files from within the builder stage, 
 e.g.:
 ```docker
 # Config files are modified here
 RUN echo 'modifying conf files'\
 && cd $EXIST_HOME/etc \
-&& xmlstarlet ed  -L -s '/Configuration/Loggers/Root' -t elem -n 'AppenderRefTMP' -v '' \
- -i //AppenderRefTMP -t attr -n 'ref' -v 'STDOUT'\
- -r //AppenderRefTMP -v AppenderRef \
- log4j2.xml
+&& xmlstarlet ed -L -u '/Configuration/Loggers/Root/@level' -v 'debug' \
+ log4j2-container.xml
 ```
 
 

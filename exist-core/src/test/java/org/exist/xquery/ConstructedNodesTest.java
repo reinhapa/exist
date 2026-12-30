@@ -21,35 +21,35 @@
  */
 package org.exist.xquery;
 
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import javax.xml.transform.OutputKeys;
 
-import com.googlecode.junittoolbox.ParallelRunner;
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.XQueryService;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Tests for various constructed node operations (in-memory nodes)
  * @author <a href="mailto:adam.retter@devon.gov.uk">Adam Retter</a>
  * @author ljo
  */
-@RunWith(ParallelRunner.class)
+@Execution(ExecutionMode.CONCURRENT)
 public class ConstructedNodesTest {
 
-	@ClassRule
+	@RegisterExtension
 	public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
-	/**
-	 * Iteratively constructs some nodes
-	 */
+    /**
+     * Iteratively constructs some nodes
+     */
     @Test
-	public void iterateConstructNodes() throws XPathException, XMLDBException {
+    void iterateConstructNodes() throws XPathException, XMLDBException {
 		String xquery =
 				"""
                 declare variable $categories :=\s
@@ -86,12 +86,12 @@ public class ConstructedNodesTest {
             assertEquals(expectedResults[i], result.getResource(i).getContent());
         }
 	}
-	
-	/***
-	 * Test sorting of constructed nodes
-	 */
+
+    /***
+     * Test sorting of constructed nodes
+     */
     @Test
-	public void constructedNodesSort() throws XMLDBException {
+    void constructedNodesSort() throws XMLDBException {
 		String xquery =
 			"""
             declare variable $categories :=\s
@@ -121,12 +121,12 @@ public class ConstructedNodesTest {
             assertEquals(expectedResults[i], result.getResource(i).getContent());
         }
 	}
-	
-	/**
-	 * Test retrieving sorted nodes by position
-	 */
+
+    /**
+     * Test retrieving sorted nodes by position
+     */
     @Test
-	public void constructedNodesPosition() throws XMLDBException {
+    void constructedNodesPosition() throws XMLDBException {
 		String xquery =
 			"""
             declare variable $categories :=\s
@@ -155,14 +155,14 @@ public class ConstructedNodesTest {
             assertEquals(expectedResults[i], result.getResource(i).getContent());
         }
 	}
-	
-	/**
-	 * Test storing constructed (text) nodes
-	 * Tests absence of bug #2646744 which gave err:XPTY0018 for $hello-text-first
-	 * cf org.exist.xquery.XQueryTest.testXPTY0018_mixedsequences_2429093()
-	 */
+
+    /**
+     * Test storing constructed (text) nodes
+     * Tests absence of bug #2646744 which gave err:XPTY0018 for $hello-text-first
+     * cf org.exist.xquery.XQueryTest.testXPTY0018_mixedsequences_2429093()
+     */
     @Test
-	public void constructedTextNodes() throws XMLDBException {
+    void constructedTextNodes() throws XMLDBException {
 		String xquery =
 			"""
             declare variable $hello-text-first := <a>{ "hello" }<b>world</b></a>;

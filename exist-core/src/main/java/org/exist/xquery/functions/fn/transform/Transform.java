@@ -43,13 +43,13 @@ import org.exist.xquery.value.*;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 
-import javax.annotation.Nonnull;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import javax.xml.transform.ErrorListener;
 import javax.xml.transform.Source;
 import javax.xml.transform.TransformerException;
 import javax.xml.transform.dom.DOMSource;
 import java.net.URI;
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -113,25 +113,7 @@ public class Transform {
 
         if (options.xsltVersion.equals(V1_0) || options.xsltVersion.equals(V2_0) || options.xsltVersion.equals(V3_0)) {
             try {
-                final Holder<XPathException> compileException = new Holder<>();
-                final XsltExecutable xsltExecutable;
-                if (options.shouldCache.orElse(BooleanValue.TRUE).getValue()) {
-                    xsltExecutable = Transform.XSLT_EXECUTABLE_CACHE.get(executableHash(options), key -> {
-                        try {
-                            return compileExecutable(options);
-                        } catch (final XPathException e) {
-                            compileException.value = e;
-                            return null;
-                        }
-                    });
-                } else {
-                    xsltExecutable = compileExecutable(options);
-                }
-
-                if (compileException.value != null) {
-                    // if we could not compile the xslt, rethrow the error
-                    throw compileException.value;
-                }
+                final XsltExecutable xsltExecutable = getExecutable(options);
                 if (xsltExecutable == null) {
                     throw new XPathException(fnTransform, ErrorCodes.FOXT0003, "Unable to compile stylesheet (No error returned from compilation)");
                 }
@@ -222,24 +204,42 @@ public class Transform {
             xsltCompiler.setParameter(new net.sf.saxon.s9api.QName(qKey.getPrefix(), qKey.getLocalPart()), value);
         }
 
-        xsltCompiler.setURIResolver(new URIResolution.CompileTimeURIResolver(context, fnTransform) {
-            @Override  public Source resolve(final String href, final String base) throws TransformerException {
-                // Correct error from URI resolution when there is no base
-                try {
-                    final URI hrefURI = URI.create(href);
-                    if (options.resolvedStylesheetBaseURI.isEmpty() && !hrefURI.isAbsolute() && StringUtils.isEmpty(base)) {
-                        final XPathException resolutionException = new XPathException(fnTransform,
-                            ErrorCodes.XTSE0165,
-                            """
-                            transform using a relative href,\s
-                            using option stylesheet-text, but without stylesheet-base-uri""");
-                        throw new TransformerException(resolutionException);
-                    }
-                } catch (final IllegalArgumentException e) {
-                    throw new TransformerException(e);
+        // setResourceResolver() rather than setURIResolver() -- Saxon 12's XsltCompiler still
+        // accepts setURIResolver() (it wraps via ResourceResolverWrappingURIResolver), but going
+        // directly to the ResourceResolver API avoids that extra layer. See #350.
+        final URIResolution.CompileTimeURIResolver delegate = new URIResolution.CompileTimeURIResolver(context, fnTransform);
+        xsltCompiler.setResourceResolver(request -> {
+            // Prefer the literal, unresolved href (relativeUri) over Saxon's already-resolved uri
+            // whenever it's available -- matches Saxon's own ResourceRequest.resolve() convention.
+            // Deliberately NOT gated on baseUri also being non-null: a relative relativeUri with a
+            // null baseUri is exactly the case the XTSE0165 check below exists to catch: gating on
+            // baseUri here would fall back to the already-resolved/absolute uri instead and let
+            // that case slip past the check undetected.
+            final String href = request.relativeUri != null ? request.relativeUri : request.uri;
+            final String base = request.baseUri;
+            if (href == null) {
+                // Saxon supplied neither a literal href nor a resolved uri -- nothing to resolve.
+                throw net.sf.saxon.trans.XPathException.makeXPathException(
+                        new TransformerException("Could not resolve a Saxon ResourceRequest with no href (uri and relativeUri both null)"));
+            }
+            try {
+                final URI hrefURI = URI.create(href);
+                if (options.resolvedStylesheetBaseURI.isEmpty() && !hrefURI.isAbsolute() && StringUtils.isEmpty(base)) {
+                    final XPathException resolutionException = new XPathException(fnTransform,
+                        ErrorCodes.XTSE0165,
+                        """
+                        transform using a relative href,\s
+                        using option stylesheet-text, but without stylesheet-base-uri""");
+                    throw net.sf.saxon.trans.XPathException.makeXPathException(new TransformerException(resolutionException));
                 }
-                // Checked the special error case, defer to eXist resolution
-                return super.resolve(href, base);
+            } catch (final IllegalArgumentException e) {
+                throw net.sf.saxon.trans.XPathException.makeXPathException(new TransformerException(e));
+            }
+            // Checked the special error case, defer to eXist resolution
+            try {
+                return delegate.resolve(href, base);
+            } catch (final TransformerException e) {
+                throw net.sf.saxon.trans.XPathException.makeXPathException(e);
             }
         });
 
@@ -261,7 +261,7 @@ public class Transform {
      * @param defaultErrorCode use this code and its description to fill in blanks in what we finally throw
      * @return XPathException the eventual eXist exception which the caller is expected to throw
      */
-    private XPathException originalXPathException(final String prefix, @Nonnull final Throwable e, final ErrorCodes.ErrorCode defaultErrorCode) {
+    private XPathException originalXPathException(final String prefix, @NonNull final Throwable e, final ErrorCodes.ErrorCode defaultErrorCode) {
         Throwable cause = e;
         while (cause != null) {
             if (cause instanceof XPathException exception) {
@@ -295,26 +295,39 @@ public class Transform {
      * @param options options to read
      * @return a string, the hash we want
      */
-    private String executableHash(final Options options) {
-
-        final String uniquifier;
-        if (options.resolvedStylesheetBaseURI.isPresent() || options.sourceTextChecksum.isPresent()) {
-            uniquifier = "";
-        } else {
-            uniquifier = LocalDateTime.now().toString();
+    /**
+     * The compiled stylesheet, from the cache if caching is requested and the stylesheet can be identified.
+     *
+     * @return the compiled stylesheet, or null if compilation returned none
+     * @throws XPathException if the stylesheet could not be compiled
+     */
+    private @Nullable XsltExecutable getExecutable(final Options options) throws XPathException {
+        if (!options.shouldCache.orElse(BooleanValue.TRUE).getValue() || options.stylesheetCacheKey.isEmpty()) {
+            return compileExecutable(options);
         }
+
+        final Holder<XPathException> compileException = new Holder<>();
+        final XsltExecutable xsltExecutable = Transform.XSLT_EXECUTABLE_CACHE.get(executableHash(options), key -> {
+            try {
+                return compileExecutable(options);
+            } catch (final XPathException e) {
+                compileException.value = e;
+                return null;
+            }
+        });
+        if (compileException.value != null) {
+            // if we could not compile the xslt, rethrow the error
+            throw compileException.value;
+        }
+        return xsltExecutable;
+    }
+
+    private String executableHash(final Options options) {
         final String paramHash = Tuple(
                 options.stylesheetParams,
                 options.staticParams).toString();
 
-        final String locationHash = Tuple(
-                options.resolvedStylesheetBaseURI.map(AnyURIValue::getStringValue).orElse(""),
-                options.sourceTextChecksum.orElse(0L),
-                uniquifier,
-                options.stylesheetNodeDocumentPath,
-                options.stylesheetNodeDocumentPath).toString();
-
-        return Tuple(locationHash, paramHash).toString();
+        return Tuple(options.stylesheetCacheKey.orElseThrow(), paramHash).toString();
     }
 
     private class TemplateInvocation {

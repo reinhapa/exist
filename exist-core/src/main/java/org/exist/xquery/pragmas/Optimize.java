@@ -35,11 +35,12 @@ import org.exist.xquery.value.Item;
 import org.exist.xquery.value.Sequence;
 import org.exist.xquery.value.Type;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 
-public class Optimize extends AbstractPragma {
+public class Optimize extends AbstractPragma implements CallScopedState {
     public static final String OPTIMIZE_PRAGMA_LOCAL_NAME = "optimize";
     public static final QName OPTIMIZE_PRAGMA = new QName(OPTIMIZE_PRAGMA_LOCAL_NAME, Namespaces.EXIST_NS, "exist");
 
@@ -80,6 +81,21 @@ public class Optimize extends AbstractPragma {
         this.contextId = contextInfo.getContextId();
     }
 
+    /**
+     * The call in a quantified expression's satisfies clause, if the optimizer approved serving it
+     * from the index. A quantified expression has no visit method, so {@code accept()} never
+     * reaches that call; and the optimizer's approval matters, because it declines {@code every},
+     * larger satisfies clauses and patterns that depend on the bound variable.
+     */
+    private static Optional<BoundSequenceOptimizable> approvedQuantifiedMatch(final Expression expression) {
+        if (ExpressionUnwrap.unwrapOperand(expression) instanceof final QuantifiedExpression quantified
+                && ExpressionUnwrap.unwrapOperand(quantified.getReturnExpression()) instanceof final BoundSequenceOptimizable optimizable
+                && optimizable.isOptimizedOverBoundSequence()) {
+            return Optional.of(optimizable);
+        }
+        return Optional.empty();
+    }
+
     @Override
     public Sequence eval(Sequence contextSequence, final Item contextItem) throws XPathException {
         if (contextItem != null) {
@@ -101,10 +117,11 @@ public class Optimize extends AbstractPragma {
                 contextSequence = contextVar.eval(contextSequence, null);
             }
             // check if all Optimizable expressions signal that they can indeed optimize
-            // in the current context
+            // in the current context. Every Optimizable trivially can for an empty context,
+            // and pre-selecting over it leaves state that empties later evaluations (GH-7058).
             if (useCached) {
                 optimize = cachedOptimize;
-            } else if (optimizables != null && contextSequence != null) {
+            } else if (optimizables != null && contextSequence != null && !contextSequence.isEmpty()) {
                 for (final Optimizable optimizable : optimizables) {
                     final Sequence canBeOptimized = optimizable.canOptimizeSequence(contextSequence);
                     if (
@@ -123,63 +140,15 @@ public class Optimize extends AbstractPragma {
         }
 
         if (optimize) {
-            cachedContext = originalContext;
-            cachedTimestamp = originalContext == null ? 0 : originalContext.getState();
-            cachedOptimize = true;
-            NodeSet result = null;
-            for (int current = 0; current < optimizables.length; current++) {
-                final NodeSet selection = optimizables[current].preSelect(contextSequence, current > 0);
-                if (LOG.isTraceEnabled()) {
-                    LOG.trace("exist:optimize: pre-selection: {}", selection.getLength());
+            try {
+                return evalPreSelected(contextSequence, originalContext);
+            } finally {
+                // what the pre-selection left in the expressions and the step is for this evaluation only: the expression
+                // is evaluated again, perhaps over another collection, and then has to evaluate as written
+                for (final Optimizable optimizable : optimizables) {
+                    optimizable.clearPreSelection();
                 }
-                // determine the set of potential ancestors for which the predicate has to
-                // be re-evaluated to filter out wrong matches
-                final NodeSet ancestors;
-                if (selection.isEmpty()) {
-                    ancestors = selection;
-                } else if (contextStep == null || current > 0) {
-                    ancestors = selection.selectAncestorDescendant(contextSequence.toNodeSet(), NodeSet.ANCESTOR,
-                            true, contextId, true);
-                } else {
-//                    NodeSelector selector;
-                    final long start = System.currentTimeMillis();
-//                    selector = new AncestorSelector(selection, contextId, true, false);
-                    final StructuralIndex index = context.getBroker().getStructuralIndex();
-                    final QName ancestorQN = contextStep.getTest().getName();
-                    if (optimizables[current].optimizeOnSelf()) {
-                        ancestors = index.findAncestorsByTagName(ancestorQN.getNameType(), ancestorQN, Constants.SELF_AXIS,
-                                selection.getDocumentSet(), selection, contextId);
-                    } else {
-                        ancestors = index.findAncestorsByTagName(ancestorQN.getNameType(), ancestorQN,
-                                optimizables[current].optimizeOnChild() ? Constants.PARENT_AXIS : Constants.ANCESTOR_SELF_AXIS,
-                                selection.getDocumentSet(), selection, contextId);
-                    }
-                    if (LOG.isTraceEnabled()) {
-                        LOG.trace("Ancestor selection took {}", System.currentTimeMillis() - start);
-                        LOG.trace("Found: {}", ancestors.getLength());
-                    }
-                }
-                result = ancestors;
-                contextSequence = result;
-            }
-            if (contextStep == null) {
-                return innerExpr.eval(result, null);
-            } else {
-                contextStep.setPreloadedData(result.getDocumentSet(), result);
-                if (LOG.isTraceEnabled()) {
-                    LOG.trace("exist:optimize: context after optimize: {}", result.getLength());
-                }
-                final long start = System.currentTimeMillis();
-                if (originalContext != null) {
-                    contextSequence = originalContext.filterDocuments(result);
-                } else {
-                    contextSequence = null;
-                }
-                final Sequence seq = innerExpr.eval(contextSequence, null);
-                if (LOG.isTraceEnabled()) {
-                    LOG.trace("exist:optimize: inner expr took {}; found: {}", System.currentTimeMillis() - start, seq.getItemCount());
-                }
-                return seq;
+                LocationStep.forgetPreloadedData(contextStep);
             }
         } else {
             if (LOG.isTraceEnabled()) {
@@ -189,6 +158,87 @@ public class Optimize extends AbstractPragma {
                 contextSequence = originalContext;
             }
             return innerExpr.eval(contextSequence, contextItem);
+        }
+    }
+
+    private NodeSet selectAncestors(final Optimizable optimizable, final int current, final NodeSet selection,
+            final Sequence contextSequence) throws XPathException {
+        final NodeSet ancestors;
+        if (selection.isEmpty()) {
+            ancestors = selection;
+        } else if (contextStep == null || current > 0) {
+            ancestors = selection.selectAncestorDescendant(contextSequence.toNodeSet(), NodeSet.ANCESTOR,
+                    true, contextId, true);
+        } else {
+            // NodeSelector selector;
+            final long start = System.currentTimeMillis();
+            // selector = new AncestorSelector(selection, contextId, true, false);
+            final StructuralIndex index = context.getBroker().getStructuralIndex();
+            final QName ancestorQN = contextStep.getTest().getName();
+            if (optimizable.optimizeOnSelf()) {
+                ancestors = index.findAncestorsByTagName(ancestorQN.getNameType(), ancestorQN, Constants.SELF_AXIS,
+                        selection.getDocumentSet(), selection, contextId);
+            } else {
+                ancestors = index.findAncestorsByTagName(ancestorQN.getNameType(), ancestorQN,
+                        optimizable.optimizeOnChild() ? Constants.PARENT_AXIS : Constants.ANCESTOR_SELF_AXIS,
+                        selection.getDocumentSet(), selection, contextId);
+            }
+            if (LOG.isTraceEnabled()) {
+                LOG.trace("Ancestor selection took {}", System.currentTimeMillis() - start);
+                LOG.trace("Found: {}", ancestors.getLength());
+            }
+        }
+        return ancestors;
+    }
+
+    private Sequence evalPreSelected(final Sequence initialContext, final NodeSet originalContext) throws XPathException {
+        Sequence contextSequence = initialContext;
+        cachedContext = originalContext;
+        context.registerCallScopedState(this);
+        cachedTimestamp = originalContext == null ? 0 : originalContext.getState();
+        cachedOptimize = true;
+        NodeSet result = null;
+        for (int current = 0; current < optimizables.length; current++) {
+            // the first is pre-selected without the context, unless it isn't a filter and the context is the nodes
+            // a filter expression filters: a top-k search must look for its k in those
+            final boolean useContext = current > 0 || (contextStep == null && !optimizables[current].isFilter());
+            final NodeSet selection = optimizables[current].preSelect(contextSequence, useContext);
+            if (LOG.isTraceEnabled()) {
+                LOG.trace("exist:optimize: pre-selection: {}", selection.getLength());
+            }
+            // determine the set of potential ancestors for which the predicate has to
+            // be re-evaluated to filter out wrong matches
+            final NodeSet ancestors = selectAncestors(optimizables[current], current, selection, contextSequence);
+            result = ancestors;
+            contextSequence = result;
+        }
+        if (contextVar != null && innerExpr instanceof final FilteredExpression filteredExpr) {
+            // innerExpr's source is a plain variable reference (e.g. `let $a := //SPEECH
+            // return $a[ft:query(., ...)]`). VariableReference#eval ignores whatever
+            // contextSequence it is passed and always returns the variable's full,
+            // unfiltered value, so delegating to innerExpr.eval(result, null) here would
+            // silently discard the pre-selected `result` NodeSet computed above and force
+            // the predicate to be re-evaluated across the full variable value -- see
+            // GH-873. Apply the predicates directly against `result` instead.
+            return filteredExpr.evalOnPreselected(result, result);
+        } else if (contextStep == null) {
+            return innerExpr.eval(result, null);
+        } else {
+            contextStep.setPreloadedData(result.getDocumentSet(), result);
+            if (LOG.isTraceEnabled()) {
+                LOG.trace("exist:optimize: context after optimize: {}", result.getLength());
+            }
+            final long start = System.currentTimeMillis();
+            if (originalContext != null) {
+                contextSequence = originalContext.filterDocuments(result);
+            } else {
+                contextSequence = null;
+            }
+            final Sequence seq = innerExpr.eval(contextSequence, null);
+            if (LOG.isTraceEnabled()) {
+                LOG.trace("exist:optimize: inner expr took {}; found: {}", System.currentTimeMillis() - start, seq.getItemCount());
+            }
+            return seq;
         }
     }
 
@@ -248,7 +298,8 @@ public class Optimize extends AbstractPragma {
 
             @Override
             public void visitPredicate(final Predicate predicate) {
-                predicate.getExpression(0).accept(this);
+                final Expression inner = predicate.getExpression(0);
+                approvedQuantifiedMatch(inner).ifPresentOrElse(optimizable -> addOptimizable(optimizable), () -> inner.accept(this));
             }
 
             @Override
@@ -300,6 +351,11 @@ public class Optimize extends AbstractPragma {
     @Override
     public void resetState(final boolean postOptimization) {
         super.resetState(postOptimization);
+        cachedContext = null;
+    }
+
+    @Override
+    public void releaseCallState() {
         cachedContext = null;
     }
 

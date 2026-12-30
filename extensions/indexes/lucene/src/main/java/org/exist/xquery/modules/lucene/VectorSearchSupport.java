@@ -31,8 +31,9 @@ import org.exist.xquery.XPathException;
 import org.exist.xquery.XQueryContext;
 import org.exist.xquery.value.Sequence;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
+import java.util.List;
 
 /**
  * Shared profiler and metrics handling for vector KNN query functions.
@@ -75,6 +76,14 @@ final class VectorSearchSupport {
         }
     }
 
+    /**
+     * The level to report for a search evaluated as written: it uses the index, as {@code ft:query} does then, but was
+     * not pre-selected.
+     */
+    static PerformanceStats.IndexOptimizationLevel asWritten(final PerformanceStats.IndexOptimizationLevel level) {
+        return level == PerformanceStats.IndexOptimizationLevel.OPTIMIZED ? PerformanceStats.IndexOptimizationLevel.BASIC : level;
+    }
+
     static PerformanceStats.IndexOptimizationLevel optimizationLevelForField(@Nullable final LuceneIndexWorker index,
             final DocumentSet docs, final String field) {
         return index != null && index.hasVectorIndexForField(docs, field)
@@ -84,7 +93,7 @@ final class VectorSearchSupport {
 
     static PerformanceStats.IndexOptimizationLevel optimizationLevelForQNames(final BasicFunction fn,
             @Nullable final LuceneIndexWorker index, final DocumentSet docs,
-            @Nullable final java.util.List<org.exist.dom.QName> qnames) throws XPathException {
+            @Nullable final List<org.exist.dom.QName> qnames) throws XPathException {
         if (index == null) {
             return PerformanceStats.IndexOptimizationLevel.NONE;
         }

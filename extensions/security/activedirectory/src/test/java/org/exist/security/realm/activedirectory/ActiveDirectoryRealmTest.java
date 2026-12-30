@@ -21,8 +21,6 @@
  */
 package org.exist.security.realm.activedirectory;
 
-import static org.junit.Assert.*;
-
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
@@ -31,16 +29,18 @@ import org.exist.config.Configurator;
 import org.exist.security.AuthenticationException;
 import org.exist.security.Subject;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.Ignore;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * @author <a href="mailto:shabanovd@gmail.com">Dmitriy Shabanov</a>
  *
  */
-public class ActiveDirectoryRealmTest {
+class ActiveDirectoryRealmTest {
 
 	private static String config = 
 		"<ActiveDirectory xmlns='http://exist-db.org/Configuration'>" +
@@ -54,11 +54,11 @@ public class ActiveDirectoryRealmTest {
 
 	private static ActiveDirectoryRealm realm;
 
-	/**
-	 * @throws java.lang.Exception
+    /**
+     * @throws java.lang.Exception
 	 */
-	@BeforeClass
-	public static void setUpBeforeClass() throws Exception {
+    @BeforeAll
+    static void setUpBeforeClass() throws Exception {
 		InputStream is = new UnsynchronizedByteArrayInputStream(config.getBytes(StandardCharsets.UTF_8));
 		
 		Configuration config = Configurator.parse(is);
@@ -66,19 +66,19 @@ public class ActiveDirectoryRealmTest {
 		realm = new ActiveDirectoryRealm(null, config);
 	}
 
-	/**
-	 * @throws java.lang.Exception
+    /**
+     * @throws java.lang.Exception
 	 */
-	@AfterClass
-	public static void tearDownAfterClass() throws Exception {
+    @AfterAll
+    static void tearDownAfterClass() throws Exception {
 	}
 
-	/**
-	 * Test method for {@link org.exist.security.realm.activedirectory.ActiveDirectoryRealm#authenticate(java.lang.String, java.lang.Object)}.
-	 */
-	@Ignore("Requires external Active Directory server")
-	@Test
-	public void testAuthenticate() {
+    /**
+     * Test method for {@link org.exist.security.realm.activedirectory.ActiveDirectoryRealm#authenticate(java.lang.String, java.lang.Object)}.
+     */
+    @Disabled("Requires external Active Directory server")
+    @Test
+    void testAuthenticate() {
 		Subject currentUser = null;
 		try {
 			currentUser = realm.authenticate("accounter@fake.com", "password");

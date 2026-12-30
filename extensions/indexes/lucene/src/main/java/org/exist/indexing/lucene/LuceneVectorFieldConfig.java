@@ -43,14 +43,15 @@ import org.exist.vector.HttpVectorProvider;
 import org.exist.vector.VectorEmbeddingProvider;
 import org.exist.vector.VectorEmbeddingService;
 
-import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -80,6 +81,8 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
 
     /** Vector field name from config. */
     protected final String fieldName;
+    /** The Lucene field the vectors are in, see {@link LuceneFieldNames#vectorField}. */
+    private final String luceneField;
     /** Vector dimension (1–1024). */
     protected final int dimension;
     /** Similarity function for KNN (cosine, euclidean, dot_product). */
@@ -116,8 +119,10 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
             throw new org.exist.util.DatabaseConfigurationException(
                     "vector-field: attribute 'name' is required");
         }
+        LuceneFieldNames.checkConfiguredName(fieldName, "a vector-field");
 
         dimension = parseDimension(configElement);
+        luceneField = LuceneFieldNames.vectorField(fieldName, dimension);
         similarity = parseSimilarity(configElement.getAttribute(ATTR_SIMILARITY));
         useBase64 = parseEncoding(configElement);
 
@@ -190,7 +195,7 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
         if (s == null || s.isEmpty()) {
             return VectorSimilarityFunction.COSINE;
         }
-        return switch (s.toLowerCase()) {
+        return switch (s.toLowerCase(Locale.ROOT)) {
             case "cosine" -> VectorSimilarityFunction.COSINE;
             case "euclidean" -> VectorSimilarityFunction.EUCLIDEAN;
             case "dot_product" -> VectorSimilarityFunction.DOT_PRODUCT;
@@ -200,11 +205,21 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
     }
 
     /**
+     * Whether every element this field is configured on that has text has one entry of its own in the field, so that the
+     * entries of the field are the nodes a step on that element selects, and no such node owns entries below it. That
+     * holds when the field is the element's own text, with no expression or with the identity expression {@code .}; an
+     * expression may leave an element without an entry, or give it several.
+     */
+    public boolean hasOneEntryPerNode() {
+        return !hasExpression() || isIdentityExpression();
+    }
+
+    /**
      * Returns the vector field name.
      *
      * @return the field name
      */
-    @Nonnull
+    @NonNull
     public String getName() {
         return fieldName;
     }
@@ -219,12 +234,32 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
     }
 
     /**
+     * Returns the Lucene field the vectors are in, by name and dimension.
+     *
+     * @return the field name, see {@link LuceneFieldNames#vectorField}
+     */
+    public String getLuceneField() {
+        return luceneField;
+    }
+
+    /**
      * Returns the similarity function for KNN.
      *
      * @return cosine, euclidean, or dot_product
      */
     public VectorSimilarityFunction getSimilarity() {
         return similarity;
+    }
+
+    /**
+     * Returns the embedding model id when this field embeds text
+     * (embedding="local" or "http"), or null for a raw-vector field.
+     *
+     * @return the model id, or null
+     */
+    @Nullable
+    public String getModelId() {
+        return modelId;
     }
 
     /** Evaluates the expression, parses vectors (or embeds text when embedding=local), and adds to the Lucene document. */
@@ -250,7 +285,7 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
         }
         final float[] combined = vectors.size() == 1 ? vectors.getFirst() : meanPool(vectors);
         if (combined != null) {
-            luceneDoc.add(new KnnFloatVectorField(fieldName, combined, similarity));
+            luceneDoc.add(new KnnFloatVectorField(luceneField, combined, similarity));
         }
     }
 
@@ -275,7 +310,7 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
         }
         final float[] combined = vectors.size() == 1 ? vectors.getFirst() : meanPool(vectors);
         if (combined != null) {
-            luceneDoc.add(new KnnFloatVectorField(fieldName, combined, similarity));
+            luceneDoc.add(new KnnFloatVectorField(luceneField, combined, similarity));
             storeVectorIfLocal(combined);
         }
     }
@@ -291,7 +326,7 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
             if (provider != null) {
                 final float[] vec = provider.embed(content);
                 if (vec != null) {
-                    luceneDoc.add(new KnnFloatVectorField(fieldName, vec, similarity));
+                    luceneDoc.add(new KnnFloatVectorField(luceneField, vec, similarity));
                     storeVectorIfLocal(vec);
                 }
             }
@@ -299,7 +334,7 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
         }
         final float[] vec = parseVector(content);
         if (vec != null) {
-            luceneDoc.add(new KnnFloatVectorField(fieldName, vec, similarity));
+            luceneDoc.add(new KnnFloatVectorField(luceneField, vec, similarity));
         }
     }
 
@@ -363,19 +398,20 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
         final NodeId nodeId = contextNode.getNodeId();
         final ReindexScope scope = broker.getIndexController().getReindexScope();
         try {
-            if (scope == ReindexScope.FULLTEXT && VECTOR_STORE_DB.equals(luceneConfig.getVectorStore())) {
-                tryRestoreVectorFromStore(broker, document, nodeId, luceneDoc);
+            // a "fulltext" reindex restores the stored vector, and computes it only if there is none
+            if (VECTOR_STORE_DB.equals(luceneConfig.getVectorStore()) && (scope == ReindexScope.FULLTEXT || !embeddingLocal)
+                    && tryRestoreVectorFromStore(broker, document, nodeId, luceneDoc)) {
                 return;
             }
-            if (!embeddingLocal && VECTOR_STORE_DB.equals(luceneConfig.getVectorStore())) {
-                if (tryRestoreVectorFromStore(broker, document, nodeId, luceneDoc)) {
-                    return;
-                }
-            } else if (embeddingLocal && VECTOR_STORE_DB.equals(luceneConfig.getVectorStore())) {
+            if (embeddingLocal && VECTOR_STORE_DB.equals(luceneConfig.getVectorStore())) {
                 STORE_CONTEXT.set(new StoreContext(broker, document, nodeId));
             }
+            final int vectorsBefore = luceneDoc.getFields(luceneField).length;
             try {
                 doBuild(broker, contextNode, luceneDoc, text);
+                if (embeddingLocal && luceneDoc.getFields(luceneField).length > vectorsBefore) {
+                    countRecomputed(broker);
+                }
             } finally {
                 if (embeddingLocal) {
                     STORE_CONTEXT.remove();
@@ -392,6 +428,13 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
             LOG.warn("Permission denied while evaluating expression for vector field '{}': {}", fieldName, e.getMessage());
         } catch (XPathException e) {
             LOG.warn("XPath error while evaluating expression for vector field '{}': {}", fieldName, e.getMessage());
+        }
+    }
+
+    /** Counts a node whose vector was embedded, see {@link LuceneIndex#vectorRecomputed}. */
+    private void countRecomputed(final DBBroker broker) {
+        if (broker.getIndexController().getWorkerByIndexId(LuceneIndex.ID) instanceof LuceneIndexWorker worker) {
+            worker.index.vectorRecomputed(fieldName, modelId);
         }
     }
 
@@ -412,7 +455,7 @@ public class LuceneVectorFieldConfig extends AbstractFieldConfig {
         }
         final float[] vec = bytesToFloats(stored);
         if (vec != null && allFinite(vec)) {
-            luceneDoc.add(new KnnFloatVectorField(fieldName, vec, similarity));
+            luceneDoc.add(new KnnFloatVectorField(luceneField, vec, similarity));
             return true;
         }
         return false;

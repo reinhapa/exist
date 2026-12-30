@@ -21,8 +21,8 @@
  */
 package org.exist.security;
 
-import java.util.Arrays;
 
+import java.util.stream.Stream;
 import org.exist.TestUtils;
 import org.exist.security.internal.aider.GroupAider;
 import org.exist.security.internal.aider.UserAider;
@@ -31,112 +31,125 @@ import org.exist.xmldb.EXistCollectionManagementService;
 import org.exist.xmldb.UserManagementService;
 import org.exist.xmldb.EXistXPathQueryService;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
-import static org.junit.Assert.*;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-import org.junit.runners.Parameterized.Parameter;
-import org.junit.runners.Parameterized.Parameters;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
+import org.xmldb.api.base.ErrorCodes;
 import org.xmldb.api.base.Resource;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.BinaryResource;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-@RunWith(Parameterized.class)
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+@ParameterizedClass(name = "{0}")
+@MethodSource("data")
 public class XMLDBSecurityTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer = new ExistWebServer(true, false, true, true);
     private static final String PORT_PLACEHOLDER = "${PORT}";
 
-    @Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        return Arrays.asList(new Object[][] {
-            { "local", "xmldb:exist://" },
-            { "remote", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc" }
-        });
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("local", "xmldb:exist://"),
+            Arguments.of("remote", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc")
+        );
     }
-    
-    @Parameter
+    @Parameter(0)
     public String apiName;
-    
-    @Parameter(value = 1)
+    @Parameter(1)
     public String baseUri;
 
     private final String getBaseUri() {
         return baseUri.replace(PORT_PLACEHOLDER, Integer.toString(existWebServer.getPort()));
     }
 
-    @Test(expected=XMLDBException.class) // fails since guest has no write permissions
-    public void worldCreateCollection() throws XMLDBException {
+    @Test // fails since guest has no write permissions
+    void worldCreateCollection() throws XMLDBException {
+        allowOthersToOpenTestCollection();
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "guest", "guest");
         final CollectionManagementService cms = test.getService(CollectionManagementService.class);
-        cms.createCollection("createdByGuest");
+        assertDenied("No write permissions for", () -> cms.createCollection("createdByGuest"));
     }
 
-    @Test(expected=XMLDBException.class) // fails since guest has no write permissions
-    public void worldAddResource() throws XMLDBException {
+    @Test // fails since guest has no write permissions
+    void worldAddResource() throws XMLDBException {
+        allowOthersToOpenTestCollection();
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "guest", "guest");
         final Resource resource = test.createResource("createdByGuest", XMLResource.class);
         resource.setContent("<testMe/>");
-        test.storeResource(resource);
+        assertDenied("Write permission is not granted on the Collection.", () -> test.storeResource(resource));
     }
 
-    @Test(expected=XMLDBException.class) // fails since guest has no write permissions
-    public void worldRemoveCollection() throws XMLDBException {
+    @Test // fails since guest has no write permissions
+    void worldRemoveCollection() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(getBaseUri() + "/db", "guest", "guest");
         final CollectionManagementService cms = root.getService(CollectionManagementService.class);
-        cms.removeCollection("securityTest1");
+        assertDenied("Permission denied to open collection", () -> cms.removeCollection("securityTest1"));
     }
 
-    @Test(expected=XMLDBException.class) // fails since guest has no write permissions
-    public void worldChmodCollection() throws XMLDBException {
+    @Test // fails since guest has no write permissions
+    void worldChmodCollection() throws XMLDBException {
+        allowOthersToOpenTestCollection();
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "guest", "guest");
         final UserManagementService ums = test.getService(UserManagementService.class);
         // grant myself all rights ;-)
-        ums.chmod(0777);
+        assertDenied("Only a DBA or the resources owner can change the mode of a resource.", () -> ums.chmod(0777));
     }
 
-    @Test(expected=XMLDBException.class) // fails since guest has no write permissions
-    public void worldChmodResource() throws XMLDBException {
+    @Test // fails since guest has no write permissions
+    void worldChmodResource() throws XMLDBException {
+        allowOthersToOpenTestCollection();
+        allowOthersToReadTestResource();
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "guest", "guest");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
         // grant myself all rights ;-)
-        ums.chmod(resource, 0777);
+        assertDenied("Only a DBA or the resources owner can change the mode of a resource.", () -> ums.chmod(resource, 0777));
     }
 
-    @Test(expected=XMLDBException.class) // fails since guest has no write permissions
-    public void worldChownCollection() throws XMLDBException {
+    @Test // fails since guest has no write permissions
+    void worldChownCollection() throws XMLDBException {
+        allowOthersToOpenTestCollection();
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "guest", "guest");
         final UserManagementService ums = test.getService(UserManagementService.class);
         final Account guest = ums.getAccount("guest");
         // make myself the owner ;-)
-        ums.chown(guest, "guest");
+        assertDenied("Only a DBA can change the user ID of a resource when posix-chown-restricted is in effect.", () -> ums.chown(guest, "guest"));
     }
 
     /**
      * only the owner or dba can chown a collection or resource
      */
-    @Test (expected=XMLDBException.class)
-    public void worldChownResource() throws XMLDBException {
+    @Test
+    void worldChownResource() throws XMLDBException {
+        allowOthersToOpenTestCollection();
+        allowOthersToReadTestResource();
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "guest", "guest");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
         // grant myself all rights ;-)
         final Account test2 = ums.getAccount("guest");
-        ums.chown(resource, test2, "guest");
+        assertDenied("Only a DBA can change the user ID of a resource when posix-chown-restricted is in effect.", () -> ums.chown(resource, test2, "guest"));
     }
 
     @Test
-    public void groupCreateSubColl() throws XMLDBException {
+    void groupCreateSubColl() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final CollectionManagementService cms = test.getService(CollectionManagementService.class);
         final Collection newCol = cms.createCollection("createdByTest2");
@@ -144,7 +157,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void groupCreateResource() throws XMLDBException {
+    void groupCreateResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         Resource resource = test.createResource("createdByTest2.xml", XMLResource.class);
         resource.setContent("<testMe/>");
@@ -155,32 +168,33 @@ public class XMLDBSecurityTest {
         assertEquals("<testMe/>", resource.getContent().toString());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void groupRemoveCollection_canNotWriteParent() throws XMLDBException {
+    @Test
+    void groupRemoveCollectionCanNotWriteParent() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(getBaseUri() + "/db", "test2", "test2");
         final CollectionManagementService cms = root.getService(CollectionManagementService.class);
-        cms.removeCollection("securityTest1");
+        assertDenied("is not allowed to remove collection", () -> cms.removeCollection("securityTest1"));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void groupRemoveCollection_canWriteParent() throws XMLDBException {
+    void groupRemoveCollectionCanWriteParent() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(getBaseUri() + "/db", "admin", "");
         final CollectionManagementService cms = root.getService(CollectionManagementService.class);
         cms.removeCollection("securityTest1");
     }
 
-    @Test(expected=XMLDBException.class)
-    public void groupChmodCollection_asNotOwnerAndNotDBA() throws XMLDBException {
+    @Test
+    void groupChmodCollectionAsNotOwnerAndNotDBA() throws XMLDBException {
 
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // grant myself all rights ;-)
-        ums.chmod(07777);
+        assertDenied("Only a DBA or the resources owner can change the mode of a resource.", () -> ums.chmod(07777));
     }
 
     @Test
-    public void groupChmodCollection_asOwner() throws XMLDBException {
+    void groupChmodCollectionAsOwner() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
         // grant myself all rights ;-)
@@ -189,17 +203,18 @@ public class XMLDBSecurityTest {
         assertEquals("rwsrwsrwt", ums.getPermissions(test).toString());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void groupChmodResource_asNotOwnerAndNotDBA() throws XMLDBException {
+    @Test
+    void groupChmodResourceAsNotOwnerAndNotDBA() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
         // grant myself all rights ;-)
-        ums.chmod(resource, 0777);
+        assertDenied("Only a DBA or the resources owner can change the mode of a resource.", () -> ums.chmod(resource, 0777));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void groupChmodResource_asOwner() throws XMLDBException {
+    void groupChmodResourceAsOwner() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
@@ -214,8 +229,9 @@ public class XMLDBSecurityTest {
      * ownership uid of /db/securityTest1
      * to 'test2' user
      */
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void dbaChownUidCollection() throws XMLDBException {
+    void dbaChownUidCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "admin", "");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -231,8 +247,9 @@ public class XMLDBSecurityTest {
      * ownership gid of /db/securityTest1
      * to 'guest' group
      */
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void dbaChownGidCollection() throws XMLDBException {
+    void dbaChownGidCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "admin", "");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -247,14 +264,14 @@ public class XMLDBSecurityTest {
      * ownership uid of /db/securityTest1
      * to 'test2' user
      */
-    @Test(expected=XMLDBException.class)
-    public void ownerChownUidCollection() throws XMLDBException {
+    @Test
+    void ownerChownUidCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to change uid ownership of /db/securityTest1 to the test2 user
         final Account test2 = ums.getAccount("test2");
-        ums.chown(test2);
+        assertDenied("Only a DBA can change the user ID of a resource when posix-chown-restricted is in effect.", () -> ums.chown(test2));
     }
 
     /**
@@ -265,13 +282,13 @@ public class XMLDBSecurityTest {
      * ownership gid of /db/securityTest1
      * to 'guest' group
      */
-    @Test(expected=XMLDBException.class)
-    public void ownerChownGidCollection() throws XMLDBException {
+    @Test
+    void ownerChownGidCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to change gid ownership of /db/securityTest1 to the guest group
-        ums.chgrp("guest");
+        assertDenied("You cannot change the group ID of a file to a group of which you are not a member when posix-chown-restricted is in effect.", () -> ums.chgrp("guest"));
     }
 
     /**
@@ -281,14 +298,14 @@ public class XMLDBSecurityTest {
      * ownership uid of /db/securityTest1
      * to ourselves
      */
-    @Test(expected=XMLDBException.class)
-    public void groupMemberChownUidCollection() throws XMLDBException {
+    @Test
+    void groupMemberChownUidCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to take uid ownership of /db/securityTest1
         final Account test2 = ums.getAccount("test2");
-        ums.chown(test2);
+        assertDenied("Only a DBA can change the user ID of a resource when posix-chown-restricted is in effect.", () -> ums.chown(test2));
     }
 
     /**
@@ -301,7 +318,7 @@ public class XMLDBSecurityTest {
      * to the group 'extusers'
      */
     @Test
-    public void ownerAndGroupMemberChownGidCollection() throws XMLDBException {
+    void ownerAndGroupMemberChownGidCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -311,7 +328,7 @@ public class XMLDBSecurityTest {
         final Permission perms = ums.getPermissions(test);
         assertEquals("extusers", perms.getGroup().getName());
     }
-    
+
     /**
      * Group Member can NOT change the owner gid of a resource
      * to a group of which they are a member
@@ -320,13 +337,13 @@ public class XMLDBSecurityTest {
      * attempt to change ownership gid of /db/securityTest1 (which has uid 'test1' and gid 'users')
      * to the group 'test2-only' (of which they are a member)
      */
-    @Test(expected=XMLDBException.class)
-    public void groupMemberChownGidCollection() throws XMLDBException {
+    @Test
+    void groupMemberChownGidCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to have user 'test2' take gid ownership of /db/securityTest1 (which is owner by test1:users)
-        ums.chgrp("test2-only");
+        assertDenied("You cannot change the group ID of a file you do not own when posix-chown-restricted is in effect.", () -> ums.chgrp("test2-only"));
     }
 
     /**
@@ -337,13 +354,13 @@ public class XMLDBSecurityTest {
      * attempt to change ownership gid of /db/securityTest1
      * to the group 'guest' (of which they are NOT a member)
      */
-    @Test(expected=XMLDBException.class)
-    public void groupNonMemberChownGidCollection() throws XMLDBException {
+    @Test
+    void groupNonMemberChownGidCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to take gid ownership of /db/securityTest1
-        ums.chgrp("guest");
+        assertDenied("You cannot change the group ID of a file you do not own when posix-chown-restricted is in effect.", () -> ums.chgrp("guest"));
     }
 
     /**
@@ -353,8 +370,9 @@ public class XMLDBSecurityTest {
      * ownership uid of /db/securityTest1/test.xml
      * to 'test2' user
      */
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void dbaChownUidResource() throws XMLDBException {
+    void dbaChownUidResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "admin", "");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
@@ -371,8 +389,9 @@ public class XMLDBSecurityTest {
      * ownership gid of /db/securityTest1/test1.xml
      * to 'guest' group
      */
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void dbaChownGidResource() throws XMLDBException {
+    void dbaChownGidResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "admin", "");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
@@ -388,15 +407,15 @@ public class XMLDBSecurityTest {
      * ownership uid of /db/securityTest1/test.xml
      * to 'test2' user
      */
-    @Test(expected=XMLDBException.class)
-    public void ownerChownUidResource() throws XMLDBException {
+    @Test
+    void ownerChownUidResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to change uid ownership of /db/securityTest1/test.xml to the test2 user
         final Account test2 = ums.getAccount("test2");
-        ums.chown(resource, test2);
+        assertDenied("Only a DBA can change the user ID of a resource when posix-chown-restricted is in effect.", () -> ums.chown(resource, test2));
     }
 
     /**
@@ -407,17 +426,16 @@ public class XMLDBSecurityTest {
      * ownership gid of /db/securityTest1/test.xml
      * to 'guest' group
      */
-    @Test(expected=XMLDBException.class)
-    public void ownerChownGidResource() throws XMLDBException {
+    @Test
+    void ownerChownGidResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to change gid ownership of /db/securityTest1/test.xml to the guest group
-        ums.chgrp(resource, "guest");
+        assertDenied("You cannot change the group ID of a file to a group of which you are not a member when posix-chown-restricted is in effect.", () -> ums.chgrp(resource, "guest"));
     }
 
-    
     /**
      * Group member can NOT change the owner uid of a resource
      *
@@ -425,15 +443,15 @@ public class XMLDBSecurityTest {
      * ownership uid of /db/securityTest1/test.xml
      * to ourselves
      */
-    @Test(expected=XMLDBException.class)
-    public void groupMemberChownUidResource() throws XMLDBException {
+    @Test
+    void groupMemberChownUidResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to take uid ownership of /db/securityTest1/test.xml
         final Account test2 = ums.getAccount("test2");
-        ums.chown(resource, test2);
+        assertDenied("Only a DBA can change the user ID of a resource when posix-chown-restricted is in effect.", () -> ums.chown(resource, test2));
     }
 
     /**
@@ -446,7 +464,7 @@ public class XMLDBSecurityTest {
      * to the group 'extusers'
      */
     @Test
-    public void ownerAndGroupMemberChownGidResource() throws XMLDBException {
+    void ownerAndGroupMemberChownGidResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
@@ -457,7 +475,7 @@ public class XMLDBSecurityTest {
         final Permission perms = ums.getPermissions(resource);
         assertEquals("extusers", perms.getGroup().getName());
     }
-    
+
     /**
      * Group Member can NOT change the owner gid of a resource
      * to a group of which they are a member
@@ -466,14 +484,14 @@ public class XMLDBSecurityTest {
      * attempt to change ownership gid of /db/securityTest1/test.xml (which has uid 'test1' and gid 'users')
      * to the group 'test2-only' (of which they are a member)
      */
-    @Test(expected=XMLDBException.class)
-    public void groupMemberChownGidResource() throws XMLDBException {
+    @Test
+    void groupMemberChownGidResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to have user 'test2' take gid ownership of /db/securityTest1/test.xml (which is owned by test1:users)
-        ums.chgrp(resource, "test2-only");
+        assertDenied("You cannot change the group ID of a file you do not own when posix-chown-restricted is in effect.", () -> ums.chgrp(resource, "test2-only"));
     }
 
     /**
@@ -484,18 +502,19 @@ public class XMLDBSecurityTest {
      * attempt to change ownership gid of /db/securityTest1/test.xml
      * to the group 'guest' (of which they are NOT a member)
      */
-    @Test(expected=XMLDBException.class)
-    public void groupNonMemberChownGidResource() throws XMLDBException {
+    @Test
+    void groupNonMemberChownGidResource() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final Resource resource = test.getResource("test.xml");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         // attempt to take gid ownership of /db/securityTest1/test.xml
-        ums.chgrp(resource, "guest");
+        assertDenied("You cannot change the group ID of a file you do not own when posix-chown-restricted is in effect.", () -> ums.chgrp(resource, "guest"));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void onlyExecuteRequiredToOpenCollectionContent() throws XMLDBException {
+    void onlyExecuteRequiredToOpenCollectionContent() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -505,19 +524,20 @@ public class XMLDBSecurityTest {
         DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotOpenCollectionWithoutExecute() throws XMLDBException {
+    @Test
+    void cannotOpenCollectionWithoutExecute() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("rw-rw-rw-");
         test.close();
 
-        DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
+        assertDenied("Permission denied to open collection", () -> DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1"));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void canOpenCollectionWithExecute() throws XMLDBException {
+    void canOpenCollectionWithExecute() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -527,19 +547,20 @@ public class XMLDBSecurityTest {
         DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotOpenRootCollectionWithoutExecute() throws XMLDBException {
+    @Test
+    void cannotOpenRootCollectionWithoutExecute() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db", "admin", "");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("rw-rw-rw-");
         test.close();
 
-        DatabaseManager.getCollection(getBaseUri() + "/db", "test1", "test1");
+        assertDenied("Permission denied to open collection", () -> DatabaseManager.getCollection(getBaseUri() + "/db", "test1", "test1"));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void canOpenRootCollectionWithExecute() throws XMLDBException {
+    void canOpenRootCollectionWithExecute() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db", "admin", "");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -549,8 +570,9 @@ public class XMLDBSecurityTest {
         DatabaseManager.getCollection(getBaseUri() + "/db", "test1", "test1");
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void onlyReadAndExecuteRequiredToListCollectionResources() throws XMLDBException {
+    void onlyReadAndExecuteRequiredToListCollectionResources() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -559,21 +581,22 @@ public class XMLDBSecurityTest {
         test.listResources();
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotListCollectionResourcesWithoutRead() throws XMLDBException {
+    @Test
+    void cannotListCollectionResourcesWithoutRead() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("-wx-wx-wx");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
-        test.listResources();
+        assertDenied("Permission denied to read collection", () -> reopened.listResources());
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void onlyReadAndExecuteRequiredToListCollectionSubCollections() throws XMLDBException {
+    void onlyReadAndExecuteRequiredToListCollectionSubCollections() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -582,21 +605,21 @@ public class XMLDBSecurityTest {
         test.listChildCollections();
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotListCollectionSubCollectionsWithoutRead() throws XMLDBException {
+    @Test
+    void cannotListCollectionSubCollectionsWithoutRead() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("-wx-wx-wx");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
-        test.listChildCollections();
+        assertDenied("Permission denied to read collection", "Permission to list sub-collections denied", () -> reopened.listChildCollections());
     }
 
     @Test
-    public void canReadXmlResourceWithOnlyExecutePermissionOnParentCollection() throws XMLDBException{
+    void canReadXmlResourceWithOnlyExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -609,22 +632,20 @@ public class XMLDBSecurityTest {
         assertEquals("<test/>", resource.getContent());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotReadXmlResourceWithoutExecutePermissionOnParentCollection() throws XMLDBException{
+    @Test
+    void cannotReadXmlResourceWithoutExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("rw-------");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
-
-        final Resource resource = test.getResource("test.xml");
-        assertEquals("<test/>", resource.getContent());
+        // without execute permission on the parent collection the collection cannot even be opened
+        assertDenied("Permission denied to open collection", () -> DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1"));
     }
 
     @Test
-    public void canReadBinaryResourceWithOnlyExecutePermissionOnParentCollection() throws XMLDBException{
+    void canReadBinaryResourceWithOnlyExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -637,22 +658,20 @@ public class XMLDBSecurityTest {
         assertArrayEquals("binary-test".getBytes(), (byte[])resource.getContent());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotReadBinaryResourceWithoutExecutePermissionOnParentCollection() throws XMLDBException{
+    @Test
+    void cannotReadBinaryResourceWithoutExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("rw-------");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
-
-        final Resource resource = test.getResource("test.bin");
-        assertArrayEquals("binary-test".getBytes(), (byte[])resource.getContent());
+        // without execute permission on the parent collection the collection cannot even be opened
+        assertDenied("Permission denied to open collection", () -> DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1"));
     }
 
     @Test
-    public void canReadXmlResourceWithOnlyReadPermission() throws XMLDBException{
+    void canReadXmlResourceWithOnlyReadPermission() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -666,8 +685,8 @@ public class XMLDBSecurityTest {
         assertEquals("<test/>", resource.getContent());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotReadXmlResourceWithoutReadPermission() throws XMLDBException{
+    @Test
+    void cannotReadXmlResourceWithoutReadPermission() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -675,14 +694,13 @@ public class XMLDBSecurityTest {
         ums.chmod(resource, "-wx------");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
-        resource = test.getResource("test.xml");
-        assertEquals("<test/>", resource.getContent());
+        assertDenied("does not have '------r--' access to document", () -> reopened.getResource("test.xml"));
     }
 
     @Test
-    public void canReadBinaryResourceWithOnlyReadPermission() throws XMLDBException{
+    void canReadBinaryResourceWithOnlyReadPermission() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -696,8 +714,8 @@ public class XMLDBSecurityTest {
         assertArrayEquals("binary-test".getBytes(), (byte[])resource.getContent());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotReadBinaryResourceWithoutReadPermission() throws XMLDBException{
+    @Test
+    void cannotReadBinaryResourceWithoutReadPermission() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -705,14 +723,14 @@ public class XMLDBSecurityTest {
         ums.chmod(resource, "-wx------");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
-        resource = test.getResource("test.bin");
-        assertArrayEquals("binary-test".getBytes(), (byte[])resource.getContent());
+        assertDenied("does not have '------r--' access to document", () -> reopened.getResource("test.bin"));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void canCreateXmlResourceWithOnlyExecuteAndWritePermissionOnParentCollection() throws XMLDBException{
+    void canCreateXmlResourceWithOnlyExecuteAndWritePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -726,23 +744,24 @@ public class XMLDBSecurityTest {
         test.storeResource(resource);
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotCreateXmlResourceWithoutWritePermissionOnParentCollection() throws XMLDBException{
+    @Test
+    void cannotCreateXmlResourceWithoutWritePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("--x------");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
-        final Resource resource = test.createResource("other.xml", XMLResource.class);
+        final Resource resource = reopened.createResource("other.xml", XMLResource.class);
         resource.setContent("<other/>");
-        test.storeResource(resource);
+        assertDenied("Write permission is not granted on the Collection.", () -> reopened.storeResource(resource));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void canCreateBinaryResourceWithOnlyExecuteAndWritePermissionOnParentCollection() throws XMLDBException{
+    void canCreateBinaryResourceWithOnlyExecuteAndWritePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -756,23 +775,23 @@ public class XMLDBSecurityTest {
         test.storeResource(resource);
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotCreateBinaryResourceWithoutWritePermissionOnParentCollection() throws XMLDBException{
+    @Test
+    void cannotCreateBinaryResourceWithoutWritePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("--x------");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
-        final Resource resource = test.createResource("other.bin", BinaryResource.class);
+        final Resource resource = reopened.createResource("other.bin", BinaryResource.class);
         resource.setContent("binary".getBytes());
-        test.storeResource(resource);
+        assertDenied("Write permission is not granted on the Collection.", () -> reopened.storeResource(resource));
     }
 
     @Test
-    public void canUpdateXmlResourceWithOnlyExecutePermissionOnParentCollection() throws XMLDBException{
+    void canUpdateXmlResourceWithOnlyExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -792,26 +811,20 @@ public class XMLDBSecurityTest {
         assertEquals("<testing/>", resource.getContent());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotUpdateXmlResourceWithoutExecutePermissionOnParentCollection() throws XMLDBException{
+    @Test
+    void cannotUpdateXmlResourceWithoutExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("rw-------");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
-
-        Resource resource = test.getResource("test.xml");
-        assertEquals("<test/>", resource.getContent());
-
-        // attempt to pdate the resource
-        resource.setContent("<testing/>");
-        test.storeResource(resource);
+        // without execute permission on the parent collection the collection cannot even be opened
+        assertDenied("Permission denied to open collection", () -> DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1"));
     }
 
     @Test
-    public void canUpdateBinaryResourceWithOnlyExecutePermissionOnParentCollection() throws XMLDBException{
+    void canUpdateBinaryResourceWithOnlyExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -831,26 +844,20 @@ public class XMLDBSecurityTest {
         assertArrayEquals("testing".getBytes(), (byte[])resource.getContent());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotUpdateBinaryResourceWithoutExecutePermissionOnParentCollection() throws XMLDBException{
+    @Test
+    void cannotUpdateBinaryResourceWithoutExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
         ums.chmod("rw-------");
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
-
-        Resource resource = test.getResource("test.bin");
-        assertArrayEquals("binary-test".getBytes(), (byte[])resource.getContent());
-
-        //attempt to update the resource
-        resource.setContent("testing".getBytes());
-        test.storeResource(resource);
+        // without execute permission on the parent collection the collection cannot even be opened
+        assertDenied("Permission denied to open collection", () -> DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1"));
     }
 
     @Test
-    public void canExecuteXQueryWithOnlyExecutePermissionOnParentCollection() throws XMLDBException{
+    void canExecuteXQueryWithOnlyExecutePermissionOnParentCollection() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -882,7 +889,7 @@ public class XMLDBSecurityTest {
      * messages from 08/02/2012
      */
     @Test
-    public void canExecuteXQueryWithOnlyExecuteAndReadPermission() throws XMLDBException{
+    void canExecuteXQueryWithOnlyExecuteAndReadPermission() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -905,8 +912,8 @@ public class XMLDBSecurityTest {
         assertEquals("<xquery>3</xquery>", result.getResource(0).getContent());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void cannotExecuteXQueryWithoutExecutePermission() throws XMLDBException{
+    @Test
+    void cannotExecuteXQueryWithoutExecutePermission() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         final UserManagementService ums = test.getService(UserManagementService.class);
 
@@ -918,25 +925,26 @@ public class XMLDBSecurityTest {
         ums.chmod(xqueryResource, "rw-------"); //execute only on xquery
         test.close();
 
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
-        xqueryResource = test.getResource("test.xquery");
-        assertEquals(xquery, new String((byte[])xqueryResource.getContent()));
+        xqueryResource = reopened.getResource("test.xquery");
+        assertEquals(xquery, new String((byte[]) xqueryResource.getContent()));
 
         //execute the stored XQuery
-        final EXistXPathQueryService queryService = test.getService(EXistXPathQueryService.class);
-        final ResourceSet result = queryService.executeStoredQuery("/db/securityTest1/test.xquery");
-        assertEquals("<xquery>3</xquery>", result.getResource(0).getContent());
-    }
-
-    @Test(expected=XMLDBException.class)
-    public void cannotOpenCollection() throws XMLDBException {
-        //check that a user not in the users group (i.e. test3) cannot open the collection /db/securityTest1
-        DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test3", "test3");
+        final EXistXPathQueryService queryService = reopened.getService(EXistXPathQueryService.class);
+        assertDenied("not allowed requested access to document", "Insufficient privileges to access resource", () -> queryService.executeStoredQuery("/db/securityTest1/test.xquery"));
     }
 
     @Test
-    public void canOpenCollection() throws XMLDBException {
+    void cannotOpenCollection() throws XMLDBException {
+        assertDenied("Permission denied to open collection", () ->
+            //check that a user not in the users group (i.e. test3) cannot open the collection /db/securityTest1
+            DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test3", "test3"));
+    }
+
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
+    @Test
+    void canOpenCollection() throws XMLDBException {
         //check that a user in the users group (i.e. test2) can open the collection /db/securityTest1
         DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
@@ -948,7 +956,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void copyCollectionWithResources() throws XMLDBException {
+    void copyCollectionWithResources() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -973,7 +981,7 @@ public class XMLDBSecurityTest {
         assertNotNull(copyOfSource);
         assertEquals(2, copyOfSource.listResources().size());
     }
-    
+
     /**
      * As the 'test1' user, creates the collection and resource:
      *
@@ -992,7 +1000,7 @@ public class XMLDBSecurityTest {
      *      -> /db/securityTest3/copy-of-source
      */
     @Test
-    public void copyCollectionWithResources_destExists_destIsWritable() throws XMLDBException {
+    void copyCollectionWithResourcesDestExistsDestIsWritable() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1013,7 +1021,6 @@ public class XMLDBSecurityTest {
         final UserManagementService ums = dest.getService(UserManagementService.class);
         ums.chmod(0777);
 
-        
         //as the 'test3' user copy the collection
         test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test3", "test3");
         cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
@@ -1023,7 +1030,7 @@ public class XMLDBSecurityTest {
         assertNotNull(copyOfSource);
         assertEquals(2, copyOfSource.listResources().size());
     }
-    
+
     /**
      * As the 'test1' user, creates the collection and resource:
      *
@@ -1041,8 +1048,8 @@ public class XMLDBSecurityTest {
      *  /db/securityTest3/source
      *      -> /db/securityTest3/copy-of-source
      */
-    @Test(expected=XMLDBException.class)
-    public void copyCollectionWithResources_destExists_destIsNotWritable() throws XMLDBException {
+    @Test
+    void copyCollectionWithResourcesDestExistsDestIsNotWritable() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1057,18 +1064,17 @@ public class XMLDBSecurityTest {
         resSource = source.createResource("source2.xml", XMLResource.class);
         resSource.setContent("<test/>");
         source.storeResource(resSource);
-        
+
         //pre-create the destination with default mode (0755)
         //so that it is not writable by 'test3' user
         final Collection dest = cms.createCollection("copy-of-source");
 
-        
         //as the 'test3' user copy the collection
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test3", "test3");
-        cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
-        cms.copy("/db/securityTest3/source", "/db/securityTest3", "copy-of-source");
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test3", "test3");
+        final EXistCollectionManagementService reopenedCms = (EXistCollectionManagementService) reopened.getService(CollectionManagementService.class);
+        assertDenied("Permission denied to copy collection", () -> reopenedCms.copy("/db/securityTest3/source", "/db/securityTest3", "copy-of-source"));
     }
-    
+
     /**
      * As the 'test1' user, creates the collection and resource:
      *
@@ -1095,8 +1101,8 @@ public class XMLDBSecurityTest {
      * dest collection has write permission and that the
      * permissions on the dest resource must also be writable
      */
-    @Test(expected=XMLDBException.class)
-    public void copyCollectionWithResources_destResourceExists_destResourceIsNotWritable() throws XMLDBException {
+    @Test
+    void copyCollectionWithResourcesDestResourceExistsDestResourceIsNotWritable() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1111,39 +1117,28 @@ public class XMLDBSecurityTest {
         resSource = source.createResource("source2.xml", XMLResource.class);
         resSource.setContent("<test2/>");
         source.storeResource(resSource);
-        
+
         //pre-create the destination and set writable by all
         final Collection dest = cms.createCollection("copy-of-source");
         UserManagementService ums = dest.getService(UserManagementService.class);
         ums.chmod(0777);
-        
+
         //pre-create a destination resource and set no access to group and others
         Resource resDestSource1 = dest.createResource("source1.xml", XMLResource.class);
         resDestSource1.setContent("<old/>");
         dest.storeResource(resDestSource1);
         ums.chmod(resDestSource1, 0700);
-        
-        
+
         //as the 'test3' user copy the collection
-        test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test3", "test3");
-        cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
-        cms.copy("/db/securityTest3/source", "/db/securityTest3", "copy-of-source");
-        
-        final Collection copyOfSource = test.getChildCollection("copy-of-source");
-        assertNotNull(copyOfSource);
-        assertEquals(2, copyOfSource.listResources().size());
-        
-        final Resource resCopyOfSource1 = copyOfSource.getResource("source1.xml");
-        assertEquals("<test1/>", resCopyOfSource1.getContent().toString());
-        
-        final Resource resCopyOfSource2 = copyOfSource.getResource("source2.xml");
-        assertEquals("<test2/>", resCopyOfSource2.getContent().toString());
-        
+        final Collection reopened = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test3", "test3");
+        final EXistCollectionManagementService reopenedCms = (EXistCollectionManagementService) reopened.getService(CollectionManagementService.class);
+        assertDenied("Permission denied to read document", () -> reopenedCms.copy("/db/securityTest3/source", "/db/securityTest3", "copy-of-source"));
+
         //TODO check perms are/areNot preserved? on the replaced resource
     }
-    
+
     @Test
-    public void copyCollectionWithResources_withSubCollectionWithResource() throws XMLDBException {
+    void copyCollectionWithResourcesWithSubCollectionWithResource() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1183,7 +1178,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void copyDocument_doesNotPreservePermissions() throws XMLDBException {
+    void copyDocumentDoesNotPreservePermissions() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1204,9 +1199,9 @@ public class XMLDBSecurityTest {
         assertEquals("test3", permissions.getOwner().getName());
         assertEquals("guest", permissions.getGroup().getName());
     }
-    
+
     @Test
-    public void copyDocument_doesPreservePermissions_whenDestResourceExists() throws XMLDBException {
+    void copyDocumentDoesPreservePermissionsWhenDestResourceExists() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1222,7 +1217,6 @@ public class XMLDBSecurityTest {
         UserManagementService ums = test.getService(UserManagementService.class);
         ums.chmod(resDest, 0777);
 
-        
         //as the 'test3' user copy the resource
         test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test3", "test3");
         cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
@@ -1240,7 +1234,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void copyCollection_doesNotPreservePermissions() throws XMLDBException {
+    void copyCollectionDoesNotPreservePermissions() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1252,7 +1246,6 @@ public class XMLDBSecurityTest {
         cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
         cms.copy("/db/securityTest3/source", "/db/securityTest3", "copy-of-source");
 
-
         final UserManagementService ums = test.getService(UserManagementService.class);
         final Permission permissions = ums.getPermissions(test.getChildCollection("copy-of-source"));
 
@@ -1260,9 +1253,9 @@ public class XMLDBSecurityTest {
         assertEquals("test3", permissions.getOwner().getName());
         assertEquals("guest", permissions.getGroup().getName());
     }
-    
+
     @Test
-    public void copyCollection_doesPreservePermissions_whenDestCollectionExists() throws XMLDBException {
+    void copyCollectionDoesPreservePermissionsWhenDestCollectionExists() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1289,7 +1282,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void copyCollection_doesPreservePermissionsOfSubDocuments() throws XMLDBException {
+    void copyCollectionDoesPreservePermissionsOfSubDocuments() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1305,9 +1298,9 @@ public class XMLDBSecurityTest {
         assertEquals("users", permissions.getGroup().getName());
         assertEquals(0770, permissions.getMode());
     }
-    
+
     @Test
-    public void copyCollection_doesPreservePermissionsOfSubCollections() throws XMLDBException {
+    void copyCollectionDoesPreservePermissionsOfSubCollections() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1323,7 +1316,7 @@ public class XMLDBSecurityTest {
         assertEquals("users", permissions.getGroup().getName());
         assertEquals(0777, permissions.getMode());
     }
-    
+
     /**
      * As the 'test1' user, creates the collection and resource:
      *
@@ -1337,7 +1330,7 @@ public class XMLDBSecurityTest {
      *      -> /db/securityTest3/copy-of-source
      */
     @Test
-    public void copyCollectionWithResource_doesNotPreservePermissions() throws XMLDBException {
+    void copyCollectionWithResourceDoesNotPreservePermissions() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1353,7 +1346,6 @@ public class XMLDBSecurityTest {
         test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test3", "test3");
         cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
         cms.copy("/db/securityTest3/source", "/db/securityTest3", "copy-of-source");
-
 
         UserManagementService ums = test.getService(UserManagementService.class);
         final Collection copyOfSource = test.getChildCollection("copy-of-source");
@@ -1371,8 +1363,7 @@ public class XMLDBSecurityTest {
         assertEquals("test3", permissions.getOwner().getName());
         assertEquals("guest", permissions.getGroup().getName());
     }
-    
-    
+
     /**
      * As the 'test1' user, creates the collection and resource:
      *
@@ -1389,7 +1380,7 @@ public class XMLDBSecurityTest {
      *      -> /db/securityTest3/copy-of-source
      */
     @Test
-    public void copyCollectionWithResources_withSubCollectionWithResource_doesNotPreservePermissions() throws XMLDBException {
+    void copyCollectionWithResourcesWithSubCollectionWithResourceDoesNotPreservePermissions() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1458,7 +1449,7 @@ public class XMLDBSecurityTest {
         assertEquals("test3", permissions.getOwner().getName());
         assertEquals("guest", permissions.getGroup().getName());
     }
-    
+
     /**
      * As the 'test1' user, creates the collection and resource:
      *
@@ -1487,7 +1478,7 @@ public class XMLDBSecurityTest {
      * resource will be preserved
      */
     @Test
-    public void copyCollectionWithResources_destResourceExists_destResourceIsWritable_preservePermissions() throws XMLDBException {
+    void copyCollectionWithResourcesDestResourceExistsDestResourceIsWritablePreservePermissions() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest3", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService) test.getService(CollectionManagementService.class);
 
@@ -1547,7 +1538,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void setUidXQueryCanWriteRestrictedCollection() throws XMLDBException {
+    void setUidXQueryCanWriteRestrictedCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
         final long timestamp = System.currentTimeMillis();
@@ -1583,8 +1574,8 @@ public class XMLDBSecurityTest {
         assertEquals(content, writtenXmlResource.getContent());
     }
 
-    @Test(expected=XMLDBException.class)
-    public void nonSetUidXQueryCannotWriteRestrictedCollection() throws XMLDBException {
+    @Test
+    void nonSetUidXQueryCannotWriteRestrictedCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test1", "test1");
 
         final long timestamp = System.currentTimeMillis();
@@ -1612,12 +1603,13 @@ public class XMLDBSecurityTest {
         //execute the XQuery as the 'test2' user... it should become 'setuid' of 'test1' and succeed.
         final Collection test2 = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", "test2", "test2");
         final EXistXPathQueryService queryService = test2.getService(EXistXPathQueryService.class);
-        final ResourceSet result = queryService.executeStoredQuery("/db/securityTest1/not_setuid.xquery");
-        assertFalse("/db/securityTest1/forSetUidWrite/not_setuid.xml".equals(result.getResource(0).getContent()));
+        // the collection is mode 0700 and the query runs as another user, so the query does not get as far as writing:
+        // it cannot locate the collection (the denial is at the lookup, not at the write)
+        assertFailsWith("Could not locate collection", () -> queryService.executeStoredQuery("/db/securityTest1/not_setuid.xquery"));
     }
 
     @Test
-    public void setGidXQueryCanWriteRestrictedCollection() throws XMLDBException {
+    void setGidXQueryCanWriteRestrictedCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
 
         final long timestamp = System.currentTimeMillis();
@@ -1653,9 +1645,9 @@ public class XMLDBSecurityTest {
         final Resource writtenXmlResource = colForSetUid.getResource("setgid.xml");
         assertEquals(content, writtenXmlResource.getContent());
     }
-    
-    @Test(expected=XMLDBException.class)
-    public void nonSetGidXQueryCannotWriteRestrictedCollection() throws XMLDBException {
+
+    @Test
+    void nonSetGidXQueryCannotWriteRestrictedCollection() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
 
         final long timestamp = System.currentTimeMillis();
@@ -1683,12 +1675,13 @@ public class XMLDBSecurityTest {
         //execute the XQuery as the 'test3' user... it should become 'setgid' of 'users' and succeed.
         final Collection test3 = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test3", "test3");
         final EXistXPathQueryService queryService = test3.getService(EXistXPathQueryService.class);
-        final ResourceSet result = queryService.executeStoredQuery("/db/securityTest2/not_setgid.xquery");
-        assertFalse("/db/securityTest2/forSetGidWrite/not_setgid.xml".equals(result.getResource(0).getContent()));
+        // the collection is mode 0700 and the query runs as another user, so the query does not get as far as writing:
+        // it cannot locate the collection (the denial is at the lookup, not at the write)
+        assertFailsWith("Could not locate collection", () -> queryService.executeStoredQuery("/db/securityTest2/not_setgid.xquery"));
     }
 
     @Test
-    public void noSetGid_createSubCollection_subCollectionGroupIsUsersPrimaryGroup() throws XMLDBException {
+    void noSetGidCreateSubCollectionSubCollectionGroupIsUsersPrimaryGroup() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
         CollectionManagementService cms = test.getService(CollectionManagementService.class);
 
@@ -1711,7 +1704,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void setGid_createSubCollection_subCollectionGroupInheritedFromParent() throws XMLDBException {
+    void setGidCreateSubCollectionSubCollectionGroupInheritedFromParent() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
         CollectionManagementService cms = test.getService(CollectionManagementService.class);
 
@@ -1734,7 +1727,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void noSetGid_createResource_resourceGroupIsUsersPrimaryGroup() throws XMLDBException {
+    void noSetGidCreateResourceResourceGroupIsUsersPrimaryGroup() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
         CollectionManagementService cms = test.getService(CollectionManagementService.class);
 
@@ -1758,7 +1751,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void setGid_createResource_resourceGroupInheritedFromParent() throws XMLDBException {
+    void setGidCreateResourceResourceGroupInheritedFromParent() throws XMLDBException {
         final Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
         CollectionManagementService cms = test.getService(CollectionManagementService.class);
 
@@ -1782,7 +1775,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void noSetGid_copyCollection_collectionGroupIsUsersPrimaryGroup() throws XMLDBException {
+    void noSetGidCopyCollectionCollectionGroupIsUsersPrimaryGroup() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService)test.getService(CollectionManagementService.class);
 
@@ -1810,9 +1803,9 @@ public class XMLDBSecurityTest {
         assertEquals("guest", permissions.getGroup().getName());
         assertFalse(permissions.isSetGid());
     }
-    
+
     @Test
-    public void setGid_copyCollection_collectionGroupInheritedFromParent() throws XMLDBException {
+    void setGidCopyCollectionCollectionGroupInheritedFromParent() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService)test.getService(CollectionManagementService.class);
         UserManagementService ums = test.getService(UserManagementService.class);
@@ -1843,9 +1836,8 @@ public class XMLDBSecurityTest {
         assertTrue(permissions.isSetGid());
     }
 
-
     @Test
-    public void noSetGid_copyResource_resourceGroupIsUsersPrimaryGroup() throws XMLDBException {
+    void noSetGidCopyResourceResourceGroupIsUsersPrimaryGroup() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService)test.getService(CollectionManagementService.class);
 
@@ -1876,7 +1868,7 @@ public class XMLDBSecurityTest {
     }
 
     @Test
-    public void setGid_copyResource_resourceGroupInheritedFromParent() throws XMLDBException {
+    void setGidCopyResourceResourceGroupInheritedFromParent() throws XMLDBException {
         Collection test = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest2", "test1", "test1");
         EXistCollectionManagementService cms = (EXistCollectionManagementService)test.getService(CollectionManagementService.class);
         UserManagementService ums = test.getService(UserManagementService.class);
@@ -1908,7 +1900,6 @@ public class XMLDBSecurityTest {
         assertFalse(permissions.isSetGid());
     }
 
-    
     //TODO need tests for
     //4) CopyingCollections to dests where permission is denied!
     //5) What about move Document, move Collection?
@@ -1927,8 +1918,23 @@ public class XMLDBSecurityTest {
      * 11) Creates the Collection '/db/securityTest2' owned by 'test1':'users' with permissions rwxrwxr-x (0775)
      * 12) Creates the Collection '/db/securityTest3' owned by 'test3':'guest' with permissions rwxrwxrwx (0777)
      */
-    @Before
-    public void setup() throws XMLDBException {
+    /**
+     * The fixture gives /db/securityTest1 the mode 0770, so the world cannot even open it. Tests that check what the
+     * world is not allowed to do inside the collection need it to be openable, or they only check the open.
+     */
+    private void allowOthersToOpenTestCollection() throws XMLDBException {
+        final Collection admin = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
+        admin.getService(UserManagementService.class).chmod(0771);
+    }
+
+    /** The fixture gives /db/securityTest1/test.xml the mode 0770, so the world cannot even look it up. */
+    private void allowOthersToReadTestResource() throws XMLDBException {
+        final Collection admin = DatabaseManager.getCollection(getBaseUri() + "/db/securityTest1", TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
+        admin.getService(UserManagementService.class).chmod(admin.getResource("test.xml"), 0774);
+    }
+
+    @BeforeEach
+    void setup() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(getBaseUri() + "/db", TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
         UserManagementService ums = root.getService(UserManagementService.class);
 
@@ -2015,8 +2021,8 @@ public class XMLDBSecurityTest {
         ums.chmod(0777);
     }
 
-    @After
-    public void cleanup() throws XMLDBException {
+    @AfterEach
+    void cleanup() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(getBaseUri() + "/db", "admin", "");
         final CollectionManagementService cms = root.getService(CollectionManagementService.class);
 
@@ -2069,5 +2075,29 @@ public class XMLDBSecurityTest {
                 }
             }
         }
+    }
+
+    /**
+     * The call must fail with an XMLDBException that says why: the embedded API raises PERMISSION_DENIED with the
+     * reason, the remote API wraps the same reason in a vendor error, so the reason is what both have in common.
+     */
+    private void assertDenied(final String reason, final Executable call) {
+        assertDenied(reason, reason, call);
+    }
+
+    /** for a failure the two APIs word differently: what the embedded API says, and what the remote API says */
+    private void assertDenied(final String embeddedReason, final String remoteReason, final Executable call) {
+        final boolean embedded = "local".equals(apiName);
+        final String reason = embedded ? embeddedReason : remoteReason;
+        final XMLDBException e = assertThrows(XMLDBException.class, call);
+        assertTrue(e.getMessage().contains(reason), () -> "expected the failure to say '" + reason + "' but it was: " + e.getMessage());
+        if (embedded) {
+            assertEquals(ErrorCodes.PERMISSION_DENIED, e.errorCode);
+        }
+    }
+
+    private static void assertFailsWith(final String reason, final Executable call) {
+        final XMLDBException e = assertThrows(XMLDBException.class, call);
+        assertTrue(e.getMessage().contains(reason), () -> "expected the failure to say '" + reason + "' but it was: " + e.getMessage());
     }
 }

@@ -27,17 +27,16 @@ import org.exist.storage.DBBroker;
 import org.exist.storage.txn.TransactionManager;
 import org.exist.storage.txn.Txn;
 import org.exist.test.ExistEmbeddedServer;
-import org.exist.util.Configuration;
 import org.exist.util.XMLReaderObjectFactory;
 import org.exist.xmldb.XmldbURI;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static org.exist.TestUtils.*;
 import static org.exist.samples.Samples.SAMPLES;
@@ -50,24 +49,24 @@ import static org.exist.util.PropertiesBuilder.propertiesBuilder;
  */
 public class DatabaseInsertResourcesNoValidationTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(
             propertiesBuilder()
-                    .set(XMLReaderObjectFactory.PROPERTY_VALIDATION_MODE, "auto")
+                    .set(XMLReaderObjectFactory.PROPERTY_VALIDATION_MODE, "no")
                     .build(),
             true,
             true);
     private final static String TEST_COLLECTION = "testNoValidationInsert";
     private final static String VALIDATION_HOME_COLLECTION_URI = "/db/" + TEST_COLLECTION + "/" + TestTools.VALIDATION_HOME_COLLECTION;
 
-    @BeforeClass
-    public static void startup() throws Exception {
+    @BeforeAll
+    static void startup() throws Exception {
         //create the collections we need for these tests
         createTestCollections();
     }
 
-    @AfterClass
-    public static void shutdown() throws Exception {
+    @AfterAll
+    static void shutdown() throws Exception {
         removeTestCollections();
     }
 
@@ -118,10 +117,7 @@ public class DatabaseInsertResourcesNoValidationTest {
      * Insert all documents into database, switch of validation.
      */
     @Test
-    public void insertValidationResources_xsd() throws IOException {
-        final Configuration config = existEmbeddedServer.getBrokerPool().getConfiguration();
-        config.setProperty(XMLReaderObjectFactory.PROPERTY_VALIDATION_MODE, "no");
-
+    void insertValidationResources_xsd() throws IOException {
         try (final InputStream is = SAMPLES.getSample("validation/addressbook/addressbook.xsd")) {
             TestTools.insertDocumentToURL(is,
                     "xmldb:exist://" + VALIDATION_HOME_COLLECTION_URI + "/" + TestTools.VALIDATION_XSD_COLLECTION + "/addressbook.xsd");
@@ -144,10 +140,7 @@ public class DatabaseInsertResourcesNoValidationTest {
     }
 
     @Test
-    public void insertValidationResources_dtd() throws IOException {
-        final Configuration config = existEmbeddedServer.getBrokerPool().getConfiguration();
-        config.setProperty(XMLReaderObjectFactory.PROPERTY_VALIDATION_MODE, "no");
-
+    void insertValidationResources_dtd() throws IOException {
         try (final InputStream is = SAMPLES.getSample("validation/dtd/hamlet.dtd")) {
             TestTools.insertDocumentToURL(is,
                     "xmldb:exist://" + VALIDATION_HOME_COLLECTION_URI + "/" + TestTools.VALIDATION_DTD_COLLECTION + "/hamlet.dtd");
@@ -170,10 +163,7 @@ public class DatabaseInsertResourcesNoValidationTest {
     }
 
     @Test
-    public void insertValidationResource_dtd_badDocType() throws IOException {
-        final Configuration config = existEmbeddedServer.getBrokerPool().getConfiguration();
-        config.setProperty(XMLReaderObjectFactory.PROPERTY_VALIDATION_MODE, "no");
-
+    void insertValidationResource_dtd_badDocType() throws IOException {
         try (final InputStream is = SAMPLES.getSample("validation/dtd/hamlet_nodoctype.xml")) {
             TestTools.insertDocumentToURL(is,
                     "xmldb:exist://" + VALIDATION_HOME_COLLECTION_URI + "/hamlet_nodoctype.xml");

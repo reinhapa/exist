@@ -23,7 +23,7 @@ package org.exist.indexing.lucene;
 
 import org.apache.lucene.analysis.Analyzer;
 import org.exist.util.StringInputSource;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
@@ -38,20 +38,25 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * @author <a href="mailto:adam@evolvedbinary.com">Adam Retter</a>
  */
-public class AnalyzerConfigTest {
+class AnalyzerConfigTest {
 
     private static final DocumentBuilderFactory DOCUMENT_BUILDER_FACTORY = DocumentBuilderFactory.newInstance();
+
     static {
         DOCUMENT_BUILDER_FACTORY.setNamespaceAware(true);
     }
 
     @Test
-    public void parameterFromCharArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
+    void parameterFromCharArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
         final String strParam =
                 """
                 <param xmlns="http://exist-db.org/collection-config/1.0" name="punctuationDictionary" type="char[]">
@@ -65,25 +70,25 @@ public class AnalyzerConfigTest {
 
         assertEquals("punctuationDictionary", constructorParameter.key());
         assertEquals(char[].class, constructorParameter.valueClass());
-        assertArrayEquals(new char[] {'\'', '-', '’'}, (char[])constructorParameter.value());
-    }
-
-    @Test(expected = AnalyzerConfig.ParameterException.class)
-    public void parameterFromInvalidCharArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
-        final String strParam =
-                """
-                <param xmlns="http://exist-db.org/collection-config/1.0" name="punctuationDictionary" type="char[]">
-                    <value>'</value>
-                    <value/>
-                    <value>’</value>
-                </param>""";
-
-        final Element elemParam = parse(strParam).getDocumentElement();
-        AnalyzerConfig.getConstructorParameter(elemParam);
+        assertArrayEquals(new char[]{'\'', '-', '’'}, (char[]) constructorParameter.value());
     }
 
     @Test
-    public void parameterFromStringArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
+    void parameterFromInvalidCharArray() throws ParserConfigurationException, IOException, SAXException {
+        final String strParam =
+                """
+                        <param xmlns="http://exist-db.org/collection-config/1.0" name="punctuationDictionary" type="char[]">
+                            <value>'</value>
+                            <value/>
+                            <value>’</value>
+                        </param>""";
+        final Element elemParam = parse(strParam).getDocumentElement();
+        assertThrows(AnalyzerConfig.ParameterException.class, () ->
+            AnalyzerConfig.getConstructorParameter(elemParam));
+    }
+
+    @Test
+    void parameterFromStringArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
         final String strParam =
                 """
                 <param xmlns="http://exist-db.org/collection-config/1.0" name="dictionary" type="java.lang.String[]">
@@ -98,11 +103,11 @@ public class AnalyzerConfigTest {
 
         assertEquals("dictionary", constructorParameter.key());
         assertEquals(String[].class, constructorParameter.valueClass());
-        assertArrayEquals(new String[] {"hello", "hi", "", "goodbye"}, (String[])constructorParameter.value());
+        assertArrayEquals(new String[]{"hello", "hi", "", "goodbye"}, (String[]) constructorParameter.value());
     }
 
     @Test
-    public void allParametersIntegerAndSet() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
+    void allParametersIntegerAndSet() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
         final String strAnalyzer =
         """
         <analyzer xmlns="http://exist-db.org/collection-config/1.0" id="cus" class="ExampleAnalyzer">
@@ -126,12 +131,12 @@ public class AnalyzerConfigTest {
         final AnalyzerConfig.KeyTypedValue<?> extractedConstructorArg2 = extractedConstructorArgs.get(1);
         assertEquals("punctuationDictionary", extractedConstructorArg2.key());
         assertEquals(Set.class, extractedConstructorArg2.valueClass());
-        assertTrue(extractedConstructorArg2.value() instanceof HashSet);
-        assertEquals(2, ((Set<Character>)extractedConstructorArg2.value()).size());
+        assertInstanceOf(HashSet.class, extractedConstructorArg2.value());
+        assertEquals(2, ((Set<Character>) extractedConstructorArg2.value()).size());
     }
 
     @Test
-    public void allParametersIntAndSet() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
+    void allParametersIntAndSet() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
         final String strAnalyzer =
                 """
                 <analyzer xmlns="http://exist-db.org/collection-config/1.0" id="cus" class="ExampleAnalyzer">
@@ -155,12 +160,12 @@ public class AnalyzerConfigTest {
         final AnalyzerConfig.KeyTypedValue<?> extractedConstructorArg2 = extractedConstructorArgs.get(1);
         assertEquals("punctuationDictionary", extractedConstructorArg2.key());
         assertEquals(Set.class, extractedConstructorArg2.valueClass());
-        assertTrue(extractedConstructorArg2.value() instanceof HashSet);
-        assertEquals(2, ((Set<Character>)extractedConstructorArg2.value()).size());
+        assertInstanceOf(HashSet.class, extractedConstructorArg2.value());
+        assertEquals(2, ((Set<Character>) extractedConstructorArg2.value()).size());
     }
 
     @Test
-    public void allParametersBooleanAndSet() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
+    void allParametersBooleanAndSet() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
         final String strAnalyzer =
                 """
                 <analyzer xmlns="http://exist-db.org/collection-config/1.0" id="cus" class="ExampleAnalyzer">
@@ -184,12 +189,12 @@ public class AnalyzerConfigTest {
         final AnalyzerConfig.KeyTypedValue<?> extractedConstructorArg2 = extractedConstructorArgs.get(1);
         assertEquals("punctuationDictionary", extractedConstructorArg2.key());
         assertEquals(Set.class, extractedConstructorArg2.valueClass());
-        assertTrue(extractedConstructorArg2.value() instanceof HashSet);
-        assertEquals(2, ((Set<Character>)extractedConstructorArg2.value()).size());
+        assertInstanceOf(HashSet.class, extractedConstructorArg2.value());
+        assertEquals(2, ((Set<Character>) extractedConstructorArg2.value()).size());
     }
 
     @Test
-    public void allParametersPrimitiveBooleanAndSet() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
+    void allParametersPrimitiveBooleanAndSet() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
         final String strAnalyzer =
                 """
                 <analyzer xmlns="http://exist-db.org/collection-config/1.0" id="cus" class="ExampleAnalyzer">
@@ -213,12 +218,12 @@ public class AnalyzerConfigTest {
         final AnalyzerConfig.KeyTypedValue<?> extractedConstructorArg2 = extractedConstructorArgs.get(1);
         assertEquals("punctuationDictionary", extractedConstructorArg2.key());
         assertEquals(Set.class, extractedConstructorArg2.valueClass());
-        assertTrue(extractedConstructorArg2.value() instanceof HashSet);
-        assertEquals(2, ((Set<Character>)extractedConstructorArg2.value()).size());
+        assertInstanceOf(HashSet.class, extractedConstructorArg2.value());
+        assertEquals(2, ((Set<Character>) extractedConstructorArg2.value()).size());
     }
 
     @Test
-    public void allParametersCharArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
+    void allParametersCharArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
         final String strAnalyzer =
                 """
                 <analyzer xmlns="http://exist-db.org/collection-config/1.0" id="cus" class="ExampleAnalyzer">
@@ -236,11 +241,11 @@ public class AnalyzerConfigTest {
         final AnalyzerConfig.KeyTypedValue<?> extractedConstructorArg1 = extractedConstructorArgs.getFirst();
         assertEquals("punctuationDictionary", extractedConstructorArg1.key());
         assertEquals(char[].class, extractedConstructorArg1.valueClass());
-        assertArrayEquals(new char[] {'\'', '-'}, (char[])extractedConstructorArg1.value());
+        assertArrayEquals(new char[]{'\'', '-'}, (char[]) extractedConstructorArg1.value());
     }
 
     @Test
-    public void allParametersStringArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
+    void allParametersStringArray() throws ParserConfigurationException, IOException, SAXException, AnalyzerConfig.ParameterException {
         final String strAnalyzer =
                 """
                 <analyzer xmlns="http://exist-db.org/collection-config/1.0" id="cus" class="ExampleAnalyzer">
@@ -258,19 +263,19 @@ public class AnalyzerConfigTest {
         final AnalyzerConfig.KeyTypedValue<?> extractedConstructorArg1 = extractedConstructorArgs.getFirst();
         assertEquals("punctuationDictionary", extractedConstructorArg1.key());
         assertEquals(String[].class, extractedConstructorArg1.valueClass());
-        assertArrayEquals(new String[] {"abc", "def"}, (String[])extractedConstructorArg1.value());
+        assertArrayEquals(new String[]{"abc", "def"}, (String[]) extractedConstructorArg1.value());
     }
 
     @Test
-    public void constructIntegerAndSetMockAnalyzerWithoutVersion() {
+    void constructIntegerAndSetMockAnalyzerWithoutVersion() {
         final Class<IntegerAndSetConstructorMockAnalyzer> analyerClass = IntegerAndSetConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 Integer.class,
                 Set.class
         };
         final Object[] vcParamValues = {
                 12345,
-                new HashSet<>(Arrays.asList("s1, s2"))
+                new HashSet<>(List.of("s1, s2"))
         };
 
         final IntegerAndSetConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
@@ -280,15 +285,15 @@ public class AnalyzerConfigTest {
     }
 
     @Test
-    public void constructIntegerAndSetMockAnalyzerWithVersion() {
+    void constructIntegerAndSetMockAnalyzerWithVersion() {
         final Class<IntegerAndSetConstructorMockAnalyzer> analyerClass = IntegerAndSetConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 Integer.class,
                 Set.class
         };
         final Object[] vcParamValues = {
                 12345,
-                new HashSet<>(Arrays.asList("s1, s2"))
+                new HashSet<>(List.of("s1, s2"))
         };
 
         final IntegerAndSetConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
@@ -298,15 +303,15 @@ public class AnalyzerConfigTest {
     }
 
     @Test
-    public void constructIntAndSetMockAnalyzerWithoutVersion() {
+    void constructIntAndSetMockAnalyzerWithoutVersion() {
         final Class<IntAndSetConstructorMockAnalyzer> analyerClass = IntAndSetConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 int.class,
                 Set.class
         };
         final Object[] vcParamValues = {
                 12345,
-                new HashSet<>(Arrays.asList("s1, s2"))
+                new HashSet<>(List.of("s1, s2"))
         };
 
         final IntAndSetConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
@@ -316,15 +321,15 @@ public class AnalyzerConfigTest {
     }
 
     @Test
-    public void constructIntAndSetMockAnalyzerWithVersion() {
+    void constructIntAndSetMockAnalyzerWithVersion() {
         final Class<IntAndSetConstructorMockAnalyzer> analyerClass = IntAndSetConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 int.class,
                 Set.class
         };
         final Object[] vcParamValues = {
                 12345,
-                new HashSet<>(Arrays.asList("s1, s2"))
+                new HashSet<>(List.of("s1, s2"))
         };
 
         final IntAndSetConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
@@ -334,15 +339,15 @@ public class AnalyzerConfigTest {
     }
 
     @Test
-    public void constructBooleanAndSetMockAnalyzerWithoutVersion() {
+    void constructBooleanAndSetMockAnalyzerWithoutVersion() {
         final Class<BooleanAndSetConstructorMockAnalyzer> analyerClass = BooleanAndSetConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 Boolean.class,
                 Set.class
         };
         final Object[] vcParamValues = {
                 Boolean.TRUE,
-                new HashSet<>(Arrays.asList("s1, s2"))
+                new HashSet<>(List.of("s1, s2"))
         };
 
         final BooleanAndSetConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
@@ -352,15 +357,15 @@ public class AnalyzerConfigTest {
     }
 
     @Test
-    public void constructBooleanAndSetMockAnalyzerWithVersion() {
+    void constructBooleanAndSetMockAnalyzerWithVersion() {
         final Class<BooleanAndSetConstructorMockAnalyzer> analyerClass = BooleanAndSetConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 Boolean.class,
                 Set.class
         };
         final Object[] vcParamValues = {
                 Boolean.TRUE,
-                new HashSet<>(Arrays.asList("s1, s2"))
+                new HashSet<>(List.of("s1, s2"))
         };
 
         final BooleanAndSetConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
@@ -370,15 +375,15 @@ public class AnalyzerConfigTest {
     }
 
     @Test
-    public void constructPrimitiveAndSetMockAnalyzerWithoutVersion() {
+    void constructPrimitiveAndSetMockAnalyzerWithoutVersion() {
         final Class<PrimitiveBooleanAndSetConstructorMockAnalyzer> analyerClass = PrimitiveBooleanAndSetConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 boolean.class,
                 Set.class
         };
         final Object[] vcParamValues = {
                 true,
-                new HashSet<>(Arrays.asList("s1, s2"))
+                new HashSet<>(List.of("s1, s2"))
         };
 
         final PrimitiveBooleanAndSetConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
@@ -388,15 +393,15 @@ public class AnalyzerConfigTest {
     }
 
     @Test
-    public void constructPrimitiveBooleanAndSetMockAnalyzerWithVersion() {
+    void constructPrimitiveBooleanAndSetMockAnalyzerWithVersion() {
         final Class<PrimitiveBooleanAndSetConstructorMockAnalyzer> analyerClass = PrimitiveBooleanAndSetConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 boolean.class,
                 Set.class
         };
         final Object[] vcParamValues = {
                 true,
-                new HashSet<>(Arrays.asList("s1, s2"))
+                new HashSet<>(List.of("s1, s2"))
         };
 
         final PrimitiveBooleanAndSetConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
@@ -406,63 +411,63 @@ public class AnalyzerConfigTest {
     }
 
     @Test
-    public void constructCharArrayMockAnalyzerWithoutVersion() {
+    void constructCharArrayMockAnalyzerWithoutVersion() {
         final Class<CharArrayConstructorMockAnalyzer> analyerClass = CharArrayConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 char[].class,
         };
         final Object[] vcParamValues = {
-                new char[] {'\'', '-'}
+                new char[]{'\'', '-'}
         };
 
         final CharArrayConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
         assertNotNull(mockAnalyzer);
-        assertArrayEquals((char[])vcParamValues[0], mockAnalyzer.arg1);
+        assertArrayEquals((char[]) vcParamValues[0], mockAnalyzer.arg1);
     }
 
     @Test
-    public void constructCharArrayMockAnalyzerWithVersion() {
+    void constructCharArrayMockAnalyzerWithVersion() {
         final Class<CharArrayConstructorMockAnalyzer> analyerClass = CharArrayConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 char[].class,
         };
         final Object[] vcParamValues = {
-                new char[] {'\'', '-'}
+                new char[]{'\'', '-'}
         };
 
         final CharArrayConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
         assertNotNull(mockAnalyzer);
-        assertArrayEquals((char[])vcParamValues[0], mockAnalyzer.arg1);
+        assertArrayEquals((char[]) vcParamValues[0], mockAnalyzer.arg1);
     }
 
     @Test
-    public void constructStringArrayMockAnalyzerWithoutVersion() {
+    void constructStringArrayMockAnalyzerWithoutVersion() {
         final Class<StringArrayConstructorMockAnalyzer> analyerClass = StringArrayConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 String[].class,
         };
         final Object[] vcParamValues = {
-                new String[] {"abc", "def"}
+                new String[]{"abc", "def"}
         };
 
         final StringArrayConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
         assertNotNull(mockAnalyzer);
-        assertArrayEquals((String[])vcParamValues[0], mockAnalyzer.arg1);
+        assertArrayEquals((String[]) vcParamValues[0], mockAnalyzer.arg1);
     }
 
     @Test
-    public void constructStringArrayMockAnalyzerWithVersion() {
+    void constructStringArrayMockAnalyzerWithVersion() {
         final Class<StringArrayConstructorMockAnalyzer> analyerClass = StringArrayConstructorMockAnalyzer.class;
-        final Class<?>[] vcParamClasses = new Class[] {
+        final Class<?>[] vcParamClasses = new Class[]{
                 String[].class,
         };
         final Object[] vcParamValues = {
-                new String[] {"abc", "def"}
+                new String[]{"abc", "def"}
         };
 
         final StringArrayConstructorMockAnalyzer mockAnalyzer = AnalyzerConfig.createInstance(analyerClass, vcParamClasses, vcParamValues, true);
         assertNotNull(mockAnalyzer);
-        assertArrayEquals((String[])vcParamValues[0], mockAnalyzer.arg1);
+        assertArrayEquals((String[]) vcParamValues[0], mockAnalyzer.arg1);
     }
 
     private Document parse(final String strXml) throws ParserConfigurationException, IOException, SAXException {
@@ -473,6 +478,7 @@ public class AnalyzerConfigTest {
     static class IntegerAndSetConstructorMockAnalyzer extends Analyzer {
         final Integer arg1;
         final Set<String> arg2;
+
         public IntegerAndSetConstructorMockAnalyzer(final Integer arg1, final Set<String> arg2) {
             this.arg1 = arg1;
             this.arg2 = arg2;
@@ -483,7 +489,7 @@ public class AnalyzerConfigTest {
         }
 
         @Override
-        protected TokenStreamComponents createComponents(String fieldName) {
+        protected TokenStreamComponents createComponents(final String fieldName) {
             return null;
         }
     }
@@ -502,7 +508,7 @@ public class AnalyzerConfigTest {
         }
 
         @Override
-        protected TokenStreamComponents createComponents(String fieldName) {
+        protected TokenStreamComponents createComponents(final String fieldName) {
             return null;
         }
     }
@@ -518,7 +524,7 @@ public class AnalyzerConfigTest {
         }
 
         @Override
-        protected TokenStreamComponents createComponents(String fieldName) {
+        protected TokenStreamComponents createComponents(final String fieldName) {
             return null;
         }
     }
@@ -537,7 +543,7 @@ public class AnalyzerConfigTest {
         }
 
         @Override
-        protected TokenStreamComponents createComponents(String fieldName) {
+        protected TokenStreamComponents createComponents(final String fieldName) {
             return null;
         }
     }
@@ -551,7 +557,7 @@ public class AnalyzerConfigTest {
         }
 
         @Override
-        protected TokenStreamComponents createComponents(String fieldName) {
+        protected TokenStreamComponents createComponents(final String fieldName) {
             return null;
         }
     }
@@ -565,7 +571,7 @@ public class AnalyzerConfigTest {
         }
 
         @Override
-        protected TokenStreamComponents createComponents(String fieldName) {
+        protected TokenStreamComponents createComponents(final String fieldName) {
             return null;
         }
     }

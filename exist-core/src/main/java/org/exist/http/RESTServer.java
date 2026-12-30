@@ -87,22 +87,16 @@ import org.xml.sax.helpers.XMLFilterImpl;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.TransformerConfigurationException;
 import java.io.*;
-import java.lang.invoke.LambdaMetafactory;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.reflect.Field;
 import java.util.Properties;
 import java.util.*;
-import java.util.function.BiFunction;
 
-import static java.lang.invoke.MethodType.methodType;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.exist.http.RESTServerParameter.*;
 
@@ -117,7 +111,6 @@ public class RESTServer {
 
     protected final static Logger LOG = LogManager.getLogger(RESTServer.class);
     public final static String SERIALIZATION_METHOD_PROPERTY = "output-as";
-    // Should we not obey the instance's defaults? /ljo
     protected final static Properties defaultProperties = new Properties();
 
     static {
@@ -130,7 +123,6 @@ public class RESTServer {
     public final static Properties defaultOutputKeysProperties = new Properties();
 
     static {
-        defaultOutputKeysProperties.setProperty(EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION, "no");
         defaultOutputKeysProperties.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
         defaultOutputKeysProperties.setProperty(OutputKeys.INDENT, "yes");
         defaultOutputKeysProperties.setProperty(OutputKeys.MEDIA_TYPE,
@@ -158,14 +150,44 @@ public class RESTServer {
     private final SessionManager sessionManager;
     private final EXistServlet.FeatureEnabled xquerySubmission;
     private final EXistServlet.FeatureEnabled xupdateSubmission;
+    private final EXistServlet.FeatureEnabled xslSubmission;
 
-    //EXQuery Request Module details
-    private String xqueryContextExqueryRequestAttribute = null;
-    private BiFunction<HttpServletRequest, FilterInputStreamCacheConfiguration, HttpRequest> cstrHttpServletRequestAdapter = null;
+    // Matches org.exist.extensions.exquery.modules.request.RequestModule#EXQ_REQUEST_ATTR - a
+    // fixed string, not read reflectively; duplicated here rather than depending on that
+    // (separate, optional) extension module just for this one constant.
+    private static final String EXQ_REQUEST_ATTR = "exquery-request";
 
-    // Constructor
+    // Optional: only non-null when the EXQuery RestXQ extension is on the classpath - see
+    // ExQueryRequestAdapterFactory.
+    @Nullable
+    private final ExQueryRequestAdapterFactory exQueryRequestAdapterFactory = loadExQueryRequestAdapterFactory();
+
+    /**
+     * Looks up the optional EXQuery request adapter factory. A broken or partial RestXQ
+     * installation (e.g. a services file naming a class that cannot be loaded) must not
+     * prevent REST from working, so a failed lookup is logged and treated as absent.
+     */
+    private static @Nullable ExQueryRequestAdapterFactory loadExQueryRequestAdapterFactory() {
+        try {
+            return ServiceLoader.load(ExQueryRequestAdapterFactory.class, RESTServer.class.getClassLoader())
+                    .findFirst().orElse(null);
+        } catch (final ServiceConfigurationError e) {
+            LOG.warn("Unable to load the EXQuery request adapter; the EXQuery request module will be unavailable: {}", e.getMessage(), e);
+            return null;
+        }
+    }
+
+    /**
+     * A REST server which lets authenticated users only name a stylesheet in a request.
+     */
     public RESTServer(final String formEncoding,
                       final String containerEncoding, final boolean useDynamicContentType, final boolean safeMode, final EXistServlet.FeatureEnabled xquerySubmission, final EXistServlet.FeatureEnabled xupdateSubmission) {
+        this(formEncoding, containerEncoding, useDynamicContentType, safeMode, xquerySubmission, xupdateSubmission, EXistServlet.FeatureEnabled.AUTHENTICATED_USERS_ONLY);
+    }
+
+    public RESTServer(final String formEncoding,
+                      final String containerEncoding, final boolean useDynamicContentType, final boolean safeMode, final EXistServlet.FeatureEnabled xquerySubmission, final EXistServlet.FeatureEnabled xupdateSubmission,
+                      final EXistServlet.FeatureEnabled xslSubmission) {
         this.formEncoding = formEncoding;
         this.containerEncoding = containerEncoding;
         this.useDynamicContentType = useDynamicContentType;
@@ -173,43 +195,7 @@ public class RESTServer {
         this.sessionManager = new SessionManager();
         this.xquerySubmission = xquerySubmission;
         this.xupdateSubmission = xupdateSubmission;
-
-        //get (optiona) EXQuery Request Module details
-        try {
-            Class clazz = Class.forName("org.exist.extensions.exquery.modules.request.RequestModule");
-            if(clazz != null) {
-                final Field fldExqRequestAttr = clazz.getDeclaredField("EXQ_REQUEST_ATTR");
-                if(fldExqRequestAttr != null) {
-                    this.xqueryContextExqueryRequestAttribute = (String)fldExqRequestAttr.get(null);
-
-                    if(this.xqueryContextExqueryRequestAttribute != null) {
-                        clazz = Class.forName("org.exist.extensions.exquery.restxq.impl.adapters.HttpServletRequestAdapter");
-                        if(clazz != null) {
-                            final MethodHandles.Lookup lookup = MethodHandles.lookup();
-                            final MethodHandle methodHandle = lookup.findConstructor(clazz, methodType(void.class, HttpServletRequest.class, FilterInputStreamCacheConfiguration.class));
-
-                            this.cstrHttpServletRequestAdapter =
-                                    (BiFunction<HttpServletRequest, FilterInputStreamCacheConfiguration, HttpRequest>)
-                                            LambdaMetafactory.metafactory(
-                                                    lookup, "apply", methodType(BiFunction.class),
-                                                    methodHandle.type().erase(), methodHandle, methodHandle.type()).getTarget().invokeExact();
-                        }
-                    }
-
-                }
-            }
-        } catch(final InterruptedException e) {
-            // NOTE: must set interrupted flag
-            Thread.currentThread().interrupt();
-
-            if(LOG.isDebugEnabled()) {
-                LOG.debug("EXQuery Request Module is not present: {}", e.getMessage(), e);
-            }
-        } catch(final Throwable e) {
-            if(LOG.isDebugEnabled()) {
-                LOG.debug("EXQuery Request Module is not present: {}", e.getMessage(), e);
-            }
-        }
+        this.xslSubmission = xslSubmission;
     }
 
     /**
@@ -288,7 +274,11 @@ public class RESTServer {
         }
 
         // Process special parameters
-        final Properties outputProperties = new Properties(defaultOutputKeysProperties);
+        final Properties outputProperties = new Properties(getDefaultOutputProperties(broker));
+        if (rejectForbiddenStylesheet(broker, request, response)) {
+            return;
+        }
+
         final QueryRequestOptions options = parseGetRequestOptions(broker, request, response, path, outputProperties);
 
         final String mimeType = outputProperties.getProperty(OutputKeys.MEDIA_TYPE);
@@ -369,17 +359,17 @@ public class RESTServer {
      * of a REST Server query request.
      */
     private static class QueryRequestOptions {
-        String query = null;
-        List<Namespace> namespaces = null;
-        ElementImpl variables = null;
+        String query;
+        List<Namespace> namespaces;
+        ElementImpl variables;
         int howmany = 10;
         int start = 1;
-        boolean typed = false;
+        boolean typed;
         boolean wrap = true;
-        boolean source = false;
-        boolean cache = false;
-        String stylesheet = null;
-        String encoding = null;
+        boolean source;
+        boolean cache;
+        String stylesheet;
+        String encoding;
     }
 
     /**
@@ -431,8 +421,6 @@ public class RESTServer {
                 EXistOutputKeys.OUTPUT_DOCTYPE, Serializer.PROPERTY_OUTPUT_DOCTYPE, "yes");
         setOutputProperty(broker, request, outputProperties, Omit_Xml_Declaration,
                 OutputKeys.OMIT_XML_DECLARATION, Serializer.PROPERTY_OMIT_XML_DECLARATION, "yes");
-        setOutputProperty(broker, request, outputProperties, Omit_Original_Xml_Declaration,
-                EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION, Serializer.PROPERTY_OMIT_ORIGINAL_XML_DECLARATION, "no");
         if ((option = getParameter(request, Source)) != null && !safeMode) {
             options.source = "yes".equals(option);
         }
@@ -547,25 +535,49 @@ public class RESTServer {
     }
 
     /**
+     * The serialization properties of a GET request that neither the request nor the query set: those of
+     * {@link #defaultOutputKeysProperties}, with the {@code indent} of {@code conf.xml}
+     * ({@code serializer/@indent}).
+     *
+     * <p>{@code indent} is a default and not a property of the request, so that an
+     * {@code output:indent} option declared by the query still takes precedence, see
+     * {@link org.exist.xquery.XQueryContext#checkOptions(Properties)}.</p>
+     *
+     * @param broker the broker
+     *
+     * @return the default serialization properties
+     */
+    private Properties getDefaultOutputProperties(final DBBroker broker) {
+        final Properties defaults = new Properties(defaultOutputKeysProperties);
+        defaults.setProperty(OutputKeys.INDENT,
+                broker.getConfiguration().getProperty(Serializer.PROPERTY_INDENT, "yes"));
+        return defaults;
+    }
+
+    /**
      * Parses the {@code _xsl} parameter from the query string of a GET request.
+     *
+     * <p>When {@code _xsl} is absent, {@link EXistOutputKeys#PROCESS_XSL_PI} is left
+     * unset so {@link Serializer} keeps {@code conf.xml} {@code serializer/@enable-xsl}.
+     * Explicit {@code _xsl=yes} / {@code _xsl=no} override that default; any other value
+     * is treated as a stylesheet path.</p>
      *
      * @param request the request
      * @param outputProperties the serialization properties
      *
      * @return the stylesheet to apply, or null if none was requested
      */
-    private String parseStylesheetParameter(final HttpServletRequest request, final Properties outputProperties) {
+    private String parseStylesheetParameter(final HttpServletRequest request,
+            final Properties outputProperties) {
         String stylesheet;
         if ((stylesheet = getParameter(request, XSL)) != null) {
-            if ("no".equals(stylesheet)) {
-                outputProperties.setProperty(EXistOutputKeys.PROCESS_XSL_PI, "no");
+            if ("no".equals(stylesheet) || "yes".equals(stylesheet)) {
+                outputProperties.setProperty(EXistOutputKeys.PROCESS_XSL_PI, stylesheet);
                 outputProperties.remove(EXistOutputKeys.STYLESHEET);
                 stylesheet = null;
             } else {
                 outputProperties.setProperty(EXistOutputKeys.STYLESHEET, stylesheet);
             }
-        } else {
-            outputProperties.setProperty(EXistOutputKeys.PROCESS_XSL_PI, "yes");
         }
         return stylesheet;
     }
@@ -641,10 +653,9 @@ public class RESTServer {
                 throw new NotFoundException("Document " + path + " not found");
             }
 
-            // reset any output-doctype, omit-xml-declaration, or omit-original-xml-declaration properties, as these can conflict with others set via XQuery Serialization settings
+            // reset any output-doctype or omit-xml-declaration properties, as these can conflict with others set via XQuery Serialization settings
             outputProperties.setProperty(EXistOutputKeys.OUTPUT_DOCTYPE, "no");
             outputProperties.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
-            outputProperties.setProperty(EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION, "yes");
 
             // Should we display the source of the XQuery or XProc or execute it
             final Descriptor descriptor = Descriptor.getDescriptorSingleton();
@@ -652,8 +663,8 @@ public class RESTServer {
                 serveSource(broker, resource, descriptor, request, response, path, options,
                         outputProperties);
             } else {
-                executeResource(broker, transaction, resource, request, response, path, options,
-                        outputProperties, servletPath);
+                executeResource(broker, transaction, resource, lockedDocument, request, response, path,
+                        options, outputProperties, servletPath);
             }
         } finally {
             if (lockedDocument != null) {
@@ -825,6 +836,8 @@ public class RESTServer {
      * @param broker the database broker
      * @param transaction the database transaction
      * @param resource the resource to execute
+     * @param lockedDocument the read lock held on {@code resource}, released at end-of-compile (#6593);
+     *                       the caller's own close of it afterwards is a no-op
      * @param request the request
      * @param response the response
      * @param path the path of the request
@@ -837,19 +850,19 @@ public class RESTServer {
      * @throws IOException if an I/O error occurs
      */
     private void executeResource(final DBBroker broker, final Txn transaction, final DocumentImpl resource,
-            final HttpServletRequest request, final HttpServletResponse response, final String path,
-            final QueryRequestOptions options, final Properties outputProperties,
+            final LockedDocument lockedDocument, final HttpServletRequest request, final HttpServletResponse response,
+            final String path, final QueryRequestOptions options, final Properties outputProperties,
             final XmldbURI servletPath)
             throws BadRequestException, PermissionDeniedException, IOException {
         final String pathInfo = XmldbURI.create(path).trimFromBeginning(servletPath).toString();
         try {
             if (MimeType.XQUERY_TYPE.getName().equals(resource.getMimeType())) {
                 // Execute the XQuery
-                executeXQuery(broker, transaction, resource, request, response,
+                executeXQuery(broker, transaction, resource, lockedDocument, request, response,
                         outputProperties, servletPath.toString(), pathInfo);
             } else if (MimeType.XPROC_TYPE.getName().equals(resource.getMimeType())) {
                 // Execute the XProc
-                executeXProc(broker, transaction, resource, request, response,
+                executeXProc(broker, transaction, resource, lockedDocument, request, response,
                         outputProperties, servletPath.toString(), pathInfo);
             }
         } catch (final XPathException e) {
@@ -1110,11 +1123,11 @@ public class RESTServer {
                 try {
                     if (MimeType.XQUERY_TYPE.getName().equals(resource.getMimeType())) {
                         // Execute the XQuery
-                        executeXQuery(broker, transaction, resource, request, response,
+                        executeXQuery(broker, transaction, resource, resolved.lockedDocument(), request, response,
                                 outputProperties, resolved.servletPath().toString(), pathInfo);
                     } else {
                         // Execute the XProc
-                        executeXProc(broker, transaction, resource, request, response,
+                        executeXProc(broker, transaction, resource, resolved.lockedDocument(), request, response,
                                 outputProperties, resolved.servletPath().toString(), pathInfo);
                     }
 
@@ -1211,21 +1224,23 @@ public class RESTServer {
      *
      * @param root the query element
      * @param parameter the attribute to parse
-     * @param defaultValue the value to use if the attribute value cannot be parsed
+     * @param defaultValue the value to use if the attribute is absent or empty
      *
      * @return the parsed value, or the default value
+     *
+     * @throws BadRequestException if the attribute value is not an int
      */
     private int parseIntAttribute(final ElementImpl root, final RESTServerParameter parameter,
-            final int defaultValue) {
+            final int defaultValue) throws BadRequestException {
         final String option = root.getAttribute(parameter.xmlKey());
         if (option.isEmpty()) {
-            try {
-                return Integer.parseInt(option);
-            } catch (final NumberFormatException e) {
-                //
-            }
+            return defaultValue;
         }
-        return defaultValue;
+        try {
+            return Integer.parseInt(option);
+        } catch (final NumberFormatException e) {
+            throw new BadRequestException("Attribute " + parameter.xmlKey() + " should be an int");
+        }
     }
 
     /**
@@ -1545,6 +1560,8 @@ public class RESTServer {
                 try (final FilterInputStreamCache cache = FilterInputStreamCacheFactory.getCacheInstance(()
                         -> (String) broker.getConfiguration().getProperty(Configuration.BINARY_CACHE_CLASS_PROPERTY), request.getInputStream());
                     final CachingFilterInputStream cfis = new CachingFilterInputStream(cache)) {
+                    // the request's transaction stores this document only, so the document's lock can be held until it ends
+                    transaction.setHoldDocumentLocksUntilEnd(true);
                     broker.storeDocument(transaction, docUri, new CachingFilterInputStreamInputSource(cfis), mime, collection);
                 }
                 response.setStatus(HttpServletResponse.SC_CREATED);
@@ -1617,7 +1634,9 @@ public class RESTServer {
                     response.setStatus(HttpServletResponse.SC_OK);
 
                 } else {
-                    try(final LockedDocument lockedDocument = broker.getXMLResource(pathURI, LockMode.WRITE_LOCK)) {
+                    // lock the document's collection before the document, as removing the document locks the collection
+                    try (final Collection parent = broker.openCollection(pathURI.removeLastSegment(), LockMode.WRITE_LOCK);
+                            final LockedDocument lockedDocument = parent == null ? null : parent.getDocumentWithLock(broker, pathURI.lastSegment(), LockMode.WRITE_LOCK)) {
                         final DocumentImpl doc = lockedDocument == null ? null : lockedDocument.getDocument();
                         if (doc == null) {
                             throw new NotFoundException("No document or collection found for path: " + path);
@@ -1631,10 +1650,12 @@ public class RESTServer {
                                 LOG.debug("removing document {}", path);
                             }
 
+                            // the request's transaction removes this document only, so the document's lock can be held until it ends
+                            transaction.setHoldDocumentLocksUntilEnd(true);
                             if (doc.getResourceType() == DocumentImpl.BINARY_FILE) {
-                                doc.getCollection().removeBinaryResource(transaction, broker, pathURI.lastSegment());
+                                parent.removeBinaryResource(transaction, broker, pathURI.lastSegment());
                             } else {
-                                doc.getCollection().removeXMLResource(transaction, broker, pathURI.lastSegment());
+                                parent.removeXMLResource(transaction, broker, pathURI.lastSegment());
                             }
 
                             response.setStatus(HttpServletResponse.SC_OK);
@@ -1673,7 +1694,7 @@ public class RESTServer {
         final Properties outputProperties = new Properties(defaultOutputKeysProperties);
         try {
             // Execute the XQuery
-            executeXQuery(broker, transaction, resolved.resource(), request, response,
+            executeXQuery(broker, transaction, resolved.resource(), resolved.lockedDocument(), request, response,
                     outputProperties, resolved.servletPath().toString(), pathInfo);
         } catch (final XPathException e) {
             writeXPathExceptionHtml(response, HttpServletResponse.SC_BAD_REQUEST, DEFAULT_ENCODING, null, path.toString(), e);
@@ -1834,6 +1855,37 @@ public class RESTServer {
     }
 
     /**
+     * Rejects the request with a 403 Forbidden status if it names a stylesheet
+     * with the {@code _xsl} parameter, or asks with {@code _xsl=yes} for the
+     * stylesheet a document names itself to be applied, and the current subject
+     * is not permitted to have the server run a stylesheet.
+     *
+     * @param broker the database broker
+     * @param request the request
+     * @param response the response
+     *
+     * @return true if the request was rejected, false otherwise
+     */
+    private boolean rejectForbiddenStylesheet(final DBBroker broker, final HttpServletRequest request, final HttpServletResponse response) {
+        final String stylesheet = getParameter(request, XSL);
+        if (stylesheet == null || "no".equals(stylesheet)) {
+            // nothing is asked to be transformed
+            return false;
+        }
+        if (xslSubmission == EXistServlet.FeatureEnabled.FALSE) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return true;
+        } else if (xslSubmission == EXistServlet.FeatureEnabled.AUTHENTICATED_USERS_ONLY) {
+            final Subject currentSubject = broker.getCurrentSubject();
+            if (!currentSubject.isAuthenticated() || currentSubject.getId() == RealmImpl.GUEST_ACCOUNT_ID) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Checks whether XQuery submissions are forbidden for the current subject.
      *
      * If they are forbidden, the response status is set to 403 Forbidden.
@@ -1959,13 +2011,14 @@ public class RESTServer {
         final ResponseWrapper respw = new HttpResponseWrapper(response);
         context.setHttpContext(new XQueryContext.HttpContext(reqw, respw));
 
-        //enable EXQuery Request Module (if present)
+        //enable EXQuery Request Module (if the RestXQ extension is on the classpath)
         try {
-            if(xqueryContextExqueryRequestAttribute != null && cstrHttpServletRequestAdapter != null) {
-                final HttpRequest exqueryRequestAdapter = cstrHttpServletRequestAdapter.apply(request, () -> (String)context.getBroker().getConfiguration().getProperty(Configuration.BINARY_CACHE_CLASS_PROPERTY));
+            if(exQueryRequestAdapterFactory != null) {
+                final HttpRequest exqueryRequestAdapter = exQueryRequestAdapterFactory.adapt(request,
+                        () -> (String)context.getBroker().getConfiguration().getProperty(Configuration.BINARY_CACHE_CLASS_PROPERTY));
 
                 if(exqueryRequestAdapter != null) {
-                    context.setAttribute(xqueryContextExqueryRequestAttribute, exqueryRequestAdapter);
+                    context.setAttribute(EXQ_REQUEST_ATTR, exqueryRequestAdapter);
                 }
             }
         } catch(final Exception e) {
@@ -2123,10 +2176,18 @@ public class RESTServer {
     /**
      * Directly execute an XQuery stored as a binary document in the database.
      *
+     * The document READ_LOCK held on the query by {@code lockedDocument} is only needed for a
+     * consistent snapshot across resolution, permission evaluation and compilation: it is
+     * released here as soon as a compiled query is obtained — never held through execution or
+     * result serialization, where the executor may block on further collection/document locks
+     * while a concurrent store of the query blocks on this one (#6593). Closing it again in a
+     * caller's {@code finally} is a harmless no-op, and covers the paths that fail before or
+     * during compilation.
+     *
      * @throws PermissionDeniedException
      */
     private void executeXQuery(final DBBroker broker, final Txn transaction, final DocumentImpl resource,
-            final HttpServletRequest request, final HttpServletResponse response,
+            final LockedDocument lockedDocument, final HttpServletRequest request, final HttpServletResponse response,
             final Properties outputProperties, final String servletPath, final String pathInfo)
             throws XPathException, BadRequestException, PermissionDeniedException {
 
@@ -2172,16 +2233,21 @@ public class RESTServer {
 
             try {
                 final long compilationTime;
-                if (compiled == null) {
-                    try {
-                        final long compilationStart = System.currentTimeMillis();
-                        compiled = xquery.compile(context, source);
-                        compilationTime = System.currentTimeMillis() - compilationStart;
-                    } catch (final IOException e) {
-                        throw new BadRequestException("Failed to read query from " + resource.getURI(), e);
+                try {
+                    if (compiled == null) {
+                        try {
+                            final long compilationStart = System.currentTimeMillis();
+                            compiled = xquery.compile(context, source);
+                            compilationTime = System.currentTimeMillis() - compilationStart;
+                        } catch (final IOException e) {
+                            throw new BadRequestException("Failed to read query from " + resource.getURI(), e);
+                        }
+                    } else {
+                        compilationTime = 0;
                     }
-                } else {
-                    compilationTime = 0;
+                } finally {
+                    // compiled (or failed to): the query document's lock has done its job (#6593)
+                    lockedDocument.close();
                 }
 
                 DebuggeeFactory.checkForDebugRequest(request, context);
@@ -2221,10 +2287,15 @@ public class RESTServer {
     /**
      * Directly execute an XProc stored as a XML document in the database.
      *
+     * As in {@link #executeXQuery(DBBroker, Txn, DocumentImpl, LockedDocument, HttpServletRequest,
+     * HttpServletResponse, Properties, String, String)}, the READ_LOCK held on the pipeline
+     * document by {@code lockedDocument} is released once the driver query is compiled, before
+     * execution begins (#6593).
+     *
      * @throws PermissionDeniedException
      */
     private void executeXProc(final DBBroker broker, final Txn transaction, final DocumentImpl resource,
-            final HttpServletRequest request, final HttpServletResponse response,
+            final LockedDocument lockedDocument, final HttpServletRequest request, final HttpServletResponse response,
             final Properties outputProperties, final String servletPath, final String pathInfo)
             throws XPathException, BadRequestException, PermissionDeniedException {
 
@@ -2259,17 +2330,22 @@ public class RESTServer {
             reqw.setPathInfo(pathInfo);
 
             final long compilationTime;
-            if (compiled == null) {
-                try {
-                    final long compilationStart = System.currentTimeMillis();
-                    compiled = xquery.compile(context, source);
-                    compilationTime = System.currentTimeMillis() - compilationStart;
-                } catch (final IOException e) {
-                    throw new BadRequestException("Failed to read query from "
-                            + source.getURL(), e);
+            try {
+                if (compiled == null) {
+                    try {
+                        final long compilationStart = System.currentTimeMillis();
+                        compiled = xquery.compile(context, source);
+                        compilationTime = System.currentTimeMillis() - compilationStart;
+                    } catch (final IOException e) {
+                        throw new BadRequestException("Failed to read query from "
+                                + source.getURL(), e);
+                    }
+                } else {
+                    compilationTime = 0;
                 }
-            } else {
-                compilationTime = 0;
+            } finally {
+                // compiled (or failed to): the pipeline document's lock has done its job (#6593)
+                lockedDocument.close();
             }
 
             try {
@@ -2470,10 +2546,21 @@ public class RESTServer {
 
             final String mimeType = resolveXmlContentType(resource, serializer, asMimeType, encoding, response);
             if (mimeType.equals(MimeType.HTML_TYPE.getName())) {
-                outputProperties.setProperty("method", "xhtml");
-                outputProperties.setProperty("media-type", "text/html; charset=" + encoding);
+                // the transformer hands its result on as SAX events, so the stylesheet's xsl:output method
+                // is only applied if it is set on the serializer that writes them
+                if (serializer.isStylesheetApplied() && "html".equals(serializer.getStylesheetProperty(OutputKeys.METHOD))) {
+                    outputProperties.setProperty("method", "html");
+                    final String htmlVersion = serializer.getStylesheetProperty(EXistOutputKeys.HTML_VERSION);
+                    if (htmlVersion != null) {
+                        outputProperties.setProperty(EXistOutputKeys.HTML_VERSION, htmlVersion);
+                    }
+                } else {
+                    outputProperties.setProperty("method", "xhtml");
+                    outputProperties.setProperty("omit-xml-declaration", "no");
+                }
+                // the charset is not part of the media-type parameter (Serialization 3.1, 3); the encoding parameter sets it
+                outputProperties.setProperty("media-type", MimeType.HTML_TYPE.getName());
                 outputProperties.setProperty("indent", "yes");
-                outputProperties.setProperty("omit-xml-declaration", "no");
             }
 
             final OutputStreamWriter writer = new OutputStreamWriter(response.getOutputStream(), encoding);
@@ -2853,11 +2940,20 @@ public class RESTServer {
         } else {
             effectiveHowmany = 0;
         }
-        final String method = outputProperties.getProperty(SERIALIZATION_METHOD_PROPERTY, "xml");
-
-        if ("json".equals(method)) {
+        /*
+         * The REST-specific output-as is set from the method attribute of a <query> envelope. Only that selects
+         * the REST layer's own JSON writer, which wraps the result in an envelope. A method the query declares
+         * itself (output:method, merged into these properties under the W3C method key) is left to the
+         * serializer, which can represent maps and arrays; see https://github.com/eXist-db/exist/issues/6815
+         */
+        final String restMethod = outputProperties.getProperty(SERIALIZATION_METHOD_PROPERTY);
+        if ("json".equals(restMethod)) {
             writeResultJSON(response, broker, results, effectiveHowmany, start, outputProperties, timings.compilation(), timings.execution());
         } else {
+            if (restMethod != null) {
+                // the envelope's method takes precedence over the query's own output:method
+                outputProperties.setProperty(OutputKeys.METHOD, restMethod);
+            }
             writeResultXML(response, broker, results, effectiveHowmany, start, typed, outputProperties, wrap, timings);
         }
 
@@ -2880,6 +2976,12 @@ public class RESTServer {
             final String encoding = getEncoding(outputProperties);
             if (!response.containsHeader("Content-Type")) {
                 String mimeType = outputProperties.getProperty(OutputKeys.MEDIA_TYPE);
+                if (!wrap && "json".equals(outputProperties.getProperty(OutputKeys.METHOD))
+                        && (mimeType == null || MimeType.XML_TYPE.getName().equals(mimeType))) {
+                    // the default media type is the XML one: a query declaring output:method "json"
+                    // without a media type of its own is served as JSON
+                    mimeType = MimeType.JSON_TYPE.getName();
+                }
                 if (mimeType != null) {
                     final int semicolon = mimeType.indexOf(';');
                     if (semicolon != Constants.STRING_NOT_FOUND) {

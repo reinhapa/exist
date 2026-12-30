@@ -29,7 +29,7 @@ import org.exist.xquery.*;
 import org.exist.xquery.Constants.Comparison;
 import org.exist.xquery.value.Sequence;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 // static imports for Dependency.* intentionally removed: no longer used
 import java.util.ArrayList;
@@ -148,6 +148,18 @@ public class RangeQueryRewriter extends QueryRewriter {
         return null;
     }
 
+    /**
+     * Whether the key of a comparison, or the pattern or the flags of a match, reads the focus: the context item, its position or the
+     * size of the context. Such a key has a value for each item of the step, and a lookup has one for all of them.
+     * What the key is, is for the expression to say: {@link Optimizable#getKeyOperands()}.
+     *
+     * @param expression the expression of a predicate
+     * @return true if the expression has an operand that reads the focus
+     */
+    private static boolean keyReadsFocus(final Expression expression) {
+        return ExpressionUnwrap.unwrapOperand(expression) instanceof final Optimizable optimizable && optimizable.keyReadsFocus();
+    }
+
     protected static @Nullable Lookup rewrite(final Expression expression, final NodePath path) throws XPathException {
         if (expression instanceof final GeneralComparison comparison) {
             final List<Expression> eqArgs = Arrays.asList(comparison.getLeft(), comparison.getRight());
@@ -161,19 +173,22 @@ public class RangeQueryRewriter extends QueryRewriter {
             if (argCount > 3) {
                 return null;
             }
+            boolean caseInsensitive = false;
             if (argCount == 3) {
-                final Expression flagsExpr = funMatches.getArgument(2);
-                if (flagsExpr instanceof LiteralValue value) {
-                    final String flags = value.getValue().getStringValue();
+                // The flags argument is wrapped in a cardinality check, so read it as the pattern is read.
+                final String flags = getConstantPattern(funMatches.getArgument(2));
+                if (flags != null) {
                     for (int i = 0; i < flags.length(); i++) {
                         if (flags.charAt(i) != 'i') {
                             return null;
                         }
                     }
+                    caseInsensitive = !flags.isEmpty();
                 }
             }
+            // Non-literal patterns or flags are judged again at run time, in Lookup.requiresFallback.
             final String pattern = getConstantPattern(funMatches.getArgument(1));
-            if (pattern != null && !XPathToLuceneRegexTranslator.isTranslatable(pattern)) {
+            if (pattern != null && !XPathToLuceneRegexTranslator.isTranslatable(pattern, caseInsensitive)) {
                 if (LOG.isTraceEnabled()) {
                     LOG.trace("fn:matches pattern '{}' not translatable to Lucene; skipping rewrite", pattern);
                 }
@@ -198,7 +213,26 @@ public class RangeQueryRewriter extends QueryRewriter {
         return null;
     }
 
+    /**
+     * The comparison a predicate's expression stands for: the comparison itself, or the one a {@link Lookup} replaced.
+     *
+     * @param expression a predicate's expression
+     * @return the comparison, or null if the expression is not a comparison or a lookup that replaced one
+     */
+    protected static @Nullable GeneralComparison comparisonOf(final Expression expression) {
+        Expression candidate = expression;
+        if (expression instanceof final InternalFunctionCall call) {
+            final Function function = call.getFunction();
+            candidate = function instanceof final Lookup lookup ? lookup.getFallback() : function;
+        }
+        return candidate instanceof final GeneralComparison comparison ? comparison : null;
+    }
+
     protected static List<LocationStep> getStepsToOptimize(Expression expr) {
+        if (keyReadsFocus(expr)) {
+            // a lookup evaluates the key once for all the items of the step: leave the expression as written
+            return null;
+        }
         if (expr instanceof GeneralComparison comparison) {
             return BasicExpressionVisitor.findLocationSteps(comparison.getLeft());
         } else if (expr instanceof InternalFunctionCall fcall) {

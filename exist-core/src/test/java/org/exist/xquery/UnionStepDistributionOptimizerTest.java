@@ -25,10 +25,9 @@ import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.xmldb.EXistResource;
 import org.exist.xmldb.EXistXQueryService;
 import org.exist.xquery.util.ExpressionDumper;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.CompiledExpression;
 import org.xmldb.api.base.ResourceSet;
@@ -37,11 +36,11 @@ import org.xmldb.api.modules.BinaryResource;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XQueryService;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for the union-step distribution rewrite in
@@ -87,12 +86,12 @@ public class UnionStepDistributionOptimizerTest {
             </library>
             """;
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer server =
             new ExistXmldbEmbeddedServer(false, true, true);
 
-    @BeforeClass
-    public static void loadFixture() throws XMLDBException {
+    @BeforeAll
+    static void loadFixture() throws XMLDBException {
         final Collection root = server.getRoot();
         final CollectionManagementService cms = root.getService(CollectionManagementService.class);
         final Collection coll = cms.createCollection(COLLECTION_NAME);
@@ -101,8 +100,8 @@ public class UnionStepDistributionOptimizerTest {
         coll.storeResource(res);
     }
 
-    @AfterClass
-    public static void cleanup() throws XMLDBException {
+    @AfterAll
+    static void cleanup() throws XMLDBException {
         final Collection root = server.getRoot();
         final CollectionManagementService cms = root.getService(CollectionManagementService.class);
         cms.removeCollection(COLLECTION_NAME);
@@ -117,8 +116,8 @@ public class UnionStepDistributionOptimizerTest {
         final String docPrefix = "let $d := doc('/db/" + COLLECTION_NAME + "/" + DOC_NAME + "') return ";
         final ResourceSet baseline = svc.query(NO_OPTIMIZE + docPrefix + body);
         final ResourceSet optimized = svc.query(OPTIMIZE + docPrefix + body);
-        assertEquals("Optimized result should match baseline for: " + body,
-                baseline.getSize(), optimized.getSize());
+        assertEquals(baseline.getSize(),
+                optimized.getSize(), "Optimized result should match baseline for: " + body);
     }
 
     /** Shorthand: assert both forms return the given count. */
@@ -127,19 +126,19 @@ public class UnionStepDistributionOptimizerTest {
         final String docPrefix = "let $d := doc('/db/" + COLLECTION_NAME + "/" + DOC_NAME + "') return ";
         final ResourceSet baseline = svc.query(NO_OPTIMIZE + docPrefix + body);
         final ResourceSet optimized = svc.query(OPTIMIZE + docPrefix + body);
-        assertEquals("Baseline (no opt) size: " + body, expected, baseline.getSize());
-        assertEquals("Optimized size: " + body, expected, optimized.getSize());
+        assertEquals(expected, baseline.getSize(), "Baseline (no opt) size: " + body);
+        assertEquals(expected, optimized.getSize(), "Optimized size: " + body);
     }
 
     /** {@code //(book | journal)} should match all books and journals. */
     @Test
-    public void binaryUnionUnderDescendant() throws XMLDBException {
+    void binaryUnionUnderDescendant() throws XMLDBException {
         assertCount(3, "$d//(book | journal)");
     }
 
     /** {@code /library/(book | article)} reaches one of each at the top level. */
     @Test
-    public void binaryUnionUnderChild() throws XMLDBException {
+    void binaryUnionUnderChild() throws XMLDBException {
         assertCount(3, "$d/library/(book | article)");
     }
 
@@ -150,7 +149,7 @@ public class UnionStepDistributionOptimizerTest {
      * (one nested inside the journal, one top-level) = 5.
      */
     @Test
-    public void naryUnionThreeBranches() throws XMLDBException {
+    void naryUnionThreeBranches() throws XMLDBException {
         assertCount(5, "$d//(book | journal | article)");
     }
 
@@ -159,7 +158,7 @@ public class UnionStepDistributionOptimizerTest {
      * helper. Fixture: 4 titles + 4 authors + 5 paras + 3 chapters = 16.
      */
     @Test
-    public void naryUnionFourBranches() throws XMLDBException {
+    void naryUnionFourBranches() throws XMLDBException {
         assertCount(16, "$d//(title | author | para | chapter)");
     }
 
@@ -169,13 +168,13 @@ public class UnionStepDistributionOptimizerTest {
      * a direct child {@code <title>} (b1, b2, j1, a1).
      */
     @Test
-    public void unionWithSuffixStep() throws XMLDBException {
+    void unionWithSuffixStep() throws XMLDBException {
         assertCount(4, "$d//(book | journal | article)/title");
     }
 
     /** {@code /library/(book | journal)/title} — prefix and trailing step. */
     @Test
-    public void unionWithPrefixAndSuffix() throws XMLDBException {
+    void unionWithPrefixAndSuffix() throws XMLDBException {
         assertCount(3, "$d/library/(book | journal)/title");
     }
 
@@ -185,7 +184,7 @@ public class UnionStepDistributionOptimizerTest {
      * expressions inside predicates evaluable.
      */
     @Test
-    public void unionInsidePredicate() throws XMLDBException {
+    void unionInsidePredicate() throws XMLDBException {
         assertOptimizerParity("$d//book[(title | author)]");
     }
 
@@ -202,7 +201,7 @@ public class UnionStepDistributionOptimizerTest {
      * issue when the right-hand side is a sequence literal).
      */
     @Test
-    public void unionStepInsidePredicatePath() throws XMLDBException {
+    void unionStepInsidePredicatePath() throws XMLDBException {
         assertCount(2, "$d//book[exists(chapter/(para | title))]");
     }
 
@@ -211,13 +210,13 @@ public class UnionStepDistributionOptimizerTest {
      * per-branch filtering.
      */
     @Test
-    public void unionWithFilteredBranches() throws XMLDBException {
+    void unionWithFilteredBranches() throws XMLDBException {
         assertCount(2, "$d//(book[@id='b1'] | journal[@id='j1'])");
     }
 
     /** Attribute axis branches: {@code //(@id | @n)}. */
     @Test
-    public void attributeUnionUnderDescendant() throws XMLDBException {
+    void attributeUnionUnderDescendant() throws XMLDBException {
         assertCount(7, "$d//(@id | @n)");
     }
 
@@ -226,7 +225,7 @@ public class UnionStepDistributionOptimizerTest {
      * prefix includes a variable reference and a descendant-or-self step.
      */
     @Test
-    public void unionUnderVariableContextPath() throws XMLDBException {
+    void unionUnderVariableContextPath() throws XMLDBException {
         assertOptimizerParity("$d/library//(book | journal)");
     }
 
@@ -235,7 +234,7 @@ public class UnionStepDistributionOptimizerTest {
      * return the existing branch's matches (just b1).
      */
     @Test
-    public void emptyUnionBranchProducesNoMatch() throws XMLDBException {
+    void emptyUnionBranchProducesNoMatch() throws XMLDBException {
         assertCount(1, "$d//(book[@id='b1'] | nonexistent)");
     }
 
@@ -245,7 +244,7 @@ public class UnionStepDistributionOptimizerTest {
      * applies and each branch gets the outer descendant prefix.
      */
     @Test
-    public void nestedPathInsideUnionBranch() throws XMLDBException {
+    void nestedPathInsideUnionBranch() throws XMLDBException {
         assertCount(3, "$d//(book/title | journal/title)");
     }
 
@@ -254,7 +253,7 @@ public class UnionStepDistributionOptimizerTest {
      * distributed form must preserve this ordering.
      */
     @Test
-    public void unionPreservesDocumentOrder() throws XMLDBException {
+    void unionPreservesDocumentOrder() throws XMLDBException {
         final XQueryService svc = server.getRoot().getService(XQueryService.class);
         final String body = "let $d := doc('/db/" + COLLECTION_NAME + "/" + DOC_NAME + "') "
                 + "return string-join($d//(book | journal | article)/@id, ',')";
@@ -269,7 +268,7 @@ public class UnionStepDistributionOptimizerTest {
      * path's parent is not a {@code RewritableExpression}.
      */
     @Test
-    public void unionInsideForLoopBody() throws XMLDBException {
+    void unionInsideForLoopBody() throws XMLDBException {
         assertOptimizerParity(
                 "for $b in $d//book return $b//(title | chapter/para)");
     }
@@ -280,7 +279,7 @@ public class UnionStepDistributionOptimizerTest {
      * {@code RewritableExpression}.
      */
     @Test
-    public void unionInsideFunctionCallArgument() throws XMLDBException {
+    void unionInsideFunctionCallArgument() throws XMLDBException {
         assertOptimizerParity("count($d//(book | journal | article))");
     }
 
@@ -289,7 +288,7 @@ public class UnionStepDistributionOptimizerTest {
      * distributed Union still dedups (per {@code CombiningExpression} eval).
      */
     @Test
-    public void redundantUnionDeduped() throws XMLDBException {
+    void redundantUnionDeduped() throws XMLDBException {
         assertCount(2, "$d//(book | book)");
     }
 
@@ -301,7 +300,7 @@ public class UnionStepDistributionOptimizerTest {
      * called.
      */
     @Test
-    public void fundocsShapeMixedBranches() throws XMLDBException {
+    void fundocsShapeMixedBranches() throws XMLDBException {
         final String body = """
                 let $d := doc('/db/%s/%s')
                 return $d//(
@@ -314,7 +313,7 @@ public class UnionStepDistributionOptimizerTest {
         final XQueryService svc = server.getRoot().getService(XQueryService.class);
         final ResourceSet baseline = svc.query(NO_OPTIMIZE + body);
         final ResourceSet optimized = svc.query(OPTIMIZE + body);
-        assertEquals("Optimized must match baseline", baseline.getSize(), optimized.getSize());
+        assertEquals(baseline.getSize(), optimized.getSize(), "Optimized must match baseline");
     }
 
     /**
@@ -356,7 +355,7 @@ public class UnionStepDistributionOptimizerTest {
      * Union" regressions.
      */
     @Test
-    public void parensFormDistributesToUnionShape() throws XMLDBException {
+    void parensFormDistributesToUnionShape() throws XMLDBException {
         final EXistXQueryService svc = server.getRoot().getService(EXistXQueryService.class);
         final String prefix = "let $d := doc('/db/" + COLLECTION_NAME + "/" + DOC_NAME + "') return ";
         final String parens = OPTIMIZE + prefix
@@ -368,14 +367,14 @@ public class UnionStepDistributionOptimizerTest {
         final PathExpr root = (PathExpr) compiled;
 
         final Union union = findUnion(root);
-        assertNotNull("After optimization, the parens form must contain a Union -- "
-                + "distribution did not fire. AST: " + ExpressionDumperHelper.dump(root), union);
+        assertNotNull(union, "After optimization, the parens form must contain a Union -- "
+                + "distribution did not fire. AST: " + ExpressionDumperHelper.dump(root));
 
         // Distribution must produce one branch per original union arm
         // (binary case here: 2 branches).
         final java.util.List<PathExpr> branches = flattenUnionBranches(union);
-        assertEquals("Distributed Union should have 2 branches (one per original union arm). AST: "
-                + ExpressionDumperHelper.dump(union), 2, branches.size());
+        assertEquals(2, branches.size(), "Distributed Union should have 2 branches (one per original union arm). AST: "
+                + ExpressionDumperHelper.dump(union));
 
         // Each branch must contain the original element name (book or journal).
         // The branch's last LocationStep is whichever was the original union
@@ -399,12 +398,12 @@ public class UnionStepDistributionOptimizerTest {
                 }
             }
         }
-        assertTrue("Distributed branch must reference 'book': " + branchNames
-                        + " | AST: " + ExpressionDumperHelper.dump(union),
-                branchNames.contains("book"));
-        assertTrue("Distributed branch must reference 'journal': " + branchNames
-                        + " | AST: " + ExpressionDumperHelper.dump(union),
-                branchNames.contains("journal"));
+        assertTrue(branchNames.contains("book"),
+                "Distributed branch must reference 'book': " + branchNames
+                        + " | AST: " + ExpressionDumperHelper.dump(union));
+        assertTrue(branchNames.contains("journal"),
+                "Distributed branch must reference 'journal': " + branchNames
+                        + " | AST: " + ExpressionDumperHelper.dump(union));
 
         // Each distributed branch must include the outer prefix steps (the
         // VarRef $d and the descendant-or-self step from `//`). A regression
@@ -412,16 +411,16 @@ public class UnionStepDistributionOptimizerTest {
         // Union but the branches would only have the original union arm,
         // and the result set would change.
         for (final PathExpr branch : branches) {
-            assertTrue("Distributed branch is missing outer prefix steps "
+            assertTrue(branch.getLength() >= 2,
+                    "Distributed branch is missing outer prefix steps "
                             + "(expected at least 2 steps: VarRef + LocationStep + the branch arm). "
                             + "Branch length=" + branch.getLength()
-                            + " | AST: " + ExpressionDumperHelper.dump(branch),
-                    branch.getLength() >= 2);
-            assertTrue("First step of distributed branch must be the outer VarRef $d "
+                            + " | AST: " + ExpressionDumperHelper.dump(branch));
+            assertTrue(branch.getExpression(0) instanceof VariableReference
+                            || branch.getExpression(0) instanceof LocationStep,
+                    "First step of distributed branch must be the outer VarRef $d "
                             + "or a fused descendant LocationStep -- not the inner union arm directly. "
-                            + "Branch AST: " + ExpressionDumperHelper.dump(branch),
-                    branch.getExpression(0) instanceof VariableReference
-                            || branch.getExpression(0) instanceof LocationStep);
+                            + "Branch AST: " + ExpressionDumperHelper.dump(branch));
         }
     }
 
@@ -484,7 +483,7 @@ public class UnionStepDistributionOptimizerTest {
      * <p>(Mirrors a regression caught by xmlts {@code UnionInPath} tests.)
      */
     @Test
-    public void unionWithNonNodeReturningSuffix() throws XMLDBException {
+    void unionWithNonNodeReturningSuffix() throws XMLDBException {
         assertOptimizerParity(
                 "let $a := <el><el1/><el2 att='val'/><el3/></el> "
                         + "return $a/el2/(@*[1]|@*[1])/string()");
@@ -500,13 +499,13 @@ public class UnionStepDistributionOptimizerTest {
      * Optimizer's own {@code context} field rather than the originating
      * expression's static context. Re-analysis then raised a spurious
      * {@code XPST0081 "undeclared prefix"} — sometimes naming a prefix that
-     * isn't even used in the failing path. See bug #TBD.
+     * isn't even used in the failing path. See #6385.
      *
      * <p>The bug only surfaced with imported modules because the engine's
      * existing single-module tests share one static context throughout.
      */
     @Test
-    public void unionDistributionPreservesImportedModuleStaticContext() throws XMLDBException {
+    void unionDistributionPreservesImportedModuleStaticContext() throws XMLDBException {
         final String moduleCollName = COLLECTION_NAME + "-mod";
         final Collection root = server.getRoot();
         final CollectionManagementService cms = root.getService(CollectionManagementService.class);
@@ -537,7 +536,7 @@ public class UnionStepDistributionOptimizerTest {
                     + "at \"xmldb:exist:///db/" + moduleCollName + "/cb.xqm\";"
                     + "cb:filter()";
             final ResourceSet result = svc.query(caller);
-            assertEquals("cb:filter() should return one <nsx:name> element", 1, result.getSize());
+            assertEquals(1, result.getSize(), "cb:filter() should return one <nsx:name> element");
         } finally {
             if (modColl != null) {
                 modColl.close();

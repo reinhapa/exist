@@ -22,41 +22,46 @@
 package org.exist.xquery.value;
 
 import org.exist.xquery.XPathException;
-import org.junit.Test;
-import static org.junit.Assert.assertEquals;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 /**
  *
  * @author <a href="mailto:adam@existsolutions.com">Adam Retter</a>
  */
-public class HexBinaryValueTypeTest {
-    
-    @Test(expected=XPathException.class)
-    public void verify_notMultipleOf2Chars_fails() throws XPathException {
+class HexBinaryValueTypeTest {
+
+    @Test
+    void verifyNotMultipleOf2CharsFails() {
         TestableHexBinaryValueType hexType = new TestableHexBinaryValueType();
-        hexType.verifyString("010010101");
+        assertThrows(XPathException.class, () ->
+            hexType.verifyString("010010101"));
     }
 
     @Test
-    public void verify_multipleOfChars_passes() throws XPathException {
+    void verifyMultipleOfCharsPasses() throws XPathException {
         TestableHexBinaryValueType hexType = new TestableHexBinaryValueType();
-        hexType.verifyString("01001010");
-    }
-
-    @Test(expected=XPathException.class)
-    public void verify_notValidChars_fails() throws XPathException {
-        TestableHexBinaryValueType hexType = new TestableHexBinaryValueType();
-        hexType.verifyString("true");
+        assertDoesNotThrow(() -> hexType.verifyString("01001010"));
     }
 
     @Test
-    public void verify_validChars_passes() throws XPathException {
+    void verifyNotValidCharsFails() {
         TestableHexBinaryValueType hexType = new TestableHexBinaryValueType();
-        hexType.verifyString("0fb7");
+        assertThrows(XPathException.class, () ->
+            hexType.verifyString("true"));
     }
 
     @Test
-    public void format_upperCases() throws XPathException {
+    void verifyValidCharsPasses() throws XPathException {
+        TestableHexBinaryValueType hexType = new TestableHexBinaryValueType();
+        assertDoesNotThrow(() -> hexType.verifyString("0fb7"));
+    }
+
+    @Test
+    void formatUpperCases() throws XPathException {
         final String hexString = "0fb7";
 
         TestableHexBinaryValueType hexType = new TestableHexBinaryValueType();

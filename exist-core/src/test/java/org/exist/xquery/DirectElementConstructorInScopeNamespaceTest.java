@@ -27,12 +27,12 @@ import org.exist.storage.BrokerPool;
 import org.exist.storage.DBBroker;
 import org.exist.test.ExistEmbeddedServer;
 import org.exist.xquery.value.Sequence;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Tests for XQuery 3.1 section 3.9.1: namespace declaration attributes on a
@@ -45,42 +45,42 @@ import static org.junit.Assert.assertEquals;
  */
 public class DirectElementConstructorInScopeNamespaceTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     // Cluster A - prefixed namespace declaration on the element should be
     // visible to enclosed expressions in attribute values.
 
     @Test
-    public void prefixedCastInsideAttributeValue() throws Exception {
+    void prefixedCastInsideAttributeValue() throws Exception {
         final String result = executeStringValue(
                 "<e a=\"{1 cast as p:string}\" xmlns:p=\"http://www.w3.org/2001/XMLSchema\"/>/@a/string()");
         assertEquals("1", result);
     }
 
     @Test
-    public void prefixedTreatInsideAttributeValue() throws Exception {
+    void prefixedTreatInsideAttributeValue() throws Exception {
         final String result = executeStringValue(
                 "<e a=\"{1 treat as p:integer}\" xmlns:p=\"http://www.w3.org/2001/XMLSchema\"/>/@a/string()");
         assertEquals("1", result);
     }
 
     @Test
-    public void prefixedInstanceOfInsideAttributeValue() throws Exception {
+    void prefixedInstanceOfInsideAttributeValue() throws Exception {
         final String result = executeStringValue(
                 "<e a=\"{1 instance of p:integer}\" xmlns:p=\"http://www.w3.org/2001/XMLSchema\"/>/@a/string()");
         assertEquals("true", result);
     }
 
     @Test
-    public void prefixedCastableInsideAttributeValue() throws Exception {
+    void prefixedCastableInsideAttributeValue() throws Exception {
         final String result = executeStringValue(
                 "<e a=\"{1 castable as p:integer}\" xmlns:p=\"http://www.w3.org/2001/XMLSchema\"/>/@a/string()");
         assertEquals("true", result);
     }
 
     @Test
-    public void prefixedVariableNameInsideAttributeValue() throws Exception {
+    void prefixedVariableNameInsideAttributeValue() throws Exception {
         final String result = executeStringValue(
                 "<a attr=\"{let $p:name := 3 return $p:name}\" xmlns:p=\"urn:foo\"/>/@attr/string()");
         assertEquals("3", result);
@@ -90,7 +90,7 @@ public class DirectElementConstructorInScopeNamespaceTest {
     // unprefixed type references inside enclosed exprs resolve.
 
     @Test
-    public void defaultNamespaceInstanceOfInsideAttributeValue() throws Exception {
+    void defaultNamespaceInstanceOfInsideAttributeValue() throws Exception {
         final String result = executeStringValue(
                 "<e a=\"{1 instance of integer}\" xmlns=\"http://www.w3.org/2001/XMLSchema\"/>/@a/string()");
         assertEquals("true", result);
@@ -100,7 +100,7 @@ public class DirectElementConstructorInScopeNamespaceTest {
     // sequential constructors must not bleed across.
 
     @Test
-    public void prefixRedeclarationDoesNotLeak() throws Exception {
+    void prefixRedeclarationDoesNotLeak() throws Exception {
         final String result = executeStringValue(
                 "let $a := <a xmlns:p=\"http://www.w3.org/2001/XMLSchema\">{1 instance of p:integer}</a>" +
                         " let $b := <b xmlns:p=\"urn:other\">marker</b>" +

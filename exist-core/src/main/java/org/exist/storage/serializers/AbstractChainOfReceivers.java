@@ -28,7 +28,7 @@ import org.exist.util.serializer.Receiver;
 import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Utility implementation of interface {@link ChainOfReceivers} which forwards all
@@ -167,6 +167,13 @@ public class AbstractChainOfReceivers implements ChainOfReceivers {
     public void documentType(String name, String publicId, String systemId) throws SAXException {
         if (next != null) {
             next.documentType(name, publicId, systemId);
+        }
+    }
+
+    @Override
+    public void documentType(final String name, final String publicId, final String systemId, final String internalSubset) throws SAXException {
+        if (next != null) {
+            next.documentType(name, publicId, systemId, internalSubset);
         }
     }
 

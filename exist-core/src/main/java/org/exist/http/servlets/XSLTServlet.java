@@ -31,6 +31,7 @@ import org.exist.storage.BrokerPool;
 import org.exist.storage.DBBroker;
 import org.exist.storage.serializers.Serializer;
 import org.exist.storage.serializers.XIncludeFilter;
+import org.exist.util.Saxon12CompatSAXFilter;
 import org.exist.util.serializer.*;
 import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.Constants;
@@ -48,6 +49,7 @@ import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
 import org.xml.sax.XMLReader;
 
+import org.jspecify.annotations.Nullable;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
@@ -217,7 +219,10 @@ public class XSLTServlet extends HttpServlet {
             handler.setResult(result);
 
             final Serializer serializer = broker.borrowSerializer();
-            Receiver receiver = new ReceiverToSAX(handler);
+            // Saxon 12 rejects SAX events that redeclare the implicit xml namespace
+            // (http://www.w3.org/XML/1998/namespace), which eXist's persistent DOM can
+            // emit via its namespace mappings; see Saxon12CompatSAXFilter and #3417.
+            Receiver receiver = new ReceiverToSAX(new Saxon12CompatSAXFilter(handler));
             try {
                 XIncludeFilter xinclude = new XIncludeFilter(serializer, receiver);
                 receiver = xinclude;
@@ -229,7 +234,8 @@ public class XSLTServlet extends HttpServlet {
                 } else if (uri.startsWith("xmldb:exist://")) {
                     baseUri = XmldbURI.xmldbUriFor(uri).getCollectionPath();
                 } else {
-                    baseUri = getCurrentDir(request).toAbsolutePath().toString();
+                    final Path currentDir = getCurrentDir(request);
+                    baseUri = currentDir == null ? null : currentDir.toAbsolutePath().toString();
                 }
                 xinclude.setModuleLoadPath(baseUri);
 
@@ -260,6 +266,12 @@ public class XSLTServlet extends HttpServlet {
                         pool.getParserPool().returnXMLReader(reader);
                     }
                 }
+
+                // Saxon12CompatSAXFilter always suppresses endDocument (see its javadoc) to
+                // avoid a duplicate call crashing Saxon 12's LinkedTreeBuilder, so the pipeline's
+                // real endDocument must be delivered directly to the handler here, matching the
+                // pattern used by StylesheetResolverAndCompiler and EXistDbXMLReader.
+                handler.endDocument();
 
             } catch (final SAXParseException e) {
                 LOG.error(e.getMessage());
@@ -321,7 +333,13 @@ public class XSLTServlet extends HttpServlet {
 
                 } else {
                     // relative path is relative to the current working directory
-                    f = getCurrentDir(request).resolve(stylesheet);
+                    final Path currentDir = getCurrentDir(request);
+                    if (currentDir == null) {
+                        response.sendError(HttpServletResponse.SC_NOT_FOUND,
+                                "Stylesheet not found (URL: " + stylesheet + ")");
+                        return null;
+                    }
+                    f = currentDir.resolve(stylesheet);
                     stylesheet = f.toUri().toASCIIString();
                 }
 
@@ -339,7 +357,8 @@ public class XSLTServlet extends HttpServlet {
     /*
      * Please explain what this method is about. Write about assumptions / input.
      */
-    private Path getCurrentDir(HttpServletRequest request) {
+    // package-private rather than private so it is directly testable without reflection
+    @Nullable Path getCurrentDir(HttpServletRequest request) {
         String path = request.getPathTranslated();
         if (path == null) {
             path = request.getRequestURI().substring(request.getContextPath().length());
@@ -348,6 +367,12 @@ public class XSLTServlet extends HttpServlet {
                 path = path.substring(0, p);
             }
             path = getServletContext().getRealPath(path);
+            // the Servlet API permits both getPathTranslated() and getRealPath() to return null
+            // when the container cannot map the request to a location on disk (e.g. a request
+            // forwarded to a database-only resource); there is no directory to report.
+            if (path == null) {
+                return null;
+            }
         }
 
         final Path file = Path.of(path).normalize();

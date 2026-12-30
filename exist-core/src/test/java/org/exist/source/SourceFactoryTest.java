@@ -22,15 +22,15 @@
 package org.exist.source;
 
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.exist.dom.persistent.BinaryDocument;
 import org.exist.dom.persistent.LockedDocument;
 import org.exist.security.PermissionDeniedException;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.DBBroker;
 import org.exist.xmldb.XmldbURI;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -38,170 +38,173 @@ import java.net.URL;
 import java.nio.file.Path;
 
 import static org.easymock.EasyMock.*;
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
-@RunWith(ParallelRunner.class)
-public class SourceFactoryTest {
+
+@Execution(ExecutionMode.CONCURRENT)
+class SourceFactoryTest {
 
     @Test
-    public void getSourceFromFile_contextAbsoluteFileUrl_locationAbsoluteUrl() throws IOException, PermissionDeniedException, URISyntaxException {
+    void getSourceFromFile_contextAbsoluteFileUrl_locationAbsoluteUrl() throws IOException, PermissionDeniedException, URISyntaxException {
         final URL mainUrl = getClass().getResource("main.xq");
         final String contextPath = mainUrl.toString();
         final URL libraryUrl = getClass().getResource("library.xqm");
         final String location = libraryUrl.toString();
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof FileSource);
+        assertInstanceOf(FileSource.class, source);
         assertEquals(new java.io.File(libraryUrl.toURI()).getAbsolutePath(), source.path());
     }
 
     @Test
-    public void getSourceFromFile_contextAbsoluteFile_locationAbsoluteFile() throws IOException, PermissionDeniedException, URISyntaxException {
+    void getSourceFromFile_contextAbsoluteFile_locationAbsoluteFile() throws IOException, PermissionDeniedException, URISyntaxException {
         final URL mainUrl = getClass().getResource("main.xq");
         final String contextPath = Path.of(mainUrl.toURI()).toAbsolutePath().toString();
         final URL libraryUrl = getClass().getResource("library.xqm");
         final String location = Path.of(libraryUrl.toURI()).toAbsolutePath().toString();
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof FileSource);
+        assertInstanceOf(FileSource.class, source);
         assertEquals(new java.io.File(libraryUrl.toURI()).getAbsolutePath(), source.path());
     }
 
     @Test
-    public void getSourceFromFile_contextAbsoluteFileUrl_locationRelative() throws IOException, PermissionDeniedException, URISyntaxException {
+    void getSourceFromFile_contextAbsoluteFileUrl_locationRelative() throws IOException, PermissionDeniedException, URISyntaxException {
         final URL mainUrl = getClass().getResource("main.xq");
         final String contextPath = mainUrl.toString();
         final String location = "library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof FileSource);
+        assertInstanceOf(FileSource.class, source);
         assertEquals(new java.io.File(getClass().getResource("library.xqm").toURI()).getAbsolutePath(), source.path());
     }
 
     @Test
-    public void getSourceFromFile_contextAbsoluteFile_locationRelative() throws IOException, PermissionDeniedException, URISyntaxException {
+    void getSourceFromFile_contextAbsoluteFile_locationRelative() throws IOException, PermissionDeniedException, URISyntaxException {
         final URL mainUrl = getClass().getResource("main.xq");
         final String contextPath = Path.of(mainUrl.toURI()).toAbsolutePath().toString();
         final String location = "library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof FileSource);
+        assertInstanceOf(FileSource.class, source);
         assertEquals(new java.io.File(getClass().getResource("library.xqm").toURI()).getAbsolutePath(), source.path());
     }
 
     @Test
-    public void getSourceFromFile_contextAbsoluteDir_locationRelative() throws IOException, PermissionDeniedException, URISyntaxException {
+    void getSourceFromFile_contextAbsoluteDir_locationRelative() throws IOException, PermissionDeniedException, URISyntaxException {
         final URL mainUrl = getClass().getResource("main.xq");
         final String contextPath = Path.of(mainUrl.toURI()).getParent().toString();
         //final String contextPath = mainParent.substring(0, mainParent.lastIndexOf('/'));
         final String location = "library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof FileSource);
+        assertInstanceOf(FileSource.class, source);
         assertEquals(Path.of(getClass().getResource("library.xqm").toURI()).toString(), source.path());
     }
 
     @Test
-    public void getSourceFromResource_contextAbsoluteFileUrl_locationRelative() throws IOException, PermissionDeniedException {
+    void getSourceFromResource_contextAbsoluteFileUrl_locationRelative() throws IOException, PermissionDeniedException {
         final String contextPath = "resource:org/exist/source/main.xq";
         final String location = "library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof ClassLoaderSource);
+        assertInstanceOf(ClassLoaderSource.class, source);
         assertEquals(getClass().getResource("library.xqm").getFile(), source.path());
     }
 
     @Test
-    public void getSourceFromResource_contextAbsoluteFileUrl_locationAbsoluteUrl() throws IOException, PermissionDeniedException {
+    void getSourceFromResource_contextAbsoluteFileUrl_locationAbsoluteUrl() throws IOException, PermissionDeniedException {
         final String contextPath = "resource:org/exist/source/main.xq";
         final String location = "resource:org/exist/source/library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof ClassLoaderSource);
+        assertInstanceOf(ClassLoaderSource.class, source);
         assertEquals(getClass().getResource("library.xqm").getFile(), source.path());
     }
 
     @Test
-    public void getSourceFromResource_contextAbsoluteFileUrl_locationRelativeUrl() throws IOException, PermissionDeniedException {
+    void getSourceFromResource_contextAbsoluteFileUrl_locationRelativeUrl() throws IOException, PermissionDeniedException {
         final String contextPath = "resource:org/exist/source/main.xq";
         final String location = "library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof ClassLoaderSource);
+        assertInstanceOf(ClassLoaderSource.class, source);
         assertEquals(getClass().getResource("library.xqm").getFile(), source.path());
     }
 
     @Test
-    public void getSourceFromResource_contextAbsoluteFileUrl_locationRelativeUrl_basedOnSource() throws IOException, PermissionDeniedException {
+    void getSourceFromResource_contextAbsoluteFileUrl_locationRelativeUrl_basedOnSource() throws IOException, PermissionDeniedException {
         final String contextPath = "resource:org/exist/source/main.xq";
         final String location = "library.xqm";
 
-        final Source mainSource = SourceFactory.getSource(null, "", contextPath, false);
-        assertTrue(mainSource instanceof ClassLoaderSource);
+        final Source mainSource = SourceFactory.getTrustedSource(null, "", contextPath, false);
+        assertInstanceOf(ClassLoaderSource.class, mainSource);
 
-        final Source relativeSource = SourceFactory.getSource(null, ((ClassLoaderSource)mainSource).getSource(), location, false);
+        final Source relativeSource = SourceFactory.getTrustedSource(null, ((ClassLoaderSource)mainSource).getSource(), location, false);
 
-        assertTrue(relativeSource instanceof ClassLoaderSource);
+        assertInstanceOf(ClassLoaderSource.class, relativeSource);
         assertEquals(getClass().getResource(location).getFile(), relativeSource.path());
     }
 
     @Test
-    public void getSourceFromResource_contextFolderUrl_locationRelative() throws IOException, PermissionDeniedException {
+    void getSourceFromResource_contextFolderUrl_locationRelative() throws IOException, PermissionDeniedException {
         final String contextPath = "resource:org/exist/source";
         final String location = "library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof ClassLoaderSource);
+        assertInstanceOf(ClassLoaderSource.class, source);
         assertEquals(getClass().getResource("library.xqm").getFile(), source.path());
     }
 
     @Test
-    public void getSourceFromResource_contextFolderUrl_locationAbsoluteUrl() throws IOException, PermissionDeniedException {
+    void getSourceFromResource_contextFolderUrl_locationAbsoluteUrl() throws IOException, PermissionDeniedException {
         final String contextPath = "resource:org/exist/source";
         final String location = "resource:org/exist/source/library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof ClassLoaderSource);
+        assertInstanceOf(ClassLoaderSource.class, source);
         assertEquals(getClass().getResource("library.xqm").getFile(), source.path());
     }
 
     @Test
-    public void getSourceFromResource_contextFolderUrl_locationRelativeUrl() throws IOException, PermissionDeniedException {
+    void getSourceFromResource_contextFolderUrl_locationRelativeUrl() throws IOException, PermissionDeniedException {
         final String contextPath = "resource:org/exist/source";
         final String location = "library.xqm";
 
-        final Source source = SourceFactory.getSource(null, contextPath, location, false);
+        final Source source = SourceFactory.getTrustedSource(null, contextPath, location, false);
 
-        assertTrue(source instanceof ClassLoaderSource);
+        assertInstanceOf(ClassLoaderSource.class, source);
         assertEquals(getClass().getResource("library.xqm").getFile(), source.path());
     }
 
     @Test
-    public void getSourceFromResource_contextFolderUrl_locationRelativeUrl_basedOnSource() throws IOException, PermissionDeniedException {
+    void getSourceFromResource_contextFolderUrl_locationRelativeUrl_basedOnSource() throws IOException, PermissionDeniedException {
         final String contextPath = "resource:org/exist/source";
         final String location = "library.xqm";
 
-        final Source mainSource = SourceFactory.getSource(null, "", contextPath, false);
-        assertTrue(mainSource instanceof ClassLoaderSource);
+        final Source mainSource = SourceFactory.getTrustedSource(null, "", contextPath, false);
+        assertInstanceOf(ClassLoaderSource.class, mainSource);
 
-        final Source relativeSource = SourceFactory.getSource(null, ((ClassLoaderSource)mainSource).getSource(), location, false);
+        final Source relativeSource = SourceFactory.getTrustedSource(null, ((ClassLoaderSource)mainSource).getSource(), location, false);
 
-        assertTrue(relativeSource instanceof ClassLoaderSource);
+        assertInstanceOf(ClassLoaderSource.class, relativeSource);
         assertEquals(getClass().getResource(location).getFile(), relativeSource.path());
     }
 
     @Test
-    public void getSourceFromXmldb_noContext() throws IOException, PermissionDeniedException {
+    void getSourceFromXmldb_noContext() throws IOException, PermissionDeniedException {
         final String contextPath = null;
         final String location = "xmldb:exist:///db/library.xqm";
 
@@ -219,15 +222,15 @@ public class SourceFactoryTest {
 
         replay(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
-        assertTrue(libSource instanceof DBSource);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
+        assertInstanceOf(DBSource.class, libSource);
         assertEquals(XmldbURI.create(location), ((DBSource)libSource).getDocumentPath());
 
         verify(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
     }
 
     @Test
-    public void getSourceFromXmldb() throws IOException, PermissionDeniedException {
+    void getSourceFromXmldb() throws IOException, PermissionDeniedException {
         final String contextPath = "xmldb:exist:///db";
         final String location = "library.xqm";
 
@@ -245,15 +248,15 @@ public class SourceFactoryTest {
 
         replay(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
-        assertTrue(libSource instanceof DBSource);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
+        assertInstanceOf(DBSource.class, libSource);
         assertEquals(XmldbURI.create(contextPath).append(location), ((DBSource)libSource).getDocumentPath());
 
         verify(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
     }
 
     @Test
-    public void getNonExistentSourceFromXmldb_noContext() throws IOException, PermissionDeniedException {
+    void getNonExistentSourceFromXmldb_noContext() throws IOException, PermissionDeniedException {
         final String contextPath = null;
         final String location = "xmldb:exist:///db/library.xqm";
 
@@ -262,14 +265,14 @@ public class SourceFactoryTest {
 
         replay(mockBroker);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
         assertNull(libSource);
 
         verify(mockBroker);
     }
 
     @Test
-    public void getNonExistentSourceFromXmldb() throws IOException, PermissionDeniedException {
+    void getNonExistentSourceFromXmldb() throws IOException, PermissionDeniedException {
         final String contextPath = "xmldb:exist:///db";
         final String location = "library.xqm";
 
@@ -278,14 +281,14 @@ public class SourceFactoryTest {
 
         replay(mockBroker);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
         assertNull(libSource);
 
         verify(mockBroker);
     }
 
     @Test
-    public void getSourceFromXmldbEmbedded_noContext() throws IOException, PermissionDeniedException {
+    void getSourceFromXmldbEmbedded_noContext() throws IOException, PermissionDeniedException {
         final String contextPath = null;
         final String location = "xmldb:exist://embedded-eXist-server/db/library.xqm";
 
@@ -303,15 +306,15 @@ public class SourceFactoryTest {
 
         replay(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
-        assertTrue(libSource instanceof DBSource);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
+        assertInstanceOf(DBSource.class, libSource);
         assertEquals(XmldbURI.create(location), ((DBSource)libSource).getDocumentPath());
 
         verify(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
     }
 
     @Test
-    public void getSourceFromXmldbEmbedded() throws IOException, PermissionDeniedException {
+    void getSourceFromXmldbEmbedded() throws IOException, PermissionDeniedException {
         final String contextPath = "xmldb:exist://embedded-eXist-server/db";
         final String location = "library.xqm";
 
@@ -329,15 +332,15 @@ public class SourceFactoryTest {
 
         replay(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
-        assertTrue(libSource instanceof DBSource);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
+        assertInstanceOf(DBSource.class, libSource);
         assertEquals(XmldbURI.create(contextPath).append(location), ((DBSource)libSource).getDocumentPath());
 
         verify(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
     }
 
     @Test
-    public void getNonExistentSourceFromXmldbEmbedded_noContext() throws IOException, PermissionDeniedException {
+    void getNonExistentSourceFromXmldbEmbedded_noContext() throws IOException, PermissionDeniedException {
         final String contextPath = null;
         final String location = "xmldb:exist://embedded-eXist-server/db/library.xqm";
 
@@ -346,14 +349,14 @@ public class SourceFactoryTest {
 
         replay(mockBroker);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
         assertNull(libSource);
 
         verify(mockBroker);
     }
 
     @Test
-    public void getNonExistentSourceFromXmldbEmbedded() throws IOException, PermissionDeniedException {
+    void getNonExistentSourceFromXmldbEmbedded() throws IOException, PermissionDeniedException {
         final String contextPath = "xmldb:exist://embedded-eXist-server/db";
         final String location = "library.xqm";
 
@@ -362,14 +365,14 @@ public class SourceFactoryTest {
 
         replay(mockBroker);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
         assertNull(libSource);
 
         verify(mockBroker);
     }
 
     @Test
-    public void getSourceFromDb() throws IOException, PermissionDeniedException {
+    void getSourceFromDb() throws IOException, PermissionDeniedException {
         final String contextPath = "/db";
         final String location = "library.xqm";
 
@@ -387,15 +390,15 @@ public class SourceFactoryTest {
 
         replay(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
-        assertTrue(libSource instanceof DBSource);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
+        assertInstanceOf(DBSource.class, libSource);
         assertEquals(XmldbURI.create(contextPath).append(location), ((DBSource)libSource).getDocumentPath());
 
         verify(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
     }
 
     @Test
-    public void getSourceFromDb_noContext() throws IOException, PermissionDeniedException {
+    void getSourceFromDb_noContext() throws IOException, PermissionDeniedException {
         final String contextPath = null;
         final String location = "/db/library.xqm";
 
@@ -413,15 +416,15 @@ public class SourceFactoryTest {
 
         replay(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
-        assertTrue(libSource instanceof DBSource);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
+        assertInstanceOf(DBSource.class, libSource);
         assertEquals(XmldbURI.create(location), ((DBSource)libSource).getDocumentPath());
 
         verify(mockBrokerPool, mockBroker, mockLockedDoc, mockBinDoc);
     }
 
     @Test
-    public void getNonExistentSourceFromDb() throws IOException, PermissionDeniedException {
+    void getNonExistentSourceFromDb() throws IOException, PermissionDeniedException {
         final String contextPath = "/db";
         final String location = "library.xqm";
 
@@ -430,14 +433,14 @@ public class SourceFactoryTest {
 
         replay(mockBroker);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
         assertNull(libSource);
 
         verify(mockBroker);
     }
 
     @Test
-    public void getNonExistentSourceFromDb_noContext() throws IOException, PermissionDeniedException {
+    void getNonExistentSourceFromDb_noContext() throws IOException, PermissionDeniedException {
         final String contextPath = null;
         final String location = "/db/library.xqm";
 
@@ -446,18 +449,18 @@ public class SourceFactoryTest {
 
         replay(mockBroker);
 
-        final Source libSource = SourceFactory.getSource(mockBroker, contextPath, location, false);
+        final Source libSource = SourceFactory.getTrustedSource(mockBroker, contextPath, location, false);
         assertNull(libSource);
 
         verify(mockBroker);
     }
 
     @Test
-    public void getSource_justFilename() throws IOException, PermissionDeniedException {
+    void getSource_justFilename() throws IOException, PermissionDeniedException {
         final String contextPath = null;
         final String location = "library.xqm";
 
-        final Source mainSource = SourceFactory.getSource(null, contextPath, location, false);
+        final Source mainSource = SourceFactory.getTrustedSource(null, contextPath, location, false);
         assertNull(mainSource);
     }
 }

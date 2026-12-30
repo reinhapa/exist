@@ -21,23 +21,20 @@
  */
 package org.exist.indexing.ngram;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.equalTo;
+import static org.xmlunit.matchers.EvaluateXPathMatcher.hasXPath;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 
 import javax.xml.transform.OutputKeys;
 
-import org.custommonkey.xmlunit.NamespaceContext;
-import org.custommonkey.xmlunit.SimpleNamespaceContext;
-import org.custommonkey.xmlunit.XMLAssert;
-import org.custommonkey.xmlunit.XMLUnit;
-import org.custommonkey.xmlunit.XpathEngine;
-import org.custommonkey.xmlunit.exceptions.XpathException;
 import org.exist.EXistException;
 import org.exist.collections.Collection;
 import org.exist.collections.CollectionConfigurationException;
@@ -52,7 +49,6 @@ import org.exist.storage.txn.TransactionManager;
 import org.exist.storage.txn.Txn;
 import org.exist.test.ExistEmbeddedServer;
 import org.exist.test.TestConstants;
-import org.exist.util.DatabaseConfigurationException;
 import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
@@ -61,14 +57,25 @@ import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.NodeValue;
 import org.exist.xquery.value.Sequence;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.w3c.dom.NodeList;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.w3c.dom.Node;
+import org.xmlunit.builder.Input;
+import org.xmlunit.matchers.HasXPathMatcher;
+import org.xmlunit.xpath.JAXPXPathEngine;
 import org.xml.sax.SAXException;
-
+import org.junit.jupiter.api.extension.RegisterExtension;
 public class MatchListenerTest {
+
+    private static final Map<String, String> NAMESPACES = Map.of(
+            "tei", "http://www.tei-c.org/ns/1.0",
+            "exist", "http://exist.sourceforge.net/NS/exist");
+    private static final JAXPXPathEngine XPATH = new JAXPXPathEngine();
+
+    static {
+        XPATH.setNamespaceContext(NAMESPACES);
+    }
 
     private static String XML = "<root>" + "   <para>some paragraph with <hi>mixed</hi> content.</para>"
         + "   <para>another paragraph with <note><hi>nested</hi> inner</note> elements.</para>"
@@ -118,7 +125,7 @@ public class MatchListenerTest {
 
 
     @Test
-    public void nestedContent() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
+    void nestedContent() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
         configureAndStore(CONF1, XML);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -129,34 +136,34 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>some paragraph with <hi>" + MATCH_START + "mixed" +
+            assertEquals("<para>some paragraph with <hi>" + MATCH_START + "mixed" +
                     MATCH_END + "</hi> content.</para>", result);
 
             seq = xquery.execute(broker, "//para[ngram:contains(., 'content')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>some paragraph with <hi>mixed</hi> " + MATCH_START + "content" +
+            assertEquals("<para>some paragraph with <hi>mixed</hi> " + MATCH_START + "content" +
                     MATCH_END + ".</para>", result);
 
             seq = xquery.execute(broker, "//para[ngram:contains(., 'nested')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>another paragraph with <note><hi>" + MATCH_START + "nested" + MATCH_END +
+            assertEquals("<para>another paragraph with <note><hi>" + MATCH_START + "nested" + MATCH_END +
                     "</hi> inner</note> elements.</para>", result);
 
             seq = xquery.execute(broker, "//para[ngram:contains(., 'content') and ngram:contains(., 'mixed')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>some paragraph with <hi>" + MATCH_START + "mixed" + MATCH_END +
+            assertEquals("<para>some paragraph with <hi>" + MATCH_START + "mixed" + MATCH_END +
                     "</hi> " + MATCH_START + "content" + MATCH_END + ".</para>", result);
         }
     }
 
     @Test
-    public void matchInParent() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
+    void matchInParent() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
         configureAndStore(CONF1, XML);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -168,12 +175,12 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             final String result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<hi>" + MATCH_START + "mixed" + MATCH_END + "</hi>", result);
+            assertEquals("<hi>" + MATCH_START + "mixed" + MATCH_END + "</hi>", result);
         }
     }
 
     @Test
-    public void matchInAncestor() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
+    void matchInAncestor() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
         configureAndStore(CONF1, XML);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -185,18 +192,18 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<note><hi>" + MATCH_START + "nested" + MATCH_END + "</hi> inner</note>", result);
+            assertEquals("<note><hi>" + MATCH_START + "nested" + MATCH_END + "</hi> inner</note>", result);
 
             seq = xquery.execute(broker, "//para[ngram:contains(., 'nested')]//hi", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<hi>" + MATCH_START + "nested" + MATCH_END + "</hi>", result);
+            assertEquals("<hi>" + MATCH_START + "nested" + MATCH_END + "</hi>", result);
         }
     }
 
     @Test
-    public void nestedIndex() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
+    void nestedIndex() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
         configureAndStore(CONF1, XML);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -208,24 +215,24 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>a third paragraph with <term>" + MATCH_START + "term" + MATCH_END + "</term>.</para>", result);
+            assertEquals("<para>a third paragraph with <term>" + MATCH_START + "term" + MATCH_END + "</term>.</para>", result);
 
             seq = xquery.execute(broker, "//term[ngram:contains(., 'term')]/..", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>a third paragraph with <term>" + MATCH_START + "term" + MATCH_END + "</term>.</para>", result);
+            assertEquals("<para>a third paragraph with <term>" + MATCH_START + "term" + MATCH_END + "</term>.</para>", result);
 
             seq = xquery.execute(broker, "//term[ngram:contains(., 'term')]/ancestor::para", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>a third paragraph with <term>" + MATCH_START + "term" + MATCH_END + "</term>.</para>", result);
+            assertEquals("<para>a third paragraph with <term>" + MATCH_START + "term" + MATCH_END + "</term>.</para>", result);
         }
     }
 
     @Test
-    public void mixedContentQueries() throws PermissionDeniedException, XPathException, SAXException, EXistException, CollectionConfigurationException, LockException, IOException {
+    void mixedContentQueries() throws PermissionDeniedException, XPathException, SAXException, EXistException, CollectionConfigurationException, LockException, IOException {
         configureAndStore(CONF1, XML);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -237,14 +244,14 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>some paragraph with <hi>" + MATCH_START + "mixed" +
+            assertEquals("<para>some paragraph with <hi>" + MATCH_START + "mixed" +
                 MATCH_END + "</hi>" + MATCH_START + " content" + MATCH_END + ".</para>", result);
 
             seq = xquery.execute(broker, "//para[ngram:contains(., 'with mixed content')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>some paragraph " + MATCH_START + "with " + MATCH_END + "<hi>" +
+            assertEquals("<para>some paragraph " + MATCH_START + "with " + MATCH_END + "<hi>" +
                 MATCH_START + "mixed" + MATCH_END + "</hi>" + MATCH_START + " content" + MATCH_END +
                 ".</para>", result);
 
@@ -252,21 +259,21 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>another paragraph " + MATCH_START + "with " + MATCH_END +
+            assertEquals("<para>another paragraph " + MATCH_START + "with " + MATCH_END +
                 "<note><hi>" + MATCH_START + "nested" + MATCH_END + "</hi> inner</note> elements.</para>", result);
 
             seq = xquery.execute(broker, "//para[ngram:contains(., 'with nested inner elements')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>another paragraph " + MATCH_START + "with " + MATCH_END +
+            assertEquals("<para>another paragraph " + MATCH_START + "with " + MATCH_END +
                 "<note><hi>" + MATCH_START + "nested" + MATCH_END + "</hi>" + MATCH_START + " inner" + MATCH_END +
                 "</note>" + MATCH_START + " elements" + MATCH_END + ".</para>", result);
         }
     }
 
     @Test
-    public void indexOnInnerElement() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
+    void indexOnInnerElement() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
         configureAndStore(CONF2, XML);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -277,20 +284,20 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>another paragraph with <note><hi>" + MATCH_START + "nested" + MATCH_END +
+            assertEquals("<para>another paragraph with <note><hi>" + MATCH_START + "nested" + MATCH_END +
                 "</hi>" + MATCH_START + " inner" + MATCH_END + "</note> elements.</para>", result);
 
             seq = xquery.execute(broker, "//note[ngram:contains(., 'nested inner')]/parent::para", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>another paragraph with <note><hi>" + MATCH_START + "nested" + MATCH_END +
+            assertEquals("<para>another paragraph with <note><hi>" + MATCH_START + "nested" + MATCH_END +
                 "</hi>" + MATCH_START + " inner" + MATCH_END + "</note> elements.</para>", result);
         }
     }
 
     @Test
-    public void doubleMatch() throws PermissionDeniedException, XPathException, SAXException, EXistException, CollectionConfigurationException, LockException, IOException {
+    void doubleMatch() throws PermissionDeniedException, XPathException, SAXException, EXistException, CollectionConfigurationException, LockException, IOException {
         configureAndStore(CONF1, XML);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -302,26 +309,26 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "double match" + MATCH_END + " " +
+            assertEquals("<para>" + MATCH_START + "double match" + MATCH_END + " " +
                 MATCH_START + "double match" + MATCH_END + "</para>", result);
 
             seq = xquery.execute(broker, "//para[ngram:contains(., 'aaa aaa')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "aaa aaa" + MATCH_END
+            assertEquals("<para>" + MATCH_START + "aaa aaa" + MATCH_END
                 + " aaa</para>", result);
 
             seq = xquery.execute(broker, "//para[ngram:ends-with(., 'aaa aaa')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>aaa " + MATCH_START + "aaa aaa" + MATCH_END + "</para>", result);
+            assertEquals("<para>aaa " + MATCH_START + "aaa aaa" + MATCH_END + "</para>", result);
         }
     }
 
     @Test
-    public void wildcardMatch() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException, XpathException {
+    void wildcardMatch() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
         configureAndStore(CONF1, XML);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -333,14 +340,13 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq, 0);
-            XMLAssert
-                .assertEquals("<para>" + MATCH_START + "double match double match" + MATCH_END + "</para>", result);
+            assertEquals("<para>" + MATCH_START + "double match double match" + MATCH_END + "</para>", result);
 
             seq = xquery.execute(broker, "//para[ngram:wildcard-contains(., 'paragraph.*content\\.')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>some " + MATCH_START + "paragraph with " + MATCH_END + "<hi>" + MATCH_START
+            assertEquals("<para>some " + MATCH_START + "paragraph with " + MATCH_END + "<hi>" + MATCH_START
                 + "mixed" + MATCH_END + "</hi>" + MATCH_START + " content." + MATCH_END
                 + "</para>", result);
 
@@ -349,15 +355,13 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>another paragra" + MATCH_START + "ph with " + MATCH_END + "<note><hi>"
+            assertEquals("<para>another paragra" + MATCH_START + "ph with " + MATCH_END + "<note><hi>"
                 + MATCH_START + "nested" + MATCH_END + "</hi>" + MATCH_START + " inner" + MATCH_END + "</note>"
                 + MATCH_START + " elements." + MATCH_END + "</para>", result);
 
-            final XpathEngine xpe = XMLUnit.newXpathEngine();
-            final NodeList matches = xpe.getMatchingNodes("//exist:match", XMLUnit.buildControlDocument(result));
             final StringBuilder m = new StringBuilder();
-            for (int i = 0; i < matches.getLength(); i++) {
-                m.append(matches.item(i).getTextContent());
+            for (final Node matchNode : XPATH.selectNodes("//exist:match", Input.fromString(result).build())) {
+                m.append(matchNode.getTextContent());
             }
             String match = m.toString();
 
@@ -368,9 +372,9 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>Where did all the " + MATCH_START + "*s go?" + MATCH_END + "</para>", result);
+            assertEquals("<para>Where did all the " + MATCH_START + "*s go?" + MATCH_END + "</para>", result);
 
-            match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+            match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
             assertMatches(wildcardQuery, match);
 
             wildcardQuery = ".est[][?]tes.";
@@ -379,37 +383,37 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "test]test" + MATCH_END + " " + MATCH_START + "test[test"
+            assertEquals("<para>" + MATCH_START + "test]test" + MATCH_END + " " + MATCH_START + "test[test"
                 + MATCH_END + " " + MATCH_START + "test?test" + MATCH_END + "</para>", result);
 
-            match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+            match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
 
             seq = xquery.execute(broker, "//para[ngram:wildcard-contains(., '^" + wildcardQuery + "')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "test]test" + MATCH_END + " test[test test?test</para>",
+            assertEquals("<para>" + MATCH_START + "test]test" + MATCH_END + " test[test test?test</para>",
                 result);
 
-            match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+            match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
 
             seq = xquery.execute(broker, "//para[ngram:wildcard-contains(., '" + wildcardQuery + "$')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>test]test test[test " + MATCH_START + "test?test" + MATCH_END + "</para>",
+            assertEquals("<para>test]test test[test " + MATCH_START + "test?test" + MATCH_END + "</para>",
                 result);
 
-            match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+            match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
 
             wildcardQuery = "^aaa.aaa$";
             seq = xquery.execute(broker, "//para[ngram:wildcard-contains(., '" + wildcardQuery + "')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "aaacaaa" + MATCH_END + "</para>", result);
+            assertEquals("<para>" + MATCH_START + "aaacaaa" + MATCH_END + "</para>", result);
 
-            match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+            match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
             assertMatches(wildcardQuery, match);
 
             wildcardQuery = ".+simple";
@@ -417,9 +421,9 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "a simple" + MATCH_END + " paragraph</para>", result);
+            assertEquals("<para>" + MATCH_START + "a simple" + MATCH_END + " paragraph</para>", result);
 
-            match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+            match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
             assertMatches(wildcardQuery, match);
 
             wildcardQuery = "a s.?i.?m.?p.?l.?e.?";
@@ -427,9 +431,9 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "a simple " + MATCH_END + "paragraph</para>", result);
+            assertEquals("<para>" + MATCH_START + "a simple " + MATCH_END + "paragraph</para>", result);
 
-            match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+            match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
             assertMatches(wildcardQuery, match);
 
             wildcardQuery = "a s.?i.?m.?p.?l.?e.?";
@@ -437,9 +441,9 @@ public class MatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq, 0);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "a simple " + MATCH_END + "paragraph</para>", result);
+            assertEquals("<para>" + MATCH_START + "a simple " + MATCH_END + "paragraph</para>", result);
 
-            match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+            match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
             assertMatches(wildcardQuery, match);
 
             wildcardQuery = "b.{3,6}c";
@@ -449,18 +453,18 @@ public class MatchListenerTest {
 
             for (int i = 0; i < 2; i++) {
                 result = queryResult2String(broker, seq, i);
-                match = xpe.evaluate("//exist:match", XMLUnit.buildControlDocument(result));
+                match = XPATH.evaluate("//exist:match", Input.fromString(result).build());
                 assertMatches(wildcardQuery, match);
             }
         }
     }
 
     private static void assertMatches(String regex, String actual) {
-        assertTrue("actual value " + actual + " does not match " + regex, actual.matches(regex));
+        assertTrue(actual.matches(regex), "actual value " + actual + " does not match " + regex);
     }
 
     @Test
-    public void smallStrings() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException, XpathException {
+    void smallStrings() throws PermissionDeniedException, IOException, LockException, CollectionConfigurationException, SAXException, EXistException, XPathException {
         configureAndStore(CONF3, XML2);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -478,14 +482,14 @@ public class MatchListenerTest {
                 assertEquals(1, seq.getItemCount());
                 final String result = queryResult2String(broker, seq, 0);
 
-                XMLAssert.assertXpathEvaluatesTo(i < 2 ? "2" : "1", "count(//exist:match)", result);
-                XMLAssert.assertXpathExists("//exist:match[text() = '" + strings[i] + "']", result);
+                assertThat(result, hasXPath("count(//exist:match)", equalTo(i < 2 ? "2" : "1")).withNamespaceContext(NAMESPACES));
+                assertThat(result, HasXPathMatcher.hasXPath("//exist:match[text() = '" + strings[i] + "']").withNamespaceContext(NAMESPACES));
             }
         }
     }
 
     @Test
-    public void constructedNodes() throws PermissionDeniedException, XPathException, SAXException, IOException, XpathException, CollectionConfigurationException, LockException, EXistException {
+    void constructedNodes() throws PermissionDeniedException, XPathException, SAXException, IOException, CollectionConfigurationException, LockException, EXistException {
         configureAndStore(CONF3, XML2);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -505,17 +509,17 @@ public class MatchListenerTest {
                 assertEquals(1, seq.getItemCount());
                 final String result = queryResult2String(broker, seq, 0);
 
-                XMLAssert.assertXpathEvaluatesTo(i < 2 ? "2" : "1", "count(//exist:match)", result);
-                XMLAssert.assertXpathExists("//exist:match[text() = '" + strings[i] + "']", result);
+                assertThat(result, hasXPath("count(//exist:match)", equalTo(i < 2 ? "2" : "1")).withNamespaceContext(NAMESPACES));
+                assertThat(result, HasXPathMatcher.hasXPath("//exist:match[text() = '" + strings[i] + "']").withNamespaceContext(NAMESPACES));
             }
         }
     }
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
-    @BeforeClass
-    public static void startDB() throws EXistException, DatabaseConfigurationException, PermissionDeniedException, IOException, TriggerException {
+    @BeforeAll
+    static void startDB() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager transact = pool.getTransactionManager();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
@@ -527,16 +531,10 @@ public class MatchListenerTest {
 
             transact.commit(transaction);
         }
-
-        final HashMap<String, String> m = new HashMap<String, String>();
-        m.put("tei", "http://www.tei-c.org/ns/1.0");
-        m.put("exist", "http://exist.sourceforge.net/NS/exist");
-        final NamespaceContext ctx = new SimpleNamespaceContext(m);
-        XMLUnit.setXpathNamespaceContext(ctx);
     }
 
-    @AfterClass
-    public static void closeDB() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterAll
+    static void closeDB() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         final TransactionManager transact = pool.getTransactionManager();
@@ -573,7 +571,7 @@ public class MatchListenerTest {
         }
     }
 
-    private String queryResult2String(DBBroker broker, Sequence seq, int index) throws SAXException, XPathException {
+    private String queryResult2String(DBBroker broker, Sequence seq, int index) throws SAXException {
         Properties props = new Properties();
         props.setProperty(OutputKeys.INDENT, "no");
         props.setProperty(EXistOutputKeys.HIGHLIGHT_MATCHES, "elements");

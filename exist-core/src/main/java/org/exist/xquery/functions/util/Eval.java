@@ -33,6 +33,7 @@
 package org.exist.xquery.functions.util;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.StringWriter;
 import java.net.MalformedURLException;
@@ -42,7 +43,7 @@ import java.util.Date;
 import java.util.Properties;
 import java.util.SimpleTimeZone;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.datatype.Duration;
 
 import org.exist.Namespaces;
@@ -53,12 +54,14 @@ import org.exist.dom.memtree.NodeImpl;
 import org.exist.dom.memtree.ReferenceNode;
 import org.exist.dom.memtree.SAXAdapter;
 import org.exist.dom.persistent.LockedDocument;
+import org.exist.security.ExternalAccess;
 import org.exist.security.PermissionDeniedException;
 import org.exist.source.DBSource;
 import org.exist.source.FileSource;
 import org.exist.source.Source;
 import org.exist.source.SourceFactory;
 import org.exist.source.StringSource;
+import org.exist.source.UrlConnections;
 import org.exist.storage.DBBroker;
 import org.exist.storage.XQueryPool;
 import org.exist.storage.lock.Lock.LockMode;
@@ -289,6 +292,8 @@ public class Eval extends BasicFunction {
         final XQuery xqueryService = evalContext.getBroker().getBrokerPool().getXQueryService();
         final XQueryContext innerContext;
         final Sequence initContextSequence;
+        // the context the code is compiled in a copy of, and which keeps the compiled code, see #execute
+        @Nullable final XQueryContext caller = contextInit == null ? evalContext : null;
         if (contextInit != null) {
             // eval-with-context: initialize a new context
             innerContext = new XQueryContext(context.getBroker().getBrokerPool());
@@ -375,7 +380,7 @@ public class Eval extends BasicFunction {
             try {
                 if (!isCalledAs(FS_EVAL_AND_SERIALIZE_NAME)) {
                     result = execute(evalContext.getBroker(), xqueryService, querySource, innerContext, exprContext,
-                            cache, null);
+                            cache, caller, null);
 
                     return result;
 
@@ -391,7 +396,7 @@ public class Eval extends BasicFunction {
                     // execute the query, XQuery prolog serialization options are collected into `xqueryOutputProperties`
                     final Properties xqueryOutputProperties = new Properties();
                     result = execute(evalContext.getBroker(), xqueryService, querySource, innerContext, exprContext,
-                            cache, xqueryOutputProperties);
+                            cache, caller, xqueryOutputProperties);
 
                     // do we need to subsequence the results?
                     if (getArgumentCount() > 2) {
@@ -432,9 +437,15 @@ public class Eval extends BasicFunction {
             }
 
         } catch (final XPathException e) {
-            try {
-                e.prependMessage("Error while evaluating expression: " + querySource.getContent() + ". ");
-            } catch (final IOException e1) {
+            if (Type.subTypeOf(expr.getType(), Type.ANY_URI)) {
+                // the caller named the query, it did not supply its text: say where it is from,
+                // not what it says, which may be something the caller cannot read otherwise
+                e.prependMessage("Error while evaluating expression from " + expr.getStringValue() + ". ");
+            } else {
+                try {
+                    e.prependMessage("Error while evaluating expression: " + querySource.getContent() + ". ");
+                } catch (final IOException e1) {
+                }
             }
 
             if (!pass) {
@@ -463,19 +474,39 @@ public class Eval extends BasicFunction {
         }
     }
 
+    /**
+     * Compiles, or reuses, and executes the code.
+     *
+     * Code compiled in a copy of the calling context uses the calling query's instances of the modules it imports,
+     * whose variables are that query's, and the calling module's namespaces and functions. So its compiled form is
+     * kept by the calling context, which belongs to one query and is only ever used by one thread at a time, rather
+     * than in the XQuery pool, from which another thread could borrow it while the calling query runs, and it is
+     * discarded with the calling query when that is recompiled. The same code called from another module is
+     * compiled again in that module's context. Code compiled in a context of its own is kept in the XQuery pool.
+     *
+     * @param caller the context the code is compiled in a copy of, or null if it has a context of its own
+     */
     private Sequence execute(final DBBroker broker, final XQuery xqueryService, final Source querySource,
             final XQueryContext innerContext, final Sequence exprContext, final boolean cache,
-            @Nullable final Properties outputProperties) throws XPathException {
+            @Nullable final XQueryContext caller, @Nullable final Properties outputProperties) throws XPathException {
 
         CompiledXQuery compiled = null;
         final XQueryPool pool = broker.getBrokerPool().getXQueryPool();
 
         try {
-            compiled = cache ? pool.borrowCompiledXQuery(broker, querySource) : null;
+            if (!cache) {
+                compiled = null;
+            } else if (caller != null) {
+                compiled = caller.borrowEvalQuery(broker, querySource);
+            } else {
+                compiled = pool.borrowCompiledXQuery(broker, querySource);
+            }
             if (compiled == null) {
                 compiled = xqueryService.compile(innerContext, querySource);
             } else {
                 compiled.getContext().updateContext(innerContext);
+                // the variables bound by this call, not those of the call that compiled the code
+                compiled.getContext().replaceGlobalVariables(innerContext);
                 compiled.getContext().prepareForReuse();
             }
 
@@ -504,7 +535,9 @@ public class Eval extends BasicFunction {
         } finally {
             if (compiled != null) {
                 compiled.getContext().runCleanupTasks();
-                if (cache) {
+                if (cache && caller != null) {
+                    caller.returnEvalQuery(querySource, compiled);
+                } else if (cache) {
                     pool.returnCompiledXQuery(querySource, compiled);
                 } else {
                     compiled.reset();
@@ -554,10 +587,17 @@ public class Eval extends BasicFunction {
         } else {
             // No. Load from file or URL
             try {
+                // outside the database: loaded on behalf of the calling user
+                ExternalAccess.check(context.getBroker(), location, ExternalAccess.Mode.READ);
+
                 //TODO: use URIs to ensure proper resolution of relative locations
                 querySource = SourceFactory.getSource(context.getBroker(), context.getModuleLoadPath(), location, true);
                 if (querySource == null) {
                     throw new XPathException(this, "source for query at " + location + " not found");
+                }
+                if (querySource instanceof FileSource fileSource) {
+                    // whatever the location looked like: what is read from the file system is checked as such
+                    ExternalAccess.check(context.getBroker(), fileSource.getPath(), ExternalAccess.Mode.READ);
                 }
             } catch (final MalformedURLException e) {
                 throw new XPathException(this, "source location for query at " + location + " should be a valid URL: " +
@@ -664,8 +704,15 @@ public class Eval extends BasicFunction {
         XMLReader xr = null;
         final XMLReaderPool parserPool = context.getBroker().getBrokerPool().getParserPool();
         try {
+            // fetched on behalf of the calling user
             final URL url = new URL(uri);
-            final InputStreamReader isr = new InputStreamReader(url.openStream(), UTF_8);
+            final InputStream is;
+            try {
+                is = UrlConnections.openStream(context.getBroker(), url);
+            } catch (final PermissionDeniedException e) {
+                throw new XPathException(this, e.getMessage());
+            }
+            final InputStreamReader isr = new InputStreamReader(is, UTF_8);
             final InputSource src = new InputSource(isr);
 
             xr = parserPool.borrowXMLReader();

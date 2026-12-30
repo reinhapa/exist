@@ -35,7 +35,7 @@ import org.exist.xquery.value.AnyURIValue;
 import org.exist.xquery.value.BinaryValue;
 import org.exist.xquery.value.Sequence;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.datatype.XMLGregorianCalendar;
 
 import java.net.URISyntaxException;
@@ -74,6 +74,10 @@ public class ModuleContext extends XQueryContext {
         setParentContext(parentContext);
 
         loadDefaults(this.configuration);
+        if (parentContext != null) {
+            // a module follows the importing context: its function items are optimized in its own context
+            setOptimizationsEnabled(parentContext.optimizationsEnabled());
+        }
     }
 
     @Override
@@ -606,6 +610,26 @@ public class ModuleContext extends XQueryContext {
     @Override
     public void registerBinaryValueInstance(final BinaryValue binaryValue) {
         parentContext.registerBinaryValueInstance(binaryValue);
+    }
+
+    @Override
+    public void destroyBinaryValue(final BinaryValue binaryValue) {
+        parentContext.destroyBinaryValue(binaryValue);
+    }
+
+    @Override
+    public void pushBinaryValueFrame() {
+        parentContext.pushBinaryValueFrame();
+    }
+
+    @Override
+    public void popBinaryValueFrame(@Nullable final Sequence escaping) {
+        parentContext.popBinaryValueFrame(escaping);
+    }
+
+    @Override
+    public void promoteBinaryValueFrame() {
+        parentContext.promoteBinaryValueFrame();
     }
 
     @Override

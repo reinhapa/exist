@@ -23,8 +23,9 @@ package org.exist.util.serializer;
 
 import java.io.IOException;
 import java.io.Writer;
+import java.text.Normalizer.Form;
 import java.util.*;
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.TransformerException;
 
@@ -48,7 +49,6 @@ public class XMLWriter implements SerializerWriter {
     
     protected final static Properties defaultProperties = new Properties();
     static {
-        defaultProperties.setProperty(EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION, "no");
         defaultProperties.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
         defaultProperties.setProperty(EXistOutputKeys.XDM_SERIALIZATION, "no");
     }
@@ -91,8 +91,9 @@ public class XMLWriter implements SerializerWriter {
      * compared to retrieving resources from the database.
      */
     private boolean xdmSerialization = false;
+    private boolean preserveCdata = true;
     private boolean xml11 = false;
-    @Nullable private java.text.Normalizer.Form normalizationForm = null;
+    private @Nullable Form normalizationForm = null;
 
     private final Deque<QName> elementName = new ArrayDeque<>();
 
@@ -103,6 +104,15 @@ public class XMLWriter implements SerializerWriter {
      */
     protected boolean shouldUseCdataSections() {
         return xdmSerialization;
+    }
+
+    /**
+     * Returns false where the output method has no CDATA sections, so that a CDATA node from a
+     * stored document is not written out as one. Subclasses (e.g. XHTMLWriter for the HTML method)
+     * can override this; the default allows them.
+     */
+    protected boolean supportsCdataSections() {
+        return true;
     }
 
     /**
@@ -166,6 +176,7 @@ public class XMLWriter implements SerializerWriter {
         }
 
         this.xdmSerialization = "yes".equals(outputProperties.getProperty(EXistOutputKeys.XDM_SERIALIZATION, "no"));
+        this.preserveCdata = !"no".equals(outputProperties.getProperty(EXistOutputKeys.PRESERVE_CDATA, "yes"));
         this.xml11 = "1.1".equals(outputProperties.getProperty(OutputKeys.VERSION));
         this.normalizationForm = parseNormalizationForm(outputProperties.getProperty("normalization-form", "none"));
     }
@@ -255,6 +266,7 @@ public class XMLWriter implements SerializerWriter {
     }
 
     public void endDocument() throws TransformerException {
+        // nothing is written at the end of a document
     }
 
     public void startElement(final String namespaceUri, final String localName, final String qname) throws TransformerException {
@@ -615,7 +627,7 @@ public class XMLWriter implements SerializerWriter {
             closeStartTag(false);
         }
 
-        if ((!xdmSerialization) || cdataSectionElements.get().contains(elementName.peek())) {
+        if ((!xdmSerialization && supportsCdataSections()) || (preserveCdata && shouldUseCdataSections()) || cdataSectionElements.get().contains(elementName.peek())) {
             try {
                 writer.write("<![CDATA[");
                 this.cdataSetionElement = true;
@@ -626,7 +638,7 @@ public class XMLWriter implements SerializerWriter {
     }
 
     public void endCdataSection() throws TransformerException {
-        if ((!xdmSerialization) || cdataSectionElements.get().contains(elementName.peek())) {
+        if ((!xdmSerialization && supportsCdataSections()) || (preserveCdata && shouldUseCdataSections()) || cdataSectionElements.get().contains(elementName.peek())) {
             try {
                 writer.write("]]>");
                 this.cdataSetionElement = false;
@@ -684,6 +696,33 @@ public class XMLWriter implements SerializerWriter {
         endDocumentType();
     }
 
+    @Override
+    public void documentType(final String name, final String publicId, final String systemId, final String internalSubset) throws TransformerException {
+        if (internalSubset == null || !writesInternalSubset()) {
+            documentType(name, publicId, systemId);
+            return;
+        }
+        startDocumentType(name, publicId, systemId);
+        try {
+            writer.write(" [");
+            writer.write(internalSubset);
+            writer.write("]");
+        } catch (final IOException ioe) {
+            throw new TransformerException(ioe.getMessage(), ioe);
+        }
+        endDocumentType();
+    }
+
+    /**
+     * Whether this writer writes the declarations of an internal subset behind the DOCTYPE. The writers of the other
+     * output methods, which have no use for them, say no.
+     *
+     * @return true if the declarations are written
+     */
+    protected boolean writesInternalSubset() {
+        return true;
+    }
+
     protected void closeStartTag(final boolean isEmpty) throws TransformerException {
         try {
             if (tagIsOpen) {
@@ -709,32 +748,29 @@ public class XMLWriter implements SerializerWriter {
         }
         declarationWritten = true;
 
-        final String omitOriginalXmlDecl = outputProperties.getProperty(EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION, "yes");
-        if (originalXmlDecl != null && "no".equals(omitOriginalXmlDecl)) {
-            // get the fields of the persisted xml declaration, but overridden with any properties from the serialization properties
-            final String version = outputProperties.getProperty(OutputKeys.VERSION, (originalXmlDecl.version != null ? originalXmlDecl.version : DEFAULT_XML_VERSION));
-            final String encoding = outputProperties.getProperty(OutputKeys.ENCODING, (originalXmlDecl.encoding != null ? originalXmlDecl.encoding : DEFAULT_XML_ENCODING));
-            @Nullable final String standaloneOrig = outputProperties.getProperty(OutputKeys.STANDALONE, originalXmlDecl.standalone);
-            // "omit" means standalone should be absent from the declaration
-            @Nullable final String standalone = (standaloneOrig != null && "omit".equalsIgnoreCase(standaloneOrig.trim())) ? null : standaloneOrig;
-
-            writeDeclaration(version, encoding, standalone);
-
-            return;
-        }
-
         final String omitXmlDecl = outputProperties.getProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
         @Nullable final String standaloneRaw = outputProperties.getProperty(OutputKeys.STANDALONE);
         // "omit" means standalone should be absent from the declaration
-        @Nullable final String standalone = (standaloneRaw != null && "omit".equalsIgnoreCase(standaloneRaw.trim())) ? null : standaloneRaw;
+        @Nullable final String standaloneParam = (standaloneRaw != null && "omit".equalsIgnoreCase(standaloneRaw.trim())) ? null : standaloneRaw;
         // Per W3C Serialization 3.1: output declaration if omit-xml-declaration is false/no/0,
         // or if standalone is explicitly set (the declaration is required to carry standalone)
-        if (isBooleanFalse(omitXmlDecl) || standalone != null) {
+        if (!isBooleanFalse(omitXmlDecl) && standaloneParam == null) {
+            return;
+        }
+
+        if (originalXmlDecl != null) {
+            // get the fields of the persisted xml declaration, but overridden with any properties from the serialization properties
+            final String version = outputProperties.getProperty(OutputKeys.VERSION, (originalXmlDecl.version != null ? originalXmlDecl.version : DEFAULT_XML_VERSION));
+            final String encoding = outputProperties.getProperty(OutputKeys.ENCODING, (originalXmlDecl.encoding != null ? originalXmlDecl.encoding : DEFAULT_XML_ENCODING));
+            @Nullable final String standalone = standaloneRaw != null ? standaloneParam : originalXmlDecl.standalone;
+
+            writeDeclaration(version, encoding, standalone);
+        } else {
             // get the fields of the declaration from the serialization properties
             final String version = outputProperties.getProperty(OutputKeys.VERSION, DEFAULT_XML_VERSION);
             final String encoding = outputProperties.getProperty(OutputKeys.ENCODING, DEFAULT_XML_ENCODING);
 
-            writeDeclaration(version, encoding, standalone);
+            writeDeclaration(version, encoding, standaloneParam);
         }
     }
 
@@ -835,7 +871,8 @@ public class XMLWriter implements SerializerWriter {
         final boolean checkSpecials = needsEscaping(inAttribute);
         char ch = 0;
         final int len = text.length();
-        int pos = 0, i;
+        int pos = 0;
+        int i;
         while(pos < len) {
             i = pos;
             while(i < len) {
@@ -957,14 +994,13 @@ public class XMLWriter implements SerializerWriter {
         writer.write(charref, 0, o);
     }
 
-    @Nullable
-    private static java.text.Normalizer.Form parseNormalizationForm(final String value) {
+    private static @Nullable Form parseNormalizationForm(final String value) {
         if (value == null) return null;
-        return switch (value.trim().toUpperCase(java.util.Locale.ROOT)) {
-            case "NFC" -> java.text.Normalizer.Form.NFC;
-            case "NFD" -> java.text.Normalizer.Form.NFD;
-            case "NFKC" -> java.text.Normalizer.Form.NFKC;
-            case "NFKD" -> java.text.Normalizer.Form.NFKD;
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
+            case "NFC" -> Form.NFC;
+            case "NFD" -> Form.NFD;
+            case "NFKC" -> Form.NFKC;
+            case "NFKD" -> Form.NFKD;
             case "NONE", "" -> null;
             default -> null;  // "fully-normalized" or unknown — treated as none
         };

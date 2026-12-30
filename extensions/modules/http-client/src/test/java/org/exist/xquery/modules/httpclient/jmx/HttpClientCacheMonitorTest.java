@@ -24,28 +24,29 @@ package org.exist.xquery.modules.httpclient.jmx;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.exist.xquery.modules.httpclient.config.HttpClientOptions;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import javax.management.MBeanServer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import javax.management.ObjectName;
 import java.lang.management.ManagementFactory;
 import java.net.http.HttpClient;
 
-import static org.junit.Assert.*;
-
 /**
  * Tests for {@link HttpClientCacheMonitor} JMX registration and attribute reporting.
  */
-public class HttpClientCacheMonitorTest {
+class HttpClientCacheMonitorTest {
 
     private MBeanServer server;
     private ObjectName name;
     private Cache<HttpClientOptions, HttpClient> cache;
 
-    @Before
-    public void setUp() throws Exception {
+    @BeforeEach
+    void setUp() throws Exception {
         server = ManagementFactory.getPlatformMBeanServer();
         name = new ObjectName(HttpClientCacheMonitor.OBJECT_NAME);
 
@@ -58,27 +59,27 @@ public class HttpClientCacheMonitorTest {
         HttpClientCacheMonitor.register(cache);
     }
 
-    @After
-    public void tearDown() throws Exception {
+    @AfterEach
+    void tearDown() throws Exception {
         if (server.isRegistered(name)) {
             server.unregisterMBean(name);
         }
     }
 
     @Test
-    public void mBeanIsRegistered() {
-        assertTrue("HttpClientCache MBean should be registered", server.isRegistered(name));
+    void mBeanIsRegistered() {
+        assertTrue(server.isRegistered(name), "HttpClientCache MBean should be registered");
     }
 
     @Test
-    public void registerAndGetIsIdempotent() {
+    void registerAndGetIsIdempotent() {
         // Second call must not throw and must not register a duplicate
         HttpClientCacheMonitor.register(cache);
         assertTrue(server.isRegistered(name));
     }
 
     @Test
-    public void cacheSizeReflectsEntries() throws Exception {
+    void cacheSizeReflectsEntries() throws Exception {
         assertEquals(0L, server.getAttribute(name, "CacheSize"));
 
         final HttpClientOptions opts = HttpClientOptions.DEFAULTS;
@@ -88,7 +89,7 @@ public class HttpClientCacheMonitorTest {
     }
 
     @Test
-    public void hitAndMissCountsAreReported() throws Exception {
+    void hitAndMissCountsAreReported() throws Exception {
         final HttpClientOptions opts = HttpClientOptions.DEFAULTS;
         cache.put(opts, HttpClient.newHttpClient());
 
@@ -102,32 +103,32 @@ public class HttpClientCacheMonitorTest {
     }
 
     @Test
-    public void hitRateIsZeroWhenNoRequests() throws Exception {
+    void hitRateIsZeroWhenNoRequests() throws Exception {
         assertEquals(0.0, (double) server.getAttribute(name, "HitRate"), 0.0001);
     }
 
     @Test
-    public void cachedClientsSummaryListsConfigurations() throws Exception {
+    void cachedClientsSummaryListsConfigurations() throws Exception {
         cache.put(new HttpClientOptions(true, 0, HttpClient.Version.HTTP_1_1, true),
                 HttpClient.newHttpClient());
         cache.put(new HttpClientOptions(false, 30, HttpClient.Version.HTTP_1_1, true),
                 HttpClient.newHttpClient());
 
         final String summary = (String) server.getAttribute(name, "CachedClientsSummary");
-        assertTrue("Summary should mention followRedirect=true", summary.contains("followRedirect=true"));
-        assertTrue("Summary should mention followRedirect=false", summary.contains("followRedirect=false"));
-        assertTrue("Summary should mention timeout=30", summary.contains("timeout=30"));
-        assertTrue("Summary should mention autoAcceptEncoding=true", summary.contains("autoAcceptEncoding=true"));
+        assertTrue(summary.contains("followRedirect=true"), "Summary should mention followRedirect=true");
+        assertTrue(summary.contains("followRedirect=false"), "Summary should mention followRedirect=false");
+        assertTrue(summary.contains("timeout=30"), "Summary should mention timeout=30");
+        assertTrue(summary.contains("autoAcceptEncoding=true"), "Summary should mention autoAcceptEncoding=true");
     }
 
     @Test
-    public void cachedClientsSummaryIsEmptyWhenCacheIsEmpty() throws Exception {
+    void cachedClientsSummaryIsEmptyWhenCacheIsEmpty() throws Exception {
         final String summary = (String) server.getAttribute(name, "CachedClientsSummary");
         assertEquals("", summary);
     }
 
     @Test
-    public void resetClearsCache() throws Exception {
+    void resetClearsCache() throws Exception {
         cache.put(HttpClientOptions.DEFAULTS, HttpClient.newHttpClient());
         assertEquals(1L, server.getAttribute(name, "CacheSize"));
 

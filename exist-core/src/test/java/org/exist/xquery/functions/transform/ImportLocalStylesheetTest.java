@@ -22,16 +22,18 @@
 package org.exist.xquery.functions.transform;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.*;
+import org.junit.jupiter.api.Disabled;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
 
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 import static com.ibm.icu.impl.Assert.fail;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Test transform:transform with an imported stylesheet from various
@@ -83,47 +85,47 @@ public class ImportLocalStylesheetTest {
         assertEquals(EXPECTED_OUTPUT, result.getResource(0).getContent());
     }
 
-    @ClassRule
+    @RegisterExtension
     public static ExistXmldbEmbeddedServer existXmldbEmbeddedServer = new ExistXmldbEmbeddedServer(true, false, true, getConfigFile());
 
     @Test
-    public void fromRegisteredImportUri() throws XMLDBException {
+    void fromRegisteredImportUri() throws XMLDBException {
         final String xquery = getQuery("http://www.functx.com/functx.xsl");
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(xquery);
         assertTransformationResult(result);
     }
 
     @Test
-    public void fromDbLocationWithoutScheme() throws XMLDBException {
+    void fromDbLocationWithoutScheme() throws XMLDBException {
         final String xquery = getQuery(XSL_DB_LOCATION);
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(xquery);
         assertTransformationResult(result);
     }
 
     @Test
-    public void fromDbLocationWithXmldbScheme() throws XMLDBException {
+    void fromDbLocationWithXmldbScheme() throws XMLDBException {
         final String xquery = getQuery("xmldb:" + XSL_DB_LOCATION);
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(xquery);
         assertTransformationResult(result);
     }
 
     @Test
-    public void fromDbLocationWithXmldbSchemeDoubleSlash() throws XMLDBException {
+    void fromDbLocationWithXmldbSchemeDoubleSlash() throws XMLDBException {
         final String xquery = getQuery("xmldb://" + XSL_DB_LOCATION);
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(xquery);
         assertTransformationResult(result);
     }
 
     @Test
-    @Ignore("xmldb:exist: single-colon URI scheme not recognized")
-    public void fromXmldbExistScheme() throws XMLDBException {
+    @Disabled("xmldb:exist: single-colon URI scheme not recognized")
+    void fromXmldbExistScheme() throws XMLDBException {
         final String xquery = getQuery("xmldb:exist:" + XSL_DB_LOCATION);
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(xquery);
         assertTransformationResult(result);
     }
 
     @Test
-    public void fromXmldbExistSchemeDoubleSlash() throws XMLDBException {
+    void fromXmldbExistSchemeDoubleSlash() throws XMLDBException {
         final String xquery = getQuery("xmldb:exist://" + XSL_DB_LOCATION);
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(xquery);
         assertTransformationResult(result);

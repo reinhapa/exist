@@ -25,6 +25,7 @@ import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 import com.evolvedbinary.j8fu.tuple.Tuple2;
@@ -35,7 +36,7 @@ import org.exist.xquery.util.ExpressionDumper;
 import org.exist.xquery.util.Messages;
 import org.exist.xquery.value.*;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import static com.evolvedbinary.j8fu.tuple.Tuple.Tuple;
 
@@ -481,6 +482,60 @@ public abstract class Function extends PathExpr {
         return steps.size();
     }
 
+    /**
+     * Overrides {@link PathExpr#replace} to also look one or more levels
+     * inside a chain of runtime type/cardinality check wrappers.
+     *
+     * <p>{@link #checkArgument} statically type-checks each argument during
+     * {@link #analyze}, and for an argument whose static type doesn't fully
+     * guarantee the declared parameter type, wraps the (already-analyzed)
+     * argument in a {@link DynamicCardinalityCheck}, then -- depending on the
+     * declared parameter type -- further in any combination of
+     * {@link DynamicNameCheck}, {@link DynamicTypeCheck},
+     * {@link FunctionTypeCheck}, {@link Atomize}, {@link AtomicToString}, or
+     * {@link UntypedValueCheck}, <em>after</em> {@code analyze()} has already
+     * fixed the argument's {@code parent} pointer. A rewrite that resolves
+     * its target's parent via {@code getParent()} (e.g.
+     * {@code Optimizer#visitFilteredExpr} attaching an
+     * {@code (#exist:optimize#)} pragma to a predicate inside
+     * {@code count($a[pred])} or {@code sum($a[pred])}) then finds this
+     * Function as the parent, but {@code oldExpr} is no longer a direct entry
+     * in {@link #steps} -- it's nested one or more wrapper levels deep now --
+     * so the inherited {@code steps.indexOf()} lookup misses and the rewrite
+     * would silently no-op. See GH-873 and GH-6759.
+     */
+    @Override
+    public void replace(final Expression oldExpr, final Expression newExpr) {
+        for (final Expression step : steps) {
+            final RewritableExpression rewritable = findRewritableWrapper(step, oldExpr);
+            if (rewritable != null) {
+                rewritable.replace(oldExpr, newExpr);
+                return;
+            }
+        }
+        super.replace(oldExpr, newExpr);
+    }
+
+    /**
+     * Descends through a chain of single-child wrapper expressions (as built
+     * by {@link #checkArgumentType}) looking for the wrapper whose immediate
+     * child is {@code oldExpr}.
+     *
+     * @return the {@link RewritableExpression} directly wrapping
+     *     {@code oldExpr}, or {@code null} if {@code node} does not lead to
+     *     it through such a chain.
+     */
+    private static RewritableExpression findRewritableWrapper(final Expression node, final Expression oldExpr) {
+        if (node instanceof PathExpr || node.getSubExpressionCount() != 1) {
+            return null;
+        }
+        final Expression child = node.getSubExpression(0);
+        if (child == oldExpr) {
+            return node instanceof final RewritableExpression rewritable ? rewritable : null;
+        }
+        return findRewritableWrapper(child, oldExpr);
+    }
+
     @Override
     public void setPrimaryAxis(final int axis) {
     }
@@ -552,7 +607,32 @@ public abstract class Function extends PathExpr {
 
     @Override
     public int getDependencies() {
-        return Dependency.CONTEXT_ITEM | Dependency.CONTEXT_SET;
+        return Dependency.CONTEXT_ITEM | Dependency.CONTEXT_SET | focusDependencies();
+    }
+
+    /**
+     * Whether a call reads the focus itself, not through its arguments: the forms that default to the context item,
+     * such as {@code fn:string()}, and {@code fn:last} and {@code fn:position}. Functions that read only the rest of
+     * the dynamic context ({@code fn:current-dateTime}, {@code fn:default-collation}, ...) do not.
+     *
+     * @return true if the call reads the focus
+     */
+    public boolean readsFocus() {
+        return isContextDependent();
+    }
+
+    /**
+     * What a call hands on about the focus: the focus it reads itself and the focus and position its arguments read.
+     * A function that overrides {@link #getDependencies()} adds this to what it reports.
+     *
+     * @return the focus bits of the call
+     */
+    protected final int focusDependencies() {
+        int deps = readsFocus() ? Dependency.CONTEXT_FOCUS : Dependency.NO_DEPENDENCY;
+        for (int i = 0; i < getArgumentCount(); i++) {
+            deps |= Dependency.focusOf(getArgument(i));
+        }
+        return deps;
     }
 
     @Override
@@ -602,6 +682,11 @@ public abstract class Function extends PathExpr {
 
         public Placeholder(final XQueryContext context) {
             super(context);
+        }
+
+        @Override
+        public int getDependencies() {
+            return Dependency.DEFAULT_DEPENDENCIES;
         }
 
         @Override
@@ -656,7 +741,7 @@ public abstract class Function extends PathExpr {
             return "Function " + qname.getStringValue() + "() is not defined in module namespace: " + uri;
         }
 
-        return String.format("""
+        return String.format(Locale.ROOT, """
             Unexpectedly received %d parameter(s) in call to function '%s()'.
             Defined function signatures are:
             %s

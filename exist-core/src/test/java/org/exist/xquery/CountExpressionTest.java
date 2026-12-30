@@ -33,17 +33,17 @@ import org.junit.jupiter.api.Test;
 import java.io.StringReader;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * @author <a href="mailto:adam@evolvedbinary.com">Adam Retter</a>
  * @author <a href="mailto:gabriele@strumenta.com">Gabriele Tomassetti</a>
  */
-public class CountExpressionTest {
+class CountExpressionTest {
 
     @Test
-    public void countTest() throws RecognitionException, XPathException, TokenStreamException, QName.IllegalQNameException {
+    void countTest() throws RecognitionException, XPathException, TokenStreamException, QName.IllegalQNameException {
         final String query = """
                 xquery version "3.1";
                 for $p in $products
@@ -79,8 +79,8 @@ public class CountExpressionTest {
         assertEquals(XQueryParser.LITERAL_count, ast.getNextSibling().getFirstChild().getNextSibling().getNextSibling().getType());
         // rank variable binding
         assertEquals(XQueryParser.VARIABLE_BINDING, ast.getNextSibling().getFirstChild().getNextSibling().getNextSibling().getFirstChild().getType());
-        assertTrue(((ForExpr)expr.getFirst()).returnExpr instanceof OrderByClause);
-        assertTrue(((OrderByClause)(((ForExpr)expr.getFirst()).returnExpr)).returnExpr instanceof CountClause);
+        assertInstanceOf(OrderByClause.class, ((ForExpr) expr.getFirst()).returnExpr);
+        assertInstanceOf(CountClause.class, ((OrderByClause) (((ForExpr) expr.getFirst()).returnExpr)).returnExpr);
         assertEquals(new QName("rank"), ((CountClause)((OrderByClause)(((ForExpr)expr.getFirst()).returnExpr)).returnExpr).varName);
     }
 }

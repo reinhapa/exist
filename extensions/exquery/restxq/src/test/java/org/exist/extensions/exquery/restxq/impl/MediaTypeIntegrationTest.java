@@ -26,8 +26,8 @@
  */
 package org.exist.extensions.exquery.restxq.impl;
 
-import org.junit.BeforeClass;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,9 +35,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
 import static java.net.HttpURLConnection.HTTP_OK;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-public class MediaTypeIntegrationTest extends AbstractClassIntegrationTest {
+class MediaTypeIntegrationTest extends AbstractClassIntegrationTest {
 
     private static String TEST_COLLECTION = "/db/restxq/media-type-integration-test";
 
@@ -92,36 +92,36 @@ public class MediaTypeIntegrationTest extends AbstractClassIntegrationTest {
             """;
     private static String XQUERY1_FILENAME = "restxq-tests1.xqm";
 
-    @BeforeClass
-    public static void storeResourceFunctions() throws IOException {
+    @BeforeAll
+    static void storeResourceFunctions() throws IOException {
         enableRestXqTrigger(TEST_COLLECTION);
         storeXquery(TEST_COLLECTION, XQUERY1_FILENAME, XQUERY1);
         assertRestXqResourceFunctionsCount(4);
     }
 
     @Test
-    public void mediaTypeJson1() throws IOException {
+    void mediaTypeJson1() throws IOException {
         assertMediaTypeResponse("/media-type-json1", "application/json",
                 "application/json;charset=utf-8",
                 "{ \"firstName\" : \"Adam\", \"lastName\" : \"Retter\" }");
     }
 
     @Test
-    public void mediaTypeJson2() throws IOException {
+    void mediaTypeJson2() throws IOException {
         assertMediaTypeResponse("/media-type-json2", "application/json",
                 "application/json;charset=utf-8",
                 "{ \"firstName\" : \"Adam\", \"lastName\" : \"Retter\" }");
     }
 
     @Test
-    public void mediaTypeXml1() throws IOException {
+    void mediaTypeXml1() throws IOException {
         assertMediaTypeResponse("/media-type-xml1", "application/xml; charset=utf-8",
                 "application/xml; charset=UTF-8",
                 "<person><firstName>Adam</firstName><lastName>Retter</lastName></person>");
     }
 
     @Test
-    public void mediaTypeXml2() throws IOException {
+    void mediaTypeXml2() throws IOException {
         assertMediaTypeResponse("/media-type-xml2", "application/xml; charset=utf-8",
                 "application/xml; charset=UTF-8",
                 "<person><firstName>Adam</firstName><lastName>Retter</lastName></person>");

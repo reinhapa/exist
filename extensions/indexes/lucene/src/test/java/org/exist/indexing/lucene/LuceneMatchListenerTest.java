@@ -21,11 +21,6 @@
  */
 package org.exist.indexing.lucene;
 
-import org.custommonkey.xmlunit.NamespaceContext;
-import org.custommonkey.xmlunit.SimpleNamespaceContext;
-import org.custommonkey.xmlunit.XMLAssert;
-import org.custommonkey.xmlunit.XMLUnit;
-import org.custommonkey.xmlunit.exceptions.XpathException;
 import org.exist.EXistException;
 import org.exist.Namespaces;
 import org.exist.TestUtils;
@@ -43,7 +38,6 @@ import org.exist.storage.txn.TransactionManager;
 import org.exist.storage.txn.Txn;
 import org.exist.test.ExistEmbeddedServer;
 import org.exist.test.TestConstants;
-import org.exist.util.DatabaseConfigurationException;
 import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
@@ -52,24 +46,28 @@ import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.NodeValue;
 import org.exist.xquery.value.Sequence;
-import org.junit.AfterClass;
-
-import static org.junit.Assert.*;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.SAXException;
 
 import javax.xml.transform.OutputKeys;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.equalTo;
+import static org.xmlunit.matchers.EvaluateXPathMatcher.hasXPath;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
-
+import org.junit.jupiter.api.extension.RegisterExtension;
 public class LuceneMatchListenerTest {
 
-    @ClassRule
+    private static final Map<String, String> NAMESPACES = Map.of(Namespaces.EXIST_NS_PREFIX, Namespaces.EXIST_NS);
+
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static String XML = """
@@ -169,7 +167,7 @@ public class LuceneMatchListenerTest {
      * &lt;create qname="a"/&gt;.
      */
     @Test
-    public void indexByQName() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
+    void indexByQName() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
 
         configureAndStore(CONF2, XML);
 
@@ -182,14 +180,14 @@ public class LuceneMatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<para>some paragraph with <hi>" + MATCH_START + "mixed" +
+            assertEquals("<para>some paragraph with <hi>" + MATCH_START + "mixed" +
                     MATCH_END + "</hi> content.</para>", result);
 
             seq = xquery.execute(broker, "//para[ft:query(., '+nested +inner +elements')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<para>another paragraph with <note><hi>" + MATCH_START + "nested" +
+            assertEquals("<para>another paragraph with <note><hi>" + MATCH_START + "nested" +
                     MATCH_END + "</hi> " + MATCH_START +
                     "inner" + MATCH_END + "</note> " + MATCH_START + "elements" + MATCH_END + ".</para>", result);
 
@@ -197,14 +195,14 @@ public class LuceneMatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<para>a third paragraph with <term>" + MATCH_START + "term" + MATCH_END +
+            assertEquals("<para>a third paragraph with <term>" + MATCH_START + "term" + MATCH_END +
                     "</term>.</para>", result);
 
             seq = xquery.execute(broker, "//para[ft:query(., '+double +match')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<para>" + MATCH_START + "double" + MATCH_END + " " +
+            assertEquals("<para>" + MATCH_START + "double" + MATCH_END + " " +
                     MATCH_START + "match" + MATCH_END + " " + MATCH_START + "double" + MATCH_END + " " +
                     MATCH_START + "match" + MATCH_END + "</para>", result);
 
@@ -215,14 +213,14 @@ public class LuceneMatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<hit><para>" + MATCH_START + "double" + MATCH_END + " " +
+            assertEquals("<hit><para>" + MATCH_START + "double" + MATCH_END + " " +
                     MATCH_START + "match" + MATCH_END + " " + MATCH_START + "double" + MATCH_END + " " +
                     MATCH_START + "match" + MATCH_END + "</para></hit>", result);
         }
     }
 
     @Test
-    public void matchInAncestor() throws EXistException, PermissionDeniedException, XPathException, SAXException, IOException, XpathException, LockException, CollectionConfigurationException {
+    void matchInAncestor() throws EXistException, PermissionDeniedException, XPathException, SAXException, IOException, LockException, CollectionConfigurationException {
         configureAndStore(CONF1, XML);
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
@@ -232,18 +230,18 @@ public class LuceneMatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq);
-            XMLAssert.assertXpathEvaluatesTo("1", "count(//exist:match)", result);
+            assertThat(result, hasXPath("count(//exist:match)", equalTo("1")).withNamespaceContext(NAMESPACES));
 
             seq = xquery.execute(broker, "//para[ft:query(., 'nested')]/note", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertXpathEvaluatesTo("1", "count(//hi/exist:match)", result);
+            assertThat(result, hasXPath("count(//hi/exist:match)", equalTo("1")).withNamespaceContext(NAMESPACES));
         }
     }
 
     @Test
-    public void matchInDescendant() throws EXistException, PermissionDeniedException, XPathException, SAXException, IOException, XpathException, LockException, CollectionConfigurationException {
+    void matchInDescendant() throws EXistException, PermissionDeniedException, XPathException, SAXException, IOException, LockException, CollectionConfigurationException {
         configureAndStore(CONF3, XML);
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
@@ -253,18 +251,18 @@ public class LuceneMatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq);
-            XMLAssert.assertXpathEvaluatesTo("1", "count(//exist:match)", result);
+            assertThat(result, hasXPath("count(//exist:match)", equalTo("1")).withNamespaceContext(NAMESPACES));
 
             seq = xquery.execute(broker, "//hi[ft:query(., 'nested')]/parent::note", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertXpathEvaluatesTo("1", "count(//hi/exist:match)", result);
+            assertThat(result, hasXPath("count(//hi/exist:match)", equalTo("1")).withNamespaceContext(NAMESPACES));
         }
     }
 
     @Test
-    public void inlineNodesWhenNotIndenting() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
+    void inlineNodesWhenNotIndenting() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
         configureAndStore(CONF4, XML1);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -275,21 +273,21 @@ public class LuceneMatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             String result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<p>Paragraphs with <s>" + MATCH_START + "mix" + MATCH_END +
+            assertEquals("<p>Paragraphs with <s>" + MATCH_START + "mix" + MATCH_END +
                     "</s><s>" + MATCH_START + "ed" + MATCH_END + "</s> content are <s>danger</s>ous.</p>", result);
 
             seq = xquery.execute(broker, "//p[ft:query(., 'ignored')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<p>A simple<note>sic</note> paragraph with <hi>highlighted</hi> text <note>and a note</note> to be " +
+            assertEquals("<p>A simple<note>sic</note> paragraph with <hi>highlighted</hi> text <note>and a note</note> to be " +
                     MATCH_START + "ignored" + MATCH_END + ".</p>", result);
 
             seq = xquery.execute(broker, "//p[ft:query(., 'highlighted')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<p>A simple<note>sic</note> paragraph with <hi>" + MATCH_START +
+            assertEquals("<p>A simple<note>sic</note> paragraph with <hi>" + MATCH_START +
                     "highlighted" + MATCH_END + "</hi> text <note>and a note</note> to be " +
                     "ignored.</p>", result);
 
@@ -297,13 +295,13 @@ public class LuceneMatchListenerTest {
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<hi>" + MATCH_START + "highlighted" + MATCH_END + "</hi>", result);
+            assertEquals("<hi>" + MATCH_START + "highlighted" + MATCH_END + "</hi>", result);
             
             seq = xquery.execute(broker, "//head[ft:query(., 'title')]", null);
             assertNotNull(seq);
             assertEquals(1, seq.getItemCount());
             result = queryResult2String(broker, seq);
-            XMLAssert.assertEquals("<head>The <b>" + MATCH_START + "title" + MATCH_END + "</b>of it</head>",
+            assertEquals("<head>The <b>" + MATCH_START + "title" + MATCH_END + "</b>of it</head>",
                     result);
         }
     }
@@ -313,7 +311,7 @@ public class LuceneMatchListenerTest {
      * to verify expectations. Does not assert.
      */
     @Test
-    public void issue4835Diagnostic() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
+    void issue4835Diagnostic() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
         final String xml = "<root><div><p>Letter</p><p>LETTER</p></div><div><p>letter</p><p>leTTer</p><div><p>LeTtEr</p></div></div></root>";
         final String conf = "<collection xmlns=\"http://exist-db.org/collection-config/1.0\"><index><lucene><text qname=\"p\"/></lucene></index></collection>";
         configureAndStore(conf, xml);
@@ -380,7 +378,7 @@ public class LuceneMatchListenerTest {
      * nodes or multiple matches in parent. Fixed by stopping scan at root boundary in LuceneMatchListener.
      */
     @Test
-    public void issue4835MultipleMatchesExpand() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
+    void issue4835MultipleMatchesExpand() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
         final String xml = "<root><div><p>Letter</p><p>LETTER</p></div><div><p>letter</p><p>leTTer</p><div><p>LeTtEr</p></div></div></root>";
         final String conf = "<collection xmlns=\"http://exist-db.org/collection-config/1.0\"><index><lucene><text qname=\"p\"/></lucene></index></collection>";
         configureAndStore(conf, xml);
@@ -395,14 +393,14 @@ public class LuceneMatchListenerTest {
                 "let $doc := doc('" + TestConstants.TEST_COLLECTION_URI + "/test_matches.xml') " +
                 "return $doc//p[ft:query(., 'letter')]", null);
             assertNotNull(hits);
-            assertEquals("Should have 5 ft:query hits", 5, hits.getItemCount());
+            assertEquals(5, hits.getItemCount(), "Should have 5 ft:query hits");
             int withMatches = 0;
             for (int i = 0; i < hits.getItemCount(); i++) {
                 if (hits.itemAt(i) instanceof NodeProxy np && np.getMatches() != null) {
                     withMatches++;
                 }
             }
-            assertEquals("All 5 hits should have matches before util:expand (withMatches=" + withMatches + ")", 5, withMatches);
+            assertEquals(5, withMatches, "All 5 hits should have matches before util:expand (withMatches=" + withMatches + ")");
 
             // Per-item exist:match counts (diagnostic)
             Sequence perItem = xquery.execute(broker,
@@ -413,7 +411,7 @@ public class LuceneMatchListenerTest {
             for (int i = 0; i < perItem.getItemCount(); i++) {
                 total += perItem.itemAt(i).toJavaObject(Integer.class).intValue();
             }
-            assertEquals("Direct p hits: all 5 should get exist:match", 5, total);
+            assertEquals(5, total, "Direct p hits: all 5 should get exist:match");
 
             // Batch
             Sequence seq = xquery.execute(broker,
@@ -422,7 +420,7 @@ public class LuceneMatchListenerTest {
                 "let $result := util:expand($hits) " +
                 "return count($result//exist:match)", null);
             assertNotNull(seq);
-            assertEquals("Direct p hits (batch)", 5, seq.itemAt(0).toJavaObject(Integer.class).intValue());
+            assertEquals(5, seq.itemAt(0).toJavaObject(Integer.class).intValue(), "Direct p hits (batch)");
 
             seq = xquery.execute(broker,
                 "let $doc := doc('" + TestConstants.TEST_COLLECTION_URI + "/test_matches.xml') " +
@@ -430,12 +428,12 @@ public class LuceneMatchListenerTest {
                 "let $result := util:expand($hits) " +
                 "return count($result//exist:match)", null);
             assertNotNull(seq);
-            assertEquals("Parent div hits: all 5 p in 3 divs should get exist:match", 5, seq.itemAt(0).toJavaObject(Integer.class).intValue());
+            assertEquals(5, seq.itemAt(0).toJavaObject(Integer.class).intValue(), "Parent div hits: all 5 p in 3 divs should get exist:match");
         }
     }
 
     @Test
-    public void inlineMatchNodesWhenIndenting() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
+    void inlineMatchNodesWhenIndenting() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
         configureAndStore(CONF5, XML2);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -475,12 +473,12 @@ public class LuceneMatchListenerTest {
                             <w>љуте</w>.</s>
                     </p>""".formatted(MATCH_START, MATCH_END);
 
-            XMLAssert.assertEquals(expected, result);
+            assertEquals(expected, result);
         }
     }
 
     @Test
-    public void inlineMatchNodesWhenIndentingWithAdditionalPredicate() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException, XpathException {
+    void inlineMatchNodesWhenIndentingWithAdditionalPredicate() throws EXistException, PermissionDeniedException, XPathException, SAXException, CollectionConfigurationException, LockException, IOException {
         configureAndStore(CONF5, XML2);
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -497,12 +495,12 @@ public class LuceneMatchListenerTest {
             assertEquals(1, seq.getItemCount());
 
             final String result = queryResult2String(broker, seq, true);
-            XMLAssert.assertXpathEvaluatesTo("1", "count(//exist:match)", result);
+            assertThat(result, hasXPath("count(//exist:match)", equalTo("1")).withNamespaceContext(NAMESPACES));
         }
     }
 
-    @BeforeClass
-    public static void startDB() throws DatabaseConfigurationException, EXistException, PermissionDeniedException, IOException, TriggerException {
+    @BeforeAll
+    static void startDB() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager transact = pool.getTransactionManager();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
@@ -514,15 +512,10 @@ public class LuceneMatchListenerTest {
 
             transact.commit(transaction);
         }
-
-        final Map<String, String> m = new HashMap<>();
-        m.put(Namespaces.EXIST_NS_PREFIX, Namespaces.EXIST_NS);
-        final NamespaceContext ctx = new SimpleNamespaceContext(m);
-        XMLUnit.setXpathNamespaceContext(ctx);
     }
 
-    @AfterClass
-    public static void closeDB() throws LockException, TriggerException, PermissionDeniedException, EXistException, IOException {
+    @AfterAll
+    static void closeDB() throws LockException, TriggerException, PermissionDeniedException, EXistException, IOException {
         TestUtils.cleanupDB();
     }
 
@@ -547,7 +540,7 @@ public class LuceneMatchListenerTest {
         return queryResult2String(broker, seq, false);
     }
 
-    private String queryResult2String(final DBBroker broker, final Sequence seq, final boolean indent) throws SAXException, XPathException {
+    private String queryResult2String(final DBBroker broker, final Sequence seq, final boolean indent) throws SAXException {
         final Properties props = new Properties();
         props.setProperty(OutputKeys.INDENT, indent ? "yes" : "no");
         props.setProperty(EXistOutputKeys.HIGHLIGHT_MATCHES, "elements");

@@ -21,6 +21,8 @@
  */
 package org.exist.http;
 
+import java.util.Locale;
+
 /**
  * Enumeration of each Parameter
  * used by the RESTServer
@@ -368,18 +370,7 @@ enum RESTServerParameter {
      *
      * The value of the parameter should be either "yes" or "no".
      */
-    Omit_Xml_Declaration,
-
-    /**
-     * Can be used in the Query String of a GET request
-     * to indicate that the original persisted XML Declaration of an XML document should not
-     * be serialized if present.
-     *
-     * Contexts: GET
-     *
-     * The value of the parameter should be either "yes" or "no".
-     */
-    Omit_Original_Xml_Declaration;
+    Omit_Xml_Declaration;
 
     /**
      * Get the parameter key that is
@@ -399,6 +390,6 @@ enum RESTServerParameter {
      * @return The parameter key, suitable for use in an XML document
      */
     public String xmlKey() {
-        return name().toLowerCase().replace('_', '-');
+        return name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 }

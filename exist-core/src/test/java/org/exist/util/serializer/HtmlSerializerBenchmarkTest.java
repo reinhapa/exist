@@ -22,15 +22,15 @@
 package org.exist.util.serializer;
 
 import org.exist.dom.QName;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import javax.xml.transform.OutputKeys;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import javax.xml.transform.TransformerException;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.Properties;
-
-import static org.junit.Assert.assertTrue;
 
 /**
  * Microbenchmark for HTML serialization that exercises the writeChars/writeCharSeq
@@ -45,7 +45,7 @@ import static org.junit.Assert.assertTrue;
  * counts only charAt-based calls — this lets us prove the algorithmic
  * improvement without having to revert the patch.
  */
-public class HtmlSerializerBenchmarkTest {
+class HtmlSerializerBenchmarkTest {
 
     private static final String LOREM =
             "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do " +
@@ -56,6 +56,7 @@ public class HtmlSerializerBenchmarkTest {
 
     private static final int PARAGRAPH_COUNT = 80;
     private static final int ITERATIONS = 200;
+    private static final int ROUNDS = 7;
 
     /**
      * Counts both bulk and per-char writes so we can verify the hot path is
@@ -126,16 +127,18 @@ public class HtmlSerializerBenchmarkTest {
     }
 
     @Test
-    public void rawTextFastPath() throws TransformerException, IOException {
+    void rawTextFastPath() throws TransformerException, IOException {
         // Compare per-char writes between an empty <script> and a <script> with
         // many '<' chars in its body. Without the raw-text fast path each '<'
         // breaks the bulk run and emits a per-char write; with the fast path
         // both runs should have identical per-char counts (the difference is
         // all in bulk string writes).
         final String script =
-                "function compare(a, b) { return a < b; }\n" +
-                "for (let i = 0; i < items.length; i++) { if (items[i] < threshold) found = true; }\n" +
-                "const html = '<div class=\"x\"><span>foo</span></div>';\n";
+                """
+                function compare(a, b) { return a < b; }
+                for (let i = 0; i < items.length; i++) { if (items[i] < threshold) found = true; }
+                const html = '<div class="x"><span>foo</span></div>';
+                """;
 
         final CountingWriter empty = serializeWithScript("");
         final CountingWriter withScript = serializeWithScript(script);
@@ -154,21 +157,21 @@ public class HtmlSerializerBenchmarkTest {
         // leaves the closing "</tag>" for endElement), but the delta must be
         // a small constant, not proportional to the number of '<' in script.
         final long perCharDelta = withScript.perCharWriteCalls - empty.perCharWriteCalls;
-        assertTrue("Script body's '<' chars should NOT trigger per-char writes; "
+        assertTrue(perCharDelta < ltInScript,
+                "Script body's '<' chars should NOT trigger per-char writes; "
                 + "empty=" + empty.perCharWriteCalls + " withScript="
                 + withScript.perCharWriteCalls + " delta=" + perCharDelta
-                + " ('<' count in script=" + ltInScript + ")",
-                perCharDelta < ltInScript);
+                + " ('<' count in script=" + ltInScript + ")");
         // And the script body characters must show up in bulk string output.
         // (Allow a small tolerance — empty/non-empty <script> differ by 1 char
         // because closeStartTag(true) writes "></script>" while non-empty
         // splits the close across two writers.write() calls.)
         final long stringCharsDelta = withScript.stringCharsWritten - empty.stringCharsWritten;
-        assertTrue("Script body should add bulk string output close to its size; "
+        assertTrue(stringCharsDelta >= script.length() - 5,
+                "Script body should add bulk string output close to its size; "
                 + "empty=" + empty.stringCharsWritten + " withScript="
                 + withScript.stringCharsWritten + " delta=" + stringCharsDelta
-                + " script.length()=" + script.length(),
-                stringCharsDelta >= script.length() - 5);
+                + " script.length()=" + script.length());
     }
 
     private CountingWriter serializeWithScript(final String script) throws TransformerException {
@@ -192,7 +195,7 @@ public class HtmlSerializerBenchmarkTest {
     }
 
     @Test
-    public void compareAgainstPerCharWriter() throws TransformerException, IOException {
+    void compareAgainstPerCharWriter() throws TransformerException, IOException {
         // Warm-up — let JIT compile the hot path
         for (int i = 0; i < 5; i++) {
             try (java.io.OutputStreamWriter w = newProductionLikeWriter()) { run(w); }
@@ -201,22 +204,21 @@ public class HtmlSerializerBenchmarkTest {
             }
         }
 
-        // Bulk path (current code)
-        long bulkStart = System.nanoTime();
-        for (int i = 0; i < ITERATIONS; i++) {
-            try (java.io.OutputStreamWriter w = newProductionLikeWriter()) { run(w); }
-        }
-        long bulkMs = (System.nanoTime() - bulkStart) / 1_000_000L;
-
-        // Per-char path: wraps the OutputStreamWriter so every char goes through
-        // OutputStreamWriter.write(int) — same path the previous writeCharSeq used.
-        long perCharStart = System.nanoTime();
-        for (int i = 0; i < ITERATIONS; i++) {
-            try (java.io.OutputStreamWriter w = newProductionLikeWriter()) {
-                run(new PerCharWriter(w));
+        // Both paths are timed in several rounds, in alternating order, and each path is judged by its
+        // fastest round: load on the machine (other tests, GC, a busy CI runner) slows a round down but
+        // never makes it faster than the code can run, so the minimum is the least disturbed measurement
+        // and no single slow round decides the outcome.
+        long bulkMs = Long.MAX_VALUE;
+        long perCharMs = Long.MAX_VALUE;
+        for (int round = 0; round < ROUNDS; round++) {
+            if (round % 2 == 0) {
+                bulkMs = Math.min(bulkMs, timeBulk());
+                perCharMs = Math.min(perCharMs, timePerChar());
+            } else {
+                perCharMs = Math.min(perCharMs, timePerChar());
+                bulkMs = Math.min(bulkMs, timeBulk());
             }
         }
-        long perCharMs = (System.nanoTime() - perCharStart) / 1_000_000L;
 
         System.out.println("[HtmlSerializerBenchmarkTest] " + ITERATIONS + " iters of "
                 + PARAGRAPH_COUNT + "-paragraph HTML doc to OutputStreamWriter(UTF-8):");
@@ -227,12 +229,12 @@ public class HtmlSerializerBenchmarkTest {
         System.out.println("[HtmlSerializerBenchmarkTest]   speedup:       "
                 + String.format("%.2fx", perCharMs * 1.0 / Math.max(1, bulkMs)));
 
-        assertTrue("Bulk path should be faster than per-char path; bulk="
-                + bulkMs + "ms perChar=" + perCharMs + "ms", bulkMs < perCharMs);
+        assertTrue(bulkMs < perCharMs, "Bulk path should be faster than per-char path; best of " + ROUNDS + " rounds: bulk="
+                + bulkMs + "ms perChar=" + perCharMs + "ms");
     }
 
     @Test
-    public void htmlSerializationHotPath() throws TransformerException, IOException {
+    void htmlSerializationHotPath() throws TransformerException, IOException {
         // Warm-up
         for (int i = 0; i < 3; i++) {
             run(new CountingWriter());
@@ -265,8 +267,31 @@ public class HtmlSerializerBenchmarkTest {
         // bulk writes (Writer.write(char[],int,int) or Writer.write(String,int,int)).
         // Special-character escapes still go through per-char writes, but those
         // are a tiny minority of output for typical HTML.
-        assertTrue("Expected >90% of chars to be flushed in bulk, but got " + bulkPct + "%",
-                bulkPct > 90.0);
+        assertTrue(bulkPct > 90.0,
+                "Expected >90% of chars to be flushed in bulk, but got " + bulkPct + "%");
+    }
+
+    /** Bulk path (current code). */
+    private long timeBulk() throws TransformerException, IOException {
+        final long start = System.nanoTime();
+        for (int i = 0; i < ITERATIONS; i++) {
+            try (java.io.OutputStreamWriter w = newProductionLikeWriter()) { run(w); }
+        }
+        return (System.nanoTime() - start) / 1_000_000L;
+    }
+
+    /**
+     * Per-char path: wraps the OutputStreamWriter so every char goes through
+     * OutputStreamWriter.write(int), the same path the previous writeCharSeq used.
+     */
+    private long timePerChar() throws TransformerException, IOException {
+        final long start = System.nanoTime();
+        for (int i = 0; i < ITERATIONS; i++) {
+            try (java.io.OutputStreamWriter w = newProductionLikeWriter()) {
+                run(new PerCharWriter(w));
+            }
+        }
+        return (System.nanoTime() - start) / 1_000_000L;
     }
 
     private void run(final Writer out) throws TransformerException {

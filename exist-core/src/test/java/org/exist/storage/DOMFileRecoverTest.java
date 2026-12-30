@@ -40,10 +40,10 @@ import org.exist.storage.txn.Txn;
 import org.exist.test.ExistEmbeddedServer;
 import org.exist.util.ReadOnlyException;
 import org.exist.xquery.TerminatedException;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Tests transaction management  and basic recovery for the DOMFile class.
@@ -53,11 +53,11 @@ import static org.junit.Assert.assertNotNull;
  */
 public class DOMFileRecoverTest {
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     @Test
-	public void add() throws EXistException, ReadOnlyException, TerminatedException, IOException, BTreeException {
+    void add() throws EXistException, ReadOnlyException, TerminatedException, IOException, BTreeException {
 		BrokerPool.FORCE_CORRUPTION = false;
 
 		final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -145,7 +145,7 @@ public class DOMFileRecoverTest {
 	}
 
     @Test
-    public void get() throws EXistException, IOException, BTreeException {
+    void get() throws EXistException, IOException, BTreeException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
         	//Recover and read the data

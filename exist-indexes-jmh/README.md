@@ -27,29 +27,55 @@ Each class has the same four `@Benchmark` methods:
 
 Shape A reads should be flat (literal vs. let-bound shouldn't differ measurably). The interesting comparison is **`shapeBForVarPredicate` vs. `shapeBForVarWhere`**: any optimizer rewrite that turns the latter into the former is the win Juri's PR is angling toward.
 
+### `LoopVariablePredicateBenchmark`
+
+The classes above load three documents, so they cannot show costs that grow with the number of documents in a step's context sequence. `LoopVariablePredicateBenchmark` stores `docCount` (100, 1000, 4000) single-`<item>` documents, with and without a range index on `id` (`indexed`), and runs `collection(...)/item[id = $key]` and related shapes ([#6619](https://github.com/eXist-db/exist/issues/6619)):
+
+| Benchmark | Form |
+|---|---|
+| `predicateLiteral` | `for $i in 1 to 10 return $items[id = 'literal']` |
+| `predicateOuterVar` | `let $key := 'literal' return for $i in 1 to 10 return $items[id = $key]` |
+| `predicateLoopVar` | `for $key in $KEYS return $items[id = $key]` &mdash; the shape of #6619 |
+| `predicateLoopVarUnoptimized` | the same with `declare option exist:optimize 'enable=no'`, as a reference |
+| `whereNavigating` | `for $item in $items where $item/id = 'literal'` &mdash; evaluated in a single step |
+| `whereVariableAsKey` | `for $q in //q where $items[id = $q]` &mdash; must be evaluated per item ([#2204](https://github.com/eXist-db/exist/issues/2204)) |
+
+All `predicate*` benchmarks should scale linearly with `docCount` and stay close to `predicateLoopVarUnoptimized` (or below it, with `indexed=true`).
+
+### `LetBoundSourceLuceneBenchmark` -- [GH-873](https://github.com/eXist-db/exist/issues/873)
+
+A separate regression from the four classes above: there, the let/for-bound variable is the `ft:query`/`ngram:contains`/`range:eq` **argument** (a search term). Here, the let-bound variable is the FilteredExpression's **source** -- `let $a := //SPEECH return $a[ft:query(., ...)]` vs. the direct `//SPEECH[ft:query(., ...)]` -- and the regression scales with corpus size (`corpusCopies` parameterises the corpus: hamlet.xml stored repeatedly under distinct names), not FLWOR iteration count.
+
+| Shape | Form | Status |
+|---|---|---|
+| `shapeDirect` | `//SPEECH[ft:query(LINE, 'Denmark')]` | baseline |
+| `shapeLetBoundSource` | `let $a := X return $a[ft:query(LINE, 'Denmark')]` | fixed -- should track `shapeDirect` |
+| `shapeLetBoundSourceAbbreviated` | `outer//$a[ft:query(LINE, 'Denmark')]` (abbreviated FilteredExpression, see DSLASH rule in XQueryTree.g) | fixed -- should track `shapeDirect` |
+| `shapeLetBoundSourceExtraPredicate` | `let $a := X return $a[ft:query(...)][SPEAKER = 'HAMLET']` | **still broken** -- see class Javadoc; two bracket groups on a non-`LocationStep` source parse as nested `FilteredExpression`s, which isn't `RewritableExpression`, so the inner (Optimizable-bearing) one can never get its own pragma. Pre-existing, independent of the GH-873 fix. |
+
 ## Running
 
 Build the module. The `package` phase runs `maven-shade-plugin` to produce a fat uber-jar (`target/exist-indexes-jmh-${version}-benchmarks.jar`) with `org.openjdk.jmh.Main` as its entry point and `META-INF/services` entries merged via `ServicesResourceTransformer`. The `install` step also puts a fresh `exist-core` into the local Maven repo so the benchmark picks up your branch's code:
 
 ```bash
 JAVA_HOME=/path/to/java-21 \
-  mvn install -pl exist-indexes-jmh -am -DskipTests \
+  mvn install -Pperf-tests -pl exist-indexes-jmh -am -DskipTests \
   -Ddependency-check.skip=true -Ddocker=false
 ```
 
 Then run via `exec-maven-plugin`. The default `benchmark.args` runs `NgramWhereClauseBenchmark` with JMH's `GCProfiler` enabled:
 
 ```bash
-mvn exec:exec -pl exist-indexes-jmh
+mvn exec:exec -Pperf-tests -pl exist-indexes-jmh
 ```
 
 Override `benchmark.args` with `-D` to pass anything `org.openjdk.jmh.Main` accepts:
 
-- `mvn exec:exec -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark -wi 1 -i 2 -f 1"` — quick smoke check (~1 minute)
-- `mvn exec:exec -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark -wi 5 -i 10 -f 3 -prof gc"` — publishable numbers, GC profile
-- `mvn exec:exec -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark -prof stack"` — sampler stack profile (one benchmark at a time)
-- `mvn exec:exec -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark -rf json -rff target/result.json"` — machine-readable output
-- `mvn exec:exec -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark.shapeA.*"` — filter by regex
+- `mvn exec:exec -Pperf-tests -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark -wi 1 -i 2 -f 1"` — quick smoke check (~1 minute)
+- `mvn exec:exec -Pperf-tests -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark -wi 5 -i 10 -f 3 -prof gc"` — publishable numbers, GC profile
+- `mvn exec:exec -Pperf-tests -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark -prof stack"` — sampler stack profile (one benchmark at a time)
+- `mvn exec:exec -Pperf-tests -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark -rf json -rff target/result.json"` — machine-readable output
+- `mvn exec:exec -Pperf-tests -pl exist-indexes-jmh -Dbenchmark.args="NgramWhereClauseBenchmark.shapeA.*"` — filter by regex
 
 Or invoke the uber-jar directly with `java -jar` (no Maven required once it's built):
 
@@ -146,8 +172,8 @@ exist-indexes-jmh/
     │   ├── RangeFieldEqWhereClauseBenchmark.java
     │   ├── LuceneWhereClauseBenchmark.java
     │   └── GeneralComparisonWhereClauseBenchmark.java
-    ├── xslt/
-    │   └── conf-jmh.xslt                         (transforms indexes-integration-tests conf.xml: adds plain range index module)
+    ├── resources-filtered/
+    │   └── conf-fixture.xsl                       (generates conf.xml from canonical, with lucene/ngram/range registered)
     └── resources/
         └── org/exist/indexing/jmh/
             ├── hamlet.xml                        (vendored from exist-samples/.../shakespeare/)
@@ -156,7 +182,7 @@ exist-indexes-jmh/
             └── collection.xconf                  (ngram + range + range field + lucene)
 ```
 
-`conf.xml` is generated at build time by `xml-maven-plugin` from `extensions/indexes/indexes-integration-tests/src/test/resources-filtered/conf.xml` plus the XSLT in `src/main/xslt/conf-jmh.xslt`. Mirroring the `exist-docker` pattern keeps the conf in sync with upstream rather than vendored as a literal copy.
+`conf.xml` is generated at build time by `xml-maven-plugin` from canonical (`exist-distribution/src/main/config/conf.xml`) via `src/main/resources-filtered/conf-fixture.xsl` — the same `schema/generate-conf-fixture.xsl` mechanism used by ~35 other test fixtures across the repo (and by `exist-core-jmh`), rather than a bespoke transform of another module's own fixture input.
 
 ## Continuous tracking
 

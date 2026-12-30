@@ -30,8 +30,11 @@ import java.net.URL;
 import com.evolvedbinary.j8fu.function.ConsumerE;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.exist.security.PermissionDeniedException;
+import org.exist.source.UrlConnections;
 import org.exist.storage.serializers.Serializer;
 import org.exist.validation.internal.node.NodeInputStream;
+import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.Expression;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.XQueryContext;
@@ -51,12 +54,14 @@ public class EXIUtils {
                 // anyURI provided
                 String url = item.getStringValue();
 
-                // Fix URL
-                if (url.startsWith("/")) {
-                    url = "xmldb:exist://" + url;
-                }
+                url = XmldbURI.embeddedServerUrl(url);
 
-                return URI.create(url).toURL().openStream();
+                // fetched on behalf of the calling user
+                try {
+                    return UrlConnections.openStream(context.getBroker(), URI.create(url).toURL());
+                } catch (final PermissionDeniedException e) {
+                    throw new XPathException(expression, e.getMessage());
+                }
             case Type.ELEMENT:
             case Type.DOCUMENT:
                 LOG.debug("Streaming element or document node");

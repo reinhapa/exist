@@ -186,11 +186,7 @@ public class FunId extends Function {
 
 	private void getId(NodeSet result, DocumentSet docs, String id) throws XPathException {
 		final NodeSet attribs = context.getBroker().getValueIndex().find(context.getWatchDog(), Comparison.EQ, docs, null, -1, null, new StringValue(this, id, Type.ID));
-		NodeProxy p;
-		for (final NodeProxy n : attribs) {
-			p = new NodeProxy(n.getExpression(), n.getOwnerDocument(), n.getNodeId().getParentId(), Node.ELEMENT_NODE);
-			result.add(p);
-		}
+		IdMatches.addFirstElementOfEachDocument(result, attribs);
 	}
 
     private void getId(Sequence result, Sequence seq, String id) throws XPathException {
@@ -209,10 +205,17 @@ public class FunId extends Function {
         }
     }
 
+    /**
+     * Reports the context item, as every built-in function does, even when no argument reads it. A predicate that
+     * returns nodes and does not report the context item runs once for its whole context and maps each result back
+     * to a context node by its context; the elements fn:id finds through the ID index carry none, so
+     * {@code $notes[id('k', .)]} failed on stored nodes (#7112). Until a predicate asks whether an expression
+     * navigates from its context, fn:id is evaluated per item.
+     *
+     * @return the context item and context set, and the focus its arguments read
+     */
     @Override
     public int getDependencies() {
-        // fn:id can operate on the entire context sequence at once - unless the
-        // argument depends on the context item
-        return getArgument(0).getDependencies();
+        return Dependency.CONTEXT_ITEM | Dependency.CONTEXT_SET | focusDependencies();
     }
 }

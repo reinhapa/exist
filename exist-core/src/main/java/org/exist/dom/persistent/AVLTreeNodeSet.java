@@ -26,7 +26,7 @@ import org.exist.xquery.value.Item;
 import org.exist.xquery.value.SequenceIterator;
 import org.exist.xquery.value.Type;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
@@ -101,6 +101,21 @@ public class AVLTreeNodeSet extends AbstractNodeSet {
     @Override
     public NodeProxy get(final int pos) {
         return (NodeProxy) itemAt(pos);
+    }
+
+    /**
+     * Puts a node in the set, in place of the one equal to it if there is one.
+     *
+     * @param proxy the node
+     */
+    final void put(final NodeProxy proxy) {
+        final Node n = searchData(root, proxy);
+        if (n == null) {
+            add(proxy);
+        } else {
+            n.setData(proxy);
+            setHasChanged();
+        }
     }
 
     @Override

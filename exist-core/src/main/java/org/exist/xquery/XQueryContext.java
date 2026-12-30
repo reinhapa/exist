@@ -29,6 +29,7 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.Charset;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -37,8 +38,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.datatype.DatatypeConfigurationException;
 import javax.xml.datatype.DatatypeFactory;
 import javax.xml.datatype.Duration;
@@ -75,6 +78,7 @@ import org.exist.numbering.NodeId;
 import org.exist.repo.ExistRepository;
 import org.exist.security.AuthenticationException;
 import org.exist.security.Permission;
+import org.exist.security.ExternalAccess;
 import org.exist.security.PermissionDeniedException;
 import org.exist.security.Subject;
 import org.exist.source.*;
@@ -82,6 +86,7 @@ import org.exist.stax.ExtendedXMLStreamReader;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.DBBroker;
 import org.exist.storage.UpdateListener;
+import org.exist.storage.XQueryPool;
 import org.exist.storage.lock.Lock.LockMode;
 import org.exist.storage.lock.LockedDocumentMap;
 import org.exist.storage.txn.Txn;
@@ -127,6 +132,9 @@ public class XQueryContext implements BinaryValueManager, Context {
     public static final String XQUERY_BACKWARD_COMPATIBLE_ATTRIBUTE = "backwardCompatible";
     public static final String XQUERY_RAISE_ERROR_ON_FAILED_RETRIEVAL_ATTRIBUTE = "raise-error-on-failed-retrieval";
     public static final String ENFORCE_INDEX_USE_ATTRIBUTE = "enforce-index-use";
+    public static final String RESOLVE_NAMESPACE_AS_URL_ATTRIBUTE = "resolve-namespace-as-url";
+    public static final String URL_CONNECT_TIMEOUT_ATTRIBUTE = "url-connect-timeout";
+    public static final String URL_READ_TIMEOUT_ATTRIBUTE = "url-read-timeout";
 
     //TODO : move elsewhere ?
     public static final String BUILT_IN_MODULE_URI_ATTRIBUTE = "uri";
@@ -136,15 +144,22 @@ public class XQueryContext implements BinaryValueManager, Context {
     public static final String PROPERTY_XQUERY_BACKWARD_COMPATIBLE = "xquery.backwardCompatible";
     public static final String PROPERTY_ENABLE_QUERY_REWRITING = "xquery.enable-query-rewriting";
     public static final String PROPERTY_XQUERY_RAISE_ERROR_ON_FAILED_RETRIEVAL = "xquery.raise-error-on-failed-retrieval";
-    public static final boolean XQUERY_RAISE_ERROR_ON_FAILED_RETRIEVAL_DEFAULT = false;
+    public static final boolean XQUERY_RAISE_ERROR_ON_FAILED_RETRIEVAL_DEFAULT = true;
     public static final String PROPERTY_ENFORCE_INDEX_USE = "xquery.enforce-index-use";
+    public static final String PROPERTY_RESOLVE_NAMESPACE_AS_URL = "xquery.resolve-namespace-as-url";
+    public static final boolean RESOLVE_NAMESPACE_AS_URL_DEFAULT = false;
+    public static final String PROPERTY_URL_CONNECT_TIMEOUT = "xquery.url-connect-timeout";
+    public static final String PROPERTY_URL_READ_TIMEOUT = "xquery.url-read-timeout";
 
     //TODO : move elsewhere ?
     public static final String PROPERTY_BUILT_IN_MODULES = "xquery.modules";
     public static final String PROPERTY_STATIC_MODULE_MAP = "xquery.modules.static";
     public static final String PROPERTY_MODULE_PARAMETERS = "xquery.modules.parameters";
+    public static final String PROPERTY_MODULE_REGISTRATIONS = "xquery.modules.registrations";
 
     public static final String JAVA_URI_START = "java:";
+
+    private static final Pattern URI_SCHEME = Pattern.compile("([A-Za-z][A-Za-z0-9+.-]*):");
     //private static final String XMLDB_URI_START = "xmldb:exist://";
 
     private static final String TEMP_STORE_ERROR = "Error occurred while storing temporary data";
@@ -206,11 +221,41 @@ public class XQueryContext implements BinaryValueManager, Context {
     // The current size of the variable stack
     private int variableStackSize = 0;
 
+    /** Initial capacity of {@link #binaryValueFrameStarts}, grown on demand. */
+    private static final int INITIAL_BINARY_VALUE_FRAMES = 8;
+
+    /**
+     * The {@link BinaryValue}s registered during query execution, in registration order.
+     *
+     * <p>The list is divided into frames by {@link #binaryValueFrameStarts}. A value belongs to
+     * the innermost frame open when it was registered, and is released when that frame is left -
+     * never by a frame which merely received it. This is what stops a called function from
+     * closing its caller's value.</p>
+     */
+    private @Nullable List<BinaryValue> binaryValueInstances;
+
+    /**
+     * The index into {@link #binaryValueInstances} at which each open frame starts, innermost last.
+     *
+     * <p>Allocated lazily with {@link #binaryValueInstances}: until a query registers a binary
+     * value there is nothing to own, so {@link #pushBinaryValueFrame()} only counts. Frames
+     * already open at that point start at index 0, which is where registration begins - hence
+     * the zero-filled array.</p>
+     */
+    private @Nullable int[] binaryValueFrameStarts;
+
+    /** The number of open frames, counted whether or not any binary value has been registered. */
+    private int binaryValueFrameDepth;
+
     // Unresolved references to user defined functions
     private final Deque<FunctionCall> forwardReferences = new ArrayDeque<>();
 
     // Inline functions using closures need to be cleared after execution
     private final Deque<UserDefinedFunction> closures = new ArrayDeque<>();
+
+    // Expressions holding state that a function call populated, see CallScopedState
+    private final List<CallScopedState> callScopedStates = new ArrayList<>();
+    private final Set<CallScopedState> callScopedStateSet = Collections.newSetFromMap(new IdentityHashMap<>());
 
     // List of options declared for this query at compile time - i.e. declare option
     private List<Option> staticOptions = null;
@@ -398,6 +443,12 @@ public class XQueryContext implements BinaryValueManager, Context {
 
     private boolean isShared = false;
 
+    /**
+     * Code that {@code util:eval} compiled in a copy of this context, kept for reuse by calls from this context, in
+     * least recently used order.
+     */
+    @Nullable private Map<Source, CompiledXQuery> evalQueries = null;
+
     private Source source = null;
 
     /**
@@ -444,7 +495,7 @@ public class XQueryContext implements BinaryValueManager, Context {
 
     private final Map<QName, DecimalFormat> staticDecimalFormats = hashMap(Tuple(UNNAMED_DECIMAL_FORMAT, DecimalFormat.UNNAMED));
 
-    // Only used for testing, e.g. {@link org.exist.test.runner.XQueryTestRunner}.
+    // Only used for testing, e.g. {@code org.exist.test.runner.XQueryTestRunner}.
     private Optional<ExistRepository> testRepository = Optional.empty();
 
     /**
@@ -562,7 +613,7 @@ public class XQueryContext implements BinaryValueManager, Context {
 
     /**
      * Set the EXPath repository used for testing,
-     * only should be called from {@link org.exist.test.runner.XQueryTestRunner}.
+     * only should be called from {@code org.exist.test.runner.XQueryTestRunner}.
      *
      * @param testRepository the EXPath repository to use for test execution.
      */
@@ -623,7 +674,7 @@ public class XQueryContext implements BinaryValueManager, Context {
                 // fallback to load the source from the filesystem
                 src = new FileSource(resolved, false);
             } else {
-                final String sourceCollection = ((DBSource)src).getDocumentPath().getCollectionPath();
+                final String sourceCollection = ((DBSource) src).getDocumentPath().getCollectionPath();
                 if (".".equals(moduleLoadPath)) {
                     // module is a string passed to the xquery context, has therefore no location of its own
                     location = sourceCollection;
@@ -699,6 +750,82 @@ public class XQueryContext implements BinaryValueManager, Context {
         return this;
     }
 
+    /**
+     * Takes the compiled form of code that {@code util:eval} compiled in a copy of this context, and which this
+     * context keeps for reuse, if it is still valid and the caller may use it. See
+     * {@link #returnEvalQuery(Source, CompiledXQuery)}.
+     *
+     * This query may run as another user than the one the code was compiled for, so the gates of the XQuery pool
+     * apply: EXECUTE on the code, checked before the kept code is touched, and READ on every module it imports
+     * ({@link XQueryPool#callerMayUseModulesOf(DBBroker, CompiledXQuery)}). Code the caller may not use is left
+     * in place, and the caller compiles the code itself, failing as it would if nothing were kept.
+     *
+     * @param broker the broker of the caller
+     * @param source the code
+     * @return the compiled code, or null if this context keeps none, it is no longer valid, or the caller may not
+     *     read a module it imports
+     * @throws PermissionDeniedException if the caller may not execute the code
+     */
+    public @Nullable CompiledXQuery borrowEvalQuery(final DBBroker broker, final Source source)
+            throws PermissionDeniedException {
+        if (evalQueries == null) {
+            return null;
+        }
+        if (source instanceof DBSource dbSource) {
+            dbSource.validate(Permission.EXECUTE);
+        }
+        final CompiledXQuery compiled = evalQueries.get(source);
+        if (compiled == null) {
+            return null;
+        }
+        if (source.isValid() == Source.Validity.INVALID || !compiled.isValid()) {
+            evalQueries.remove(source);
+            return null;
+        }
+        if (!XQueryPool.callerMayUseModulesOf(broker, compiled)) {
+            return null;
+        }
+        evalQueries.remove(source);
+        return compiled;
+    }
+
+    /**
+     * Keeps the compiled form of code that {@code util:eval} compiled in a copy of this context, for reuse by calls
+     * from this context. Such code uses this query's instances of the modules it imports, and this module's
+     * namespaces and functions, so it must only be used by calls from this context, which belongs to one query that
+     * is only ever used by one thread at a time; it is discarded with this query. At most the query pool's
+     * {@code eval-cache-size} codes are kept per context (see
+     * {@link org.exist.storage.XQueryPool#getEvalCacheSize()}), the least recently used being discarded first.
+     *
+     * @param source the code
+     * @param compiled its compiled form
+     */
+    public void returnEvalQuery(final Source source, final CompiledXQuery compiled) {
+        if (evalQueries == null) {
+            final int maxEvalQueries = getBroker().getBrokerPool().getXQueryPool().getEvalCacheSize();
+            if (maxEvalQueries <= 0) {
+                return;
+            }
+            evalQueries = new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(final Map.Entry<Source, CompiledXQuery> eldest) {
+                    return size() > maxEvalQueries;
+                }
+            };
+        }
+        evalQueries.put(source, compiled);
+    }
+
+    /**
+     * Gets the number of compiled codes this context keeps for {@code util:eval}, see
+     * {@link #returnEvalQuery(Source, CompiledXQuery)}.
+     *
+     * @return the number of compiled codes kept, 0 if none
+     */
+    public int getEvalQueryCount() {
+        return evalQueries == null ? 0 : evalQueries.size();
+    }
+
     @Override
     public XQueryContext copyContext() {
         final XQueryContext ctx = new XQueryContext(this);
@@ -726,6 +853,16 @@ public class XQueryContext implements BinaryValueManager, Context {
         this.db = from.db;
         this.configuration = from.configuration;
         this.httpContext = from.httpContext;
+    }
+
+    /**
+     * Replaces the global variables of this context with those of another context. Used when a compiled query is
+     * reused, so that it sees the variables its new caller bound and not those of an earlier call.
+     *
+     * @param from the context whose global variables this context takes over
+     */
+    public void replaceGlobalVariables(final XQueryContext from) {
+        this.globalVariables = new Object2ObjectRBTreeMap<>(from.globalVariables);
     }
 
     protected void copyFields(final XQueryContext ctx) {
@@ -883,7 +1020,7 @@ public class XQueryContext implements BinaryValueManager, Context {
                     "Namespace URI '" + uri + "' must be bound to the 'xml' prefix");
         }
 
-        final String nonNullPrefix = prefix == null ?  "" : prefix;
+        final String nonNullPrefix = prefix == null ? "" : prefix;
         final String nonNullUri = uri == null ? "" : uri;
 
         //This prefix was not bound
@@ -1380,8 +1517,15 @@ public class XQueryContext implements BinaryValueManager, Context {
             return null;
         }
 
-        final QuadFunctionE<DBBroker, Txn, String, Charset, Reader, XPathException> textResourceSupplier
+        QuadFunctionE<DBBroker, Txn, String, Charset, Reader, XPathException> textResourceSupplier
                 = dynamicTextResources.get(Tuple(uri, charset));
+        if (textResourceSupplier == null) {
+            textResourceSupplier = dynamicTextResources.entrySet().stream()
+                    .filter(entry -> entry.getKey()._1.equals(uri))
+                    .map(Map.Entry::getValue)
+                    .findAny()
+                    .orElse(null);
+        }
         if (textResourceSupplier == null) {
             return null;
         }
@@ -1543,9 +1687,16 @@ public class XQueryContext implements BinaryValueManager, Context {
             localVariableLookup.clear();
         }
 
+        // a reused context starts a fresh execution, with no scope open
+        binaryValueFrameDepth = 0;
+
         // clear inline functions using closures
         closures.forEach(func -> func.setClosureVariables(null));
         closures.clear();
+
+        // release what function calls left behind, including calls of function items no
+        // expression of the query tree leads to
+        releaseCallScopedState(0);
 
         fragmentStack = new ArrayDeque<>();
         callStack.clear();
@@ -1581,9 +1732,28 @@ public class XQueryContext implements BinaryValueManager, Context {
 
         attributes.clear();
 
+        // In-scope namespaces declared outside an element constructor -- by attribute namespace
+        // fixup, or by a caller configuring the context before execution -- land in these top-level
+        // maps. On a pooled context they would otherwise survive into whichever execution next
+        // borrows it, where the fixup would trust them (#6704).
+        //
+        // Only when globals are not kept: compilation also resets, with keepGlobals, when the
+        // optimizer rewrites the tree and the query is analyzed again, and namespaces the caller
+        // declared before compiling must still resolve then.
+        //
+        // Fresh maps rather than clear(): updateContext() shares these by reference with
+        // util:eval's inner context, and resetting that must not empty the outer query's bindings
+        // mid-evaluation.
+        if (!keepGlobals) {
+            inScopeNamespaces = new HashMap<>();
+            inScopePrefixes = new HashMap<>();
+            inheritedInScopeNamespaces = new HashMap<>();
+            inheritedInScopePrefixes = new HashMap<>();
+        }
+
         clearUpdateListeners();
 
-        profiler.reset();
+        profiler.endQuery();
 
         if (!keepGlobals) {
             httpContext = null;
@@ -1846,7 +2016,7 @@ public class XQueryContext implements BinaryValueManager, Context {
     Module initBuiltInModule(final String namespaceURI, final String moduleClassName) {
         try {
             // lookup the class
-			final ClassLoader existClassLoader;
+            final ClassLoader existClassLoader;
             if (getBroker() != null) {
                 existClassLoader = getBroker().getBrokerPool().getClassLoader();
             } else {
@@ -1874,7 +2044,7 @@ public class XQueryContext implements BinaryValueManager, Context {
     }
 
     private @Nullable Module instantiateModule(final String namespaceURI, final Class<Module> moduleClass,
-                                               final Map<String, Map<String, List<? extends Object>>> moduleParameters) {
+                                               @Nullable final Map<String, Map<String, List<? extends Object>>> moduleParameters) {
         try {
             final Constructor<Module> constructor = XQueryContext.getModuleConstructor(moduleClass);
 
@@ -1885,7 +2055,8 @@ public class XQueryContext implements BinaryValueManager, Context {
 
             final Module module;
             if (constructor.getParameterCount() == 1) {
-                module = constructor.newInstance(moduleParameters.get(namespaceURI));
+                // a configuration built without conf.xml may have no module parameters at all
+                module = constructor.newInstance(moduleParameters != null ? moduleParameters.get(namespaceURI) : null);
             } else {
                 // attempt for a constructor that takes 0 arguments
                 module = constructor.newInstance();
@@ -1930,7 +2101,7 @@ public class XQueryContext implements BinaryValueManager, Context {
     private static BiFunction<String, Module[], Module[]> addToMapValueArray(final Module module) {
         return (namespaceURI, modules) -> {
             if (modules == null) {
-                return new Module[]{ module };
+                return new Module[]{module};
             }
 
             // check if the module is already present
@@ -1970,7 +2141,7 @@ public class XQueryContext implements BinaryValueManager, Context {
         final FunctionId functionKey = signature.getFunctionId();
         if (declaredFunctions.containsKey(functionKey)) {
             throw new XPathException(function, ErrorCodes.XQST0034,
-                    "Function " +  signature.getName().toURIQualifiedName() + '#' + signature.getArgumentCount()
+                    "Function " + signature.getName().toURIQualifiedName() + '#' + signature.getArgumentCount()
                             + " is already defined.");
         }
 
@@ -2589,6 +2760,7 @@ public class XQueryContext implements BinaryValueManager, Context {
             contextStack.push(lastVar);
         }
         variableStackSize++;
+        pushBinaryValueFrame();
         return lastVar;
     }
 
@@ -2606,10 +2778,18 @@ public class XQueryContext implements BinaryValueManager, Context {
      * REVERSE-of-declaration order so that names with multiple bindings in the
      * popped scope settle on the still-visible binding, not on a popped one.
      *
+     * <p>Any {@link BinaryValue} created within the scope being left is released here, unless it
+     * is reachable from {@code resultSeq} and so escapes to the enclosing scope. When
+     * {@code resultSeq} is null the escape set is unknown, so nothing is released and the values
+     * are handed to the enclosing scope instead - deferring release to the end of the query is
+     * recoverable, closing a value the query still needs is not.</p>
+     *
      * @param var       only clear variables after this variable, or null
      * @param resultSeq the result sequence
      */
     public void popLocalVariables(@Nullable final LocalVariable var, @Nullable final Sequence resultSeq) {
+        leaveBinaryValueScope(resultSeq);
+
         for (LocalVariable cursor = lastVar; cursor != null && cursor != var; cursor = cursor.before) {
             if (localVariableLookup.get(cursor.getQName()) == cursor) {
                 if (cursor.prevSameName != null) {
@@ -2642,6 +2822,20 @@ public class XQueryContext implements BinaryValueManager, Context {
     }
 
     /**
+     * Leave the binary value frame belonging to a local variable scope.
+     *
+     * @param resultSeq the sequence the scope returns, or null when it is not known - in which case
+     *     the frame promotes rather than releases
+     */
+    private void leaveBinaryValueScope(@Nullable final Sequence resultSeq) {
+        if (resultSeq != null) {
+            popBinaryValueFrame(resultSeq);
+        } else {
+            promoteBinaryValueFrame();
+        }
+    }
+
+    /**
      * Register a inline function using closure variables so it can be cleared
      * after query execution.
      *
@@ -2649,6 +2843,42 @@ public class XQueryContext implements BinaryValueManager, Context {
      */
     void pushClosure(final UserDefinedFunction func) {
         closures.add(func);
+    }
+
+    /**
+     * Marks the start of a function call, for {@link #releaseCallScopedState(int)}.
+     *
+     * @return the mark to release to when the call is finished
+     */
+    public int markCallScopedState() {
+        return getRootContext().callScopedStates.size();
+    }
+
+    /**
+     * Registers an expression that populated state the current function call has to release.
+     *
+     * @param state the expression; registering it again before it is released does nothing
+     */
+    public void registerCallScopedState(final CallScopedState state) {
+        final XQueryContext root = getRootContext();
+        if (root.callScopedStateSet.add(state)) {
+            root.callScopedStates.add(state);
+        }
+    }
+
+    /**
+     * Releases the state registered since a mark, latest first.
+     *
+     * @param mark a mark from {@link #markCallScopedState()}
+     */
+    public void releaseCallScopedState(final int mark) {
+        final XQueryContext root = getRootContext();
+        final List<CallScopedState> states = root.callScopedStates;
+        for (int i = states.size() - 1; i >= mark; i--) {
+            final CallScopedState state = states.remove(i);
+            root.callScopedStateSet.remove(state);
+            state.releaseCallState();
+        }
     }
 
     @Override
@@ -2707,7 +2937,7 @@ public class XQueryContext implements BinaryValueManager, Context {
             if (isEmpty(locationHints) && namespaceURI != null) {
                 final Module module = resolveInEXPathRepository(namespaceURI, prefix);
                 if (module != null) {
-                    modules = new Module[]{ module };
+                    modules = new Module[]{module};
                 }
             }
 
@@ -2717,11 +2947,19 @@ public class XQueryContext implements BinaryValueManager, Context {
                     // check if there's a static mapping in the configuration
                     final String moduleLocation = getModuleLocation(namespaceURI);
                     if (moduleLocation != null) {
-                        locationHints = new AnyURIValue[]{ new AnyURIValue(moduleLocation) };
+                        locationHints = new AnyURIValue[]{new AnyURIValue(moduleLocation)};
                     }
 
                     if (isEmpty(locationHints)) {
-                        locationHints = new AnyURIValue[] { new AnyURIValue(namespaceURI) };
+                        if (isNetworkLocation(namespaceURI) && !resolveNamespaceAsUrl()) {
+                            // fail locally: fetching the namespace URI would block on a remote host while holding a broker
+                            throw moduleLoadException("Cannot find module for namespace '" + namespaceURI
+                                    + "': no location hint was given, it is not in the EXPath repository and it is not"
+                                    + " statically mapped. Resolving a namespace URI over the network is disabled,"
+                                    + " set " + RESOLVE_NAMESPACE_AS_URL_ATTRIBUTE + "=\"yes\" on <xquery> in conf.xml to enable it.",
+                                    namespaceURI);
+                        }
+                        locationHints = new AnyURIValue[]{new AnyURIValue(namespaceURI)};
                     }
                 }
 
@@ -2753,12 +2991,103 @@ public class XQueryContext implements BinaryValueManager, Context {
         return modules;
     }
 
+    private boolean resolveNamespaceAsUrl() {
+        return (Boolean) getConfiguration().getProperty(PROPERTY_RESOLVE_NAMESPACE_AS_URL, RESOLVE_NAMESPACE_AS_URL_DEFAULT);
+    }
+
+    /**
+     * Would resolving the URI as a module location need network I/O?
+     *
+     * @param uri the URI
+     *
+     * @return true for an http, https or ftp URI, also when it is wrapped in a jar URI
+     */
+    static boolean isNetworkLocation(final String uri) {
+        final Matcher matcher = URI_SCHEME.matcher(uri);
+        if (!matcher.lookingAt()) {
+            // no scheme, e.g. a relative or absolute path
+            return false;
+        }
+        return switch (matcher.group(1).toLowerCase(Locale.ROOT)) {
+            case "http", "https", "ftp" -> true;
+            case "jar" -> isNetworkLocation(uri.substring(matcher.end()));
+            default -> false;
+        };
+    }
+
+    /**
+     * May a query import the Java module of this class by naming the class in a location hint?
+     *
+     * Only a module which the configuration has registered and not disabled, see
+     * {@link #PROPERTY_BUILT_IN_MODULES}, or one which an installed package provides for the namespace.
+     * A context without a configuration has no administrator who could have disabled anything.
+     *
+     * @param namespaceURI the namespace of the import, or null if the query does not name one
+     * @param className the name of the class in the location hint
+     *
+     * @return true if the class may be loaded
+     */
+    /**
+     * Is there a class of this name at all? It is looked up, not initialized.
+     *
+     * @param className the name of the class
+     *
+     * @return true if the class loader of the database finds the class
+     */
+    private boolean isOnClassPath(final String className) {
+        final ClassLoader classLoader = getBroker() != null
+                ? getBroker().getBrokerPool().getClassLoader()
+                : Thread.currentThread().getContextClassLoader();
+        try {
+            Class.forName(className, false, classLoader);
+            return true;
+        } catch (final ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean isEnabledJavaModule(@Nullable final String namespaceURI, final String className) {
+        final Configuration config = getConfiguration();
+        if (config == null) {
+            return true;
+        }
+
+        final Map<String, Class<Module>> enabledModules =
+                (Map<String, Class<Module>>) config.getProperty(PROPERTY_BUILT_IN_MODULES);
+        if (enabledModules != null) {
+            for (final Class<Module> moduleClass : enabledModules.values()) {
+                if (moduleClass.getName().equals(className)) {
+                    return true;
+                }
+            }
+        }
+
+        if (namespaceURI != null) {
+            final Optional<ExistRepository> repo = getRepository();
+            return repo.isPresent() && className.equals(repo.get().getJavaModuleClassName(namespaceURI));
+        }
+        return false;
+    }
+
     protected @Nullable Module importModuleFromLocation(final String namespaceURI, @Nullable final String prefix, final AnyURIValue locationHint) throws XPathException {
         String location = locationHint.toString();
 
         // is it a Java module?
         if (location.startsWith(JAVA_URI_START)) {
             location = location.substring(JAVA_URI_START.length());
+            // The hint is text of the query: it may only name a module the administrator has enabled, or
+            // one of an installed package. Otherwise removing or disabling a module in conf.xml would
+            // take nothing away from a user who knows the name of its class.
+            if (!isEnabledJavaModule(namespaceURI, location)) {
+                if (!isOnClassPath(location)) {
+                    // as for an enabled module whose class is missing: there is nothing to import
+                    LOG.warn("module class {} not found. Skipping...", location);
+                    return null;
+                }
+                throw moduleLoadException("The Java module '" + location + "' is not enabled: it is neither"
+                        + " registered and enabled in conf.xml nor provided by an installed package.", location);
+            }
             return loadBuiltInModule(namespaceURI, location);
         }
 
@@ -2812,6 +3141,8 @@ public class XQueryContext implements BinaryValueManager, Context {
                 contextPath = moduleLoadPath;
             }
 
+            // on behalf of the user who runs the query, also when the importing module is itself a
+            // file on the server: a module outside the database is imported for a dba only
             moduleSource = SourceFactory.getSource(getBroker(), contextPath, location, true);
             if (moduleSource == null) {
                 throw moduleLoadException("Source for module '" + namespaceURI + "' " +
@@ -3149,6 +3480,16 @@ public class XQueryContext implements BinaryValueManager, Context {
         return enableOptimizer;
     }
 
+    /**
+     * Switches the optimizer on or off for this context, as <code>declare option exist:optimize "enable=no"</code>
+     * does for a query.
+     *
+     * @param enabled true to optimize the query compiled in this context
+     */
+    public void setOptimizationsEnabled(final boolean enabled) {
+        this.enableOptimizer = enabled;
+    }
+
     @Override
     public void addOption(final String name, final String value) throws XPathException {
         if (staticOptions == null) {
@@ -3255,12 +3596,17 @@ public class XQueryContext implements BinaryValueManager, Context {
 
         final String sanitizedContents = StringValue.trimWhitespace(contents);
 
-        return switch(qname.getLocalPart()) {
-            case Optimize.OPTIMIZE_PRAGMA_LOCAL_NAME -> new Optimize(rootExpression, this, qname, sanitizedContents, true);
-            case TimePragma.TIME_PRAGMA_LOCAL_NAME, TimePragma.DEPRECATED_TIMER_PRAGMA_LOCAL_NAME -> new TimePragma(rootExpression, qname, sanitizedContents);
-            case ProfilePragma.PROFILING_PRAGMA_LOCAL_NAME -> new ProfilePragma(rootExpression, qname, sanitizedContents);
-            case ForceIndexUse.FORCE_INDEX_USE_PRAGMA_LOCAL_NAME -> new ForceIndexUse(rootExpression, qname, sanitizedContents);
-            case NoIndexPragma.NO_INDEX_PRAGMA_LOCAL_NAME -> new NoIndexPragma(rootExpression, qname, sanitizedContents);
+        return switch (qname.getLocalPart()) {
+            case Optimize.OPTIMIZE_PRAGMA_LOCAL_NAME ->
+                    new Optimize(rootExpression, this, qname, sanitizedContents, true);
+            case TimePragma.TIME_PRAGMA_LOCAL_NAME, TimePragma.DEPRECATED_TIMER_PRAGMA_LOCAL_NAME ->
+                    new TimePragma(rootExpression, qname, sanitizedContents);
+            case ProfilePragma.PROFILING_PRAGMA_LOCAL_NAME ->
+                    new ProfilePragma(rootExpression, qname, sanitizedContents);
+            case ForceIndexUse.FORCE_INDEX_USE_PRAGMA_LOCAL_NAME ->
+                    new ForceIndexUse(rootExpression, qname, sanitizedContents);
+            case NoIndexPragma.NO_INDEX_PRAGMA_LOCAL_NAME ->
+                    new NoIndexPragma(rootExpression, qname, sanitizedContents);
             default -> null;
         };
     }
@@ -3313,7 +3659,7 @@ public class XQueryContext implements BinaryValueManager, Context {
 
         // Switch: raiseErrorOnFailedRetrieval
         this.raiseErrorOnFailedRetrieval =
-                config.getProperty(PROPERTY_XQUERY_RAISE_ERROR_ON_FAILED_RETRIEVAL, Boolean.FALSE);
+                config.getProperty(PROPERTY_XQUERY_RAISE_ERROR_ON_FAILED_RETRIEVAL, XQUERY_RAISE_ERROR_ON_FAILED_RETRIEVAL_DEFAULT);
 
         // Get map of built-in modules
         final Map<String, Class<Module>> builtInModules =
@@ -3409,6 +3755,15 @@ public class XQueryContext implements BinaryValueManager, Context {
         updateListener.addListener(listener);
     }
 
+    /**
+     * Gets the number of update listeners expressions registered with this context in the current query.
+     *
+     * @return the number of registered update listeners, 0 if none
+     */
+    int getUpdateListenerCount() {
+        return updateListener == null ? 0 : updateListener.listeners.get().size();
+    }
+
     protected void clearUpdateListeners() {
         if (updateListener != null) {
             final DBBroker broker = getBroker();
@@ -3471,13 +3826,17 @@ public class XQueryContext implements BinaryValueManager, Context {
 
                     // Load and parse the XML document
                     final java.io.InputStream is;
-                    if ("file".equals(resolvedUri.getScheme())) {
-                        is = new java.io.FileInputStream(new java.io.File(resolvedUri));
+                    // read on behalf of the user who runs the query
+                    if (ExternalAccess.SCHEME_FILE.equalsIgnoreCase(resolvedUri.getScheme())) {
+                        ExternalAccess.check(getBroker(), resolvedUri, ExternalAccess.Mode.READ);
+                        is = Files.newInputStream(Path.of(resolvedUri));
                     } else if (resolvedUri.getScheme() == null) {
                         // Bare path — try as file
-                        is = new java.io.FileInputStream(resolvedUri.getPath());
+                        final Path file = Path.of(resolvedUri.getPath());
+                        ExternalAccess.check(getBroker(), file, ExternalAccess.Mode.READ);
+                        is = Files.newInputStream(file);
                     } else {
-                        is = resolvedUri.toURL().openStream();
+                        is = UrlConnections.openStream(getBroker(), resolvedUri.toURL());
                     }
 
                     try (is) {
@@ -3548,53 +3907,87 @@ public class XQueryContext implements BinaryValueManager, Context {
         return isVarDeclared(Debuggee.SESSION);
     }
 
-    private Deque<BinaryValue> binaryValueInstances;
+    @Override
+    public void pushBinaryValueFrame() {
+        if (binaryValueFrameStarts != null) {
+            recordBinaryValueFrameStart();
+        }
+        binaryValueFrameDepth++;
+    }
 
-    void enterEnclosedExpr() {
-        if (binaryValueInstances == null) {
+    private void recordBinaryValueFrameStart() {
+        if (binaryValueFrameDepth == binaryValueFrameStarts.length) {
+            binaryValueFrameStarts = Arrays.copyOf(binaryValueFrameStarts, binaryValueFrameDepth * 2);
+        }
+        binaryValueFrameStarts[binaryValueFrameDepth] = binaryValueInstances.size();
+    }
+
+    @Override
+    public void popBinaryValueFrame(@Nullable final Sequence escaping) {
+        final int start = leaveBinaryValueFrame();
+        if (start < 0) {
             return;
         }
-        final Iterator<BinaryValue> it = binaryValueInstances.descendingIterator();
-        while (it.hasNext()) {
-            it.next().incrementSharedReferences();
+
+        // release in the reverse of the order the values were registered in
+        for (int i = binaryValueInstances.size() - 1; i >= start; i--) {
+            final BinaryValue binaryValue = binaryValueInstances.get(i);
+
+            if (escaping != null && (escaping == binaryValue || escaping.containsReference(binaryValue))) {
+                // the value escapes this frame, so it now belongs to the enclosing one
+                continue;
+            }
+
+            try {
+                binaryValue.close();
+            } catch (final IOException e) {
+                LOG.warn("Unable to close binary value on leaving scope: {}", e.getMessage(), e);
+            }
+            binaryValueInstances.remove(i);
         }
     }
 
-    void exitEnclosedExpr() {
-        if (binaryValueInstances == null) {
-            return;
-        }
-        final Iterator<BinaryValue> it = binaryValueInstances.iterator();
-        final List<BinaryValue> destroyable = new ArrayList<>();
-        while (it.hasNext()) {
-            try {
-                final BinaryValue bv = it.next();
-                bv.close(); // really just decrements a reference
-                if (bv.isClosed()) {
-                    destroyable.add(bv);
-                }
-            } catch (final IOException e) {
-                LOG.warn("Unable to close binary reference on exiting enclosed expression: {}", e.getMessage(), e);
-            }
+    @Override
+    public void promoteBinaryValueFrame() {
+        // everything the frame owns is handed to the enclosing frame; nothing is closed
+        leaveBinaryValueFrame();
+    }
+
+    /**
+     * Leave the innermost frame.
+     *
+     * @return the index into {@link #binaryValueInstances} at which the frame started,
+     *     or -1 if it holds nothing to release
+     */
+    private int leaveBinaryValueFrame() {
+        if (binaryValueFrameDepth == 0) {
+            // an unbalanced pop: the values stay in the pre-frame region and are released
+            // by the BinaryValueCleanupTask at the end of the query
+            return -1;
         }
 
-        // eagerly cleanup those BinaryValues that are not used outside the EnclosedExpr (to release memory)
-        for (final BinaryValue bvd : destroyable) {
-            binaryValueInstances.remove(bvd);
+        binaryValueFrameDepth--;
+
+        if (binaryValueFrameStarts == null) {
+            // no binary value has ever been registered with this context
+            return -1;
         }
+
+        return Math.min(binaryValueFrameStarts[binaryValueFrameDepth], binaryValueInstances.size());
     }
 
     @Override
     public void registerBinaryValueInstance(final BinaryValue binaryValue) {
         if (binaryValueInstances == null) {
-            binaryValueInstances = new ArrayDeque<>();
+            binaryValueInstances = new ArrayList<>();
+            binaryValueFrameStarts = new int[Math.max(binaryValueFrameDepth, INITIAL_BINARY_VALUE_FRAMES)];
         }
 
         if (cleanupTasks.isEmpty() || cleanupTasks.stream().noneMatch(ct -> ct instanceof BinaryValueCleanupTask)) {
             cleanupTasks.add(new BinaryValueCleanupTask());
         }
 
-        binaryValueInstances.push(binaryValue);
+        binaryValueInstances.add(binaryValue);
     }
 
     /**
@@ -3608,21 +4001,23 @@ public class XQueryContext implements BinaryValueManager, Context {
             if (context.binaryValueInstances == null) {
                 return;
             }
-            final List<BinaryValue> removable = new ArrayList<>();
-            for (final BinaryValue bv : context.binaryValueInstances) {
+
+            // release in the reverse of the order the values were registered in
+            for (int i = context.binaryValueInstances.size() - 1; i >= 0; i--) {
+                final BinaryValue bv = context.binaryValueInstances.get(i);
                 try {
                     if (predicate.test(bv)) {
                         bv.close();
-                        removable.add(bv);
+                        context.binaryValueInstances.remove(i);
                     }
                 } catch (final IOException e) {
                     LOG.error("Unable to close binary value: {}", e.getMessage(), e);
                 }
             }
 
-            for (final BinaryValue bv : removable) {
-                context.binaryValueInstances.remove(bv);
-            }
+            // any frame still open when the query ends is void; whatever it held has either
+            // been released above or was spared by the predicate, and belongs to no frame now
+            context.binaryValueFrameDepth = 0;
         }
     }
 
@@ -3631,9 +4026,31 @@ public class XQueryContext implements BinaryValueManager, Context {
         return (String) getConfiguration().getProperty(Configuration.BINARY_CACHE_CLASS_PROPERTY);
     }
 
+    @Override
     public void destroyBinaryValue(final BinaryValue value) {
-        if (binaryValueInstances != null) {
-            binaryValueInstances.remove(value);
+        if (binaryValueInstances == null) {
+            return;
+        }
+
+        // by identity: two distinct binary values can compare equal
+        int idx = -1;
+        for (int i = binaryValueInstances.size() - 1; i >= 0; i--) {
+            if (binaryValueInstances.get(i) == value) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx == -1) {
+            return;
+        }
+
+        binaryValueInstances.remove(idx);
+
+        // frames starting after the removed value shift down with it
+        for (int frame = 0; frame < binaryValueFrameDepth; frame++) {
+            if (binaryValueFrameStarts[frame] > idx) {
+                binaryValueFrameStarts[frame]--;
+            }
         }
     }
 
@@ -3830,7 +4247,7 @@ public class XQueryContext implements BinaryValueManager, Context {
 
         sb.append("dynamicTextResources: {");
         if (dynamicTextResources != null) {
-            for (final Map.Entry<Tuple2<String, Charset>,  QuadFunctionE<DBBroker, Txn, String, Charset, Reader, XPathException>> entry : dynamicTextResources.entrySet()) {
+            for (final Map.Entry<Tuple2<String, Charset>, QuadFunctionE<DBBroker, Txn, String, Charset, Reader, XPathException>> entry : dynamicTextResources.entrySet()) {
                 sb.append(entry.getKey()).append("-> ").append(entry.getValue());
             }
         }

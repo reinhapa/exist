@@ -21,14 +21,19 @@
  */
 package org.exist.xquery;
 
+import java.util.stream.Stream;
 import org.exist.test.ExistWebServer;
 import org.exist.xmldb.EXistXPathQueryService;
 import org.exist.xmldb.EXistXQueryService;
 import org.exist.xmldb.XmldbURI;
-import org.junit.*;
-import org.junit.rules.TemporaryFolder;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -45,41 +50,42 @@ import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.OutputKeys;
+import java.io.File;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.custommonkey.xmlunit.XMLAssert.assertXMLEqual;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-
-@RunWith(Parameterized.class)
+import static org.exist.test.XmlStringDiffMatcher.hasSimilarXml;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+@ParameterizedClass(name = "{0}")
+@MethodSource("data")
 public class XPathQueryTest {
 
-    @ClassRule
-    public static final TemporaryFolder tempFolder = new TemporaryFolder();
+    @TempDir
+    Path tempFolder;
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer = new ExistWebServer(true, true, true, true);
     private static final String PORT_PLACEHOLDER = "${PORT}";
 
-    @Parameterized.Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        return Arrays.asList(new Object[][] {
-                { "local", XmldbURI.LOCAL_DB },
-                { "remote", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc" +  XmldbURI.ROOT_COLLECTION}
-        });
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("local", XmldbURI.LOCAL_DB),
+            Arguments.of("remote", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc" +  XmldbURI.ROOT_COLLECTION)
+        );
     }
-
-    @Parameterized.Parameter
+    @Parameter(0)
     public String apiName;
-
-    @Parameterized.Parameter(value = 1)
+    @Parameter(1)
     public String baseUri;
 
     private final String getBaseUri() {
@@ -89,7 +95,7 @@ public class XPathQueryTest {
     private final static String nested =
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
             + "<test><c></c><b><c><b></b></c></b><b></b><c></c></test>";
-    
+
     private final static String numbers =
             "<test>"
             + "<item id='1' type='alphanum'><price>5.6</price><stock>22</stock></item>"
@@ -97,7 +103,7 @@ public class XPathQueryTest {
             + "<item id='3'><price>18.4</price><stock>5</stock></item>"
             + "<item id='4'><price>65.54</price><stock>16</stock></item>"
             + "</test>";
-    
+
     private final static String numbers2 =
             "<test xmlns=\"http://numbers.org\">"
             + "<item id='1' type='alphanum'><price>5.6</price><stock>22</stock></item>"
@@ -105,7 +111,7 @@ public class XPathQueryTest {
             + "<item id='3'><price>18.4</price><stock>5</stock></item>"
             + "<item id='4'><price>65.54</price><stock>16</stock></item>"
             + "</test>";
-    
+
     private final static String namespaces =
             "<test xmlns='http://www.foo.com'>"
             + "  <section>"
@@ -113,21 +119,21 @@ public class XPathQueryTest {
             + "      <c:comment xmlns:c='http://www.other.com'>This is my comment</c:comment>"
             + "  </section>"
             + "</test>";
-    
+
     private final static String strings =
             "<test>"
             + "<string>Hello World!</string>"
             + "<string value='Hello World!'/>"
             + "<string>Hello</string>"
             + "</test>";
-    
+
     private final static String nested2 =
             "<RootElement>" +
             "<ChildA>" +
             "<ChildB id=\"2\"/>" +
             "</ChildA>" +
             "</RootElement>";
-    
+
     private final static String nested3 =
             "<test>" +
             "   <a>" +
@@ -140,7 +146,7 @@ public class XPathQueryTest {
             "       </a>" +
             "   </a>" +
             "</test>";
-    
+
     private final static String siblings =
             "<!-- 1 --><!-- 2 -->" +
             "<test>" +
@@ -194,16 +200,16 @@ public class XPathQueryTest {
             "<!ATTLIST b id ID #IMPLIED>" +
             "<!ATTLIST c xml:id ID #IMPLIED>]>" +
             ids_content;
-    
+
     private final static String date =
             "<timestamp date=\"2006-04-29+02:00\"/>";
-    
+
     private final static String quotes =
             "<test><title>&quot;Hello&quot;</title></test>";
-    
+
     private final static String ws =
             "<test><parent xml:space=\"preserve\"><text> </text><text xml:space=\"default\"> </text></parent></test>";
-    
+
     private final static String self =
             "<test-self><a>Hello</a><b>World!</b></test-self>";
 
@@ -220,18 +226,18 @@ public class XPathQueryTest {
             <elem3>val2</elem3>
          </elem2>
         </elem1>""";
-    
+
     // Added by Geoff Shuetrim (geoff@galexy.net) to highlight problems with XPath queries of elements called 'xpointer'.
     private final static String xpointerElementName =
             "<test><xpointer/></test>";
 
     private final static String cdata_content = "Hello there \"Bob?\"";
     private final static String cdata_xml = "<elem1><![CDATA[" + cdata_content + "]]></elem1>";
-    
+
     private Collection testCollection;
-    
-    @Before
-    public void setUp() throws Exception {
+
+    @BeforeEach
+    void setUp() throws ReflectiveOperationException, XMLDBException {
         // initialize driver
         Class<?> cl = Class.forName("org.exist.xmldb.DatabaseImpl");
         Database database = (Database) cl.getDeclaredConstructor().newInstance();
@@ -250,8 +256,9 @@ public class XPathQueryTest {
         assertNotNull(testCollection);
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void childWildcards() throws XMLDBException {
+    void childWildcards() throws XMLDBException, ReflectiveOperationException {
         final String docName = "testChildWildcards.xml";
         final XQueryService service =
             storeXMLStringAndGetQueryService(docName, "<test xmlns=\"http://test\"/>");
@@ -270,7 +277,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void pathExpression() throws XMLDBException {
+    void pathExpression() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("numbers.xml", numbers);
 
@@ -281,7 +288,7 @@ public class XPathQueryTest {
         } catch (XMLDBException e) {
             message = e.getMessage();
         }
-        assertTrue("Exception wanted: " + message, message.indexOf("XPTY0019") > -1);
+        assertTrue(message.indexOf("XPTY0019") > -1, "Exception wanted: " + message);
 
         //Undefined context sequence
         message = "";
@@ -290,7 +297,7 @@ public class XPathQueryTest {
         } catch (XMLDBException e) {
             message = e.getMessage();
         }
-        assertTrue("Exception wanted: " + message, message.indexOf("XPDY0002") > -1);
+        assertTrue(message.indexOf("XPDY0002") > -1, "Exception wanted: " + message);
 
         message = "";
         try {
@@ -300,7 +307,7 @@ public class XPathQueryTest {
             message = e.getMessage();
         }
         //No effective boolean value for such a kind of sequence !
-        assertTrue("Exception wanted: " + message, message.indexOf("FORG0006") >-1);
+        assertTrue(message.indexOf("FORG0006") >-1, "Exception wanted: " + message);
 
         queryAndAssert(service, "let $a := ('a', 'b', 'c') return $a[2 to 2]", 1, null);
         queryAndAssert(service, "let $a := ('a', 'b', 'c') return $a[(2 to 2)]", 1, null);
@@ -318,7 +325,7 @@ public class XPathQueryTest {
 
     /** test simple queries involving attributes */
     @Test
-    public void attributes() throws XMLDBException {
+    void attributes() throws XMLDBException, ReflectiveOperationException {
         final String testDocument = "numbers.xml";
 
         final XQueryService service = storeXMLStringAndGetQueryService(
@@ -326,117 +333,117 @@ public class XPathQueryTest {
 
         String query = "/test/item[ @id='1' ]";
         ResourceSet result = service.queryResource(testDocument, query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
 
         XMLResource resource = (XMLResource)result.getResource(0);
         Node node = resource.getContentAsDOM();
         if (node.getNodeType() == Node.DOCUMENT_NODE)
             node = node.getFirstChild();
-        assertEquals("XPath: " + query, "item", node.getNodeName());
+        assertEquals("item", node.getNodeName(), "XPath: " + query);
 
         query = "/test/item [ @type='alphanum' ]";
         result = service.queryResource(testDocument, query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
     }
 
     @Test
-    public void starAxis() throws XMLDBException {
+    void starAxis() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("numbers.xml", numbers);
 
         ResourceSet result = service.queryResource("numbers.xml", "/*/item");
-        assertEquals("XPath: /*/item", 4, result.getSize());
+        assertEquals(4, result.getSize(), "XPath: /*/item");
 
         result = service.queryResource("numbers.xml", "/test/*");
-        assertEquals("XPath: /test/*", 4, result.getSize());
+        assertEquals(4, result.getSize(), "XPath: /test/*");
 
         result = service.queryResource("numbers.xml", "/test/descendant-or-self::*");
-        assertEquals("XPath: /test/descendant-or-self::*", 13, result.getSize());
+        assertEquals(13, result.getSize(), "XPath: /test/descendant-or-self::*");
 
         result = service.queryResource("numbers.xml", "/*/*");
         //Strange !!! Should be 8
-        assertEquals("XPath: /*/*", 4, result.getSize());
+        assertEquals(4, result.getSize(), "XPath: /*/*");
     }
 
     @Test
-    public void starAxisConstraints() throws XMLDBException {
+    void starAxisConstraints() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("namespaces.xml", namespaces);
         service.setNamespace("t", "http://www.foo.com");
 
         String query = "// t:title/text() [ . != 'aaaa' ]";
         ResourceSet result = service.queryResource( "namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize() );
+        assertEquals(1, result.getSize(), "XPath: " + query );
 
         query = "/t:test/*:section[contains(., 'comment')]";
         result = service.queryResource("namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
 
         query = "/t:test/t:*[contains(., 'comment')]";
         result = service.queryResource("namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
 
         query = "/t:test/t:section[contains(., 'comment')]";
         result = service.queryResource("namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
 
         query = "/t:test/t:section/*[contains(., 'comment')]";
         result = service.queryResource("namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
 
         query = "/ * / * [ t:title ]";
         result = service.queryResource( "namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize() );
+        assertEquals(1, result.getSize(), "XPath: " + query );
 
         query = "/ t:test / t:section [ t:title ]";
         result = service.queryResource( "namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize() );
+        assertEquals(1, result.getSize(), "XPath: " + query );
 
         query = "/ t:test / t:section";
         result = service.queryResource( "namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize() );
+        assertEquals(1, result.getSize(), "XPath: " + query );
     }
 
     @Test
-    public void starAxisConstraints2() throws XMLDBException {
+    void starAxisConstraints2() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("namespaces.xml", namespaces);
         service.setNamespace("t", "http://www.foo.com");
 
         String query =  "/ * [ ./ * / t:title ]";
         ResourceSet result = service.queryResource( "namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
 
         query =  "/ * [ * / t:title ]";
         result = service.queryResource( "namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
     }
 
     @Test
-    public void starAxisConstraints3() throws XMLDBException {
+    void starAxisConstraints3() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("namespaces.xml", namespaces);
         service.setNamespace("t", "http://www.foo.com");
 
         final String query =  "// * [ . = 'Test Document' ]";
         final ResourceSet result = service.queryResource("namespaces.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
     }
 
     @Test
-    public void root() throws XMLDBException {
+    void root() throws XMLDBException, ReflectiveOperationException {
         storeXMLStringAndGetQueryService("nested2.xml", nested2);
         final XQueryService service = storeXMLStringAndGetQueryService("numbers.xml", numbers);
         String query = "let $doc := <a><b/></a> return root($doc)";
         ResourceSet result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
         final XMLResource resource = (XMLResource)result.getResource(0);
         Node node = resource.getContentAsDOM();
         //Oh dear ! Don't tell me that *I* have written this :'( -pb
         if (node.getNodeType() == Node.DOCUMENT_NODE) {
             node = node.getFirstChild();
         }
-        assertEquals("XPath: " + query, "a", node.getLocalName());
+        assertEquals("a", node.getLocalName(), "XPath: " + query);
 
         query = "let $c := (<a/>,<b/>,<c/>,<d/>,<e/>) return count($c/root())";
         result = service.queryResource("numbers.xml", query);
@@ -444,20 +451,20 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void name() throws XMLDBException {
+    void name() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("nested2.xml", nested2);
 
         final String query = "(<a/>,<b/>)/name()";
         final ResourceSet result = service.queryResource("nested2.xml", query);
 
-        assertEquals("XPath: " + query, 2, result.getSize());
+        assertEquals(2, result.getSize(), "XPath: " + query);
         assertEquals("a", result.getResource(0).getContent().toString());
         assertEquals("b", result.getResource(1).getContent().toString());
     }
 
     @Test
-    public void parentAxis() throws XMLDBException {
+    void parentAxis() throws XMLDBException, ReflectiveOperationException {
         XQueryService service =
                 storeXMLStringAndGetQueryService("nested2.xml", nested2);
 
@@ -486,7 +493,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void parentSelfAxis() throws XMLDBException {
+    void parentSelfAxis() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("nested2.xml", nested2);
         storeXMLStringAndGetQueryService("numbers.xml", numbers);
@@ -504,8 +511,9 @@ public class XPathQueryTest {
         assertEquals(2, result.getSize());
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void selfAxis() throws XMLDBException {
+    void selfAxis() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("self.xml", self);
 
@@ -531,8 +539,9 @@ public class XPathQueryTest {
         queryResource(service, "self.xml", "/self::namespace-node()", 0);
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void ancestorAxis() throws XMLDBException {
+    void ancestorAxis() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("nested3.xml", nested3);
 
@@ -550,8 +559,9 @@ public class XPathQueryTest {
         queryResource(service, "nested3.xml", "//a[t = '3'][ancestor-or-self::*[3]/t = '1']", 1);
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void ancestorIndex() throws XMLDBException {
+    void ancestorIndex() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("nested2.xml", nested2);
 
@@ -564,23 +574,23 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void precedingSiblingAxis_persistent() throws XMLDBException, IOException, SAXException {
+    void precedingSiblingAxisPersistent() throws XMLDBException, ReflectiveOperationException {
         XQueryService service =
                 storeXMLStringAndGetQueryService("siblings.xml", siblings);
         service.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
         service.setProperty(OutputKeys.INDENT, "no");
 
         ResourceSet result = queryResource(service, "siblings.xml", "//a[preceding-sibling::*[1]/s = 'B']", 1);
-        assertXMLEqual("<a> <s>Z</s> <n>4</n> </a>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a> <s>Z</s> <n>4</n> </a>"));
 
         result = queryResource(service, "siblings.xml", "//a[preceding-sibling::a[1]/s = 'B']", 1);
-        assertXMLEqual("<a> <s>Z</s> <n>4</n> </a>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a> <s>Z</s> <n>4</n> </a>"));
 
         result = queryResource(service, "siblings.xml", "//a[preceding-sibling::*[2]/s = 'B']", 1);
-        assertXMLEqual("<a> <s>C</s> <n>5</n> </a>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a> <s>C</s> <n>5</n> </a>"));
 
         result = queryResource(service, "siblings.xml", "//a[preceding-sibling::a[2]/s = 'B']", 1);
-        assertXMLEqual("<a> <s>C</s> <n>5</n> </a>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a> <s>C</s> <n>5</n> </a>"));
 
         result = queryResource(service, "siblings.xml", "/test/preceding-sibling::node()", 2);
         assertEquals("<!-- 1 -->", result.getResource(0).getContent().toString());
@@ -628,7 +638,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void precedingSiblingAxis_memtree() throws XMLDBException, IOException, SAXException {
+    void precedingSiblingAxisMemtree() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
         service.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
         service.setProperty(OutputKeys.INDENT, "no");
@@ -639,9 +649,9 @@ public class XPathQueryTest {
         rs = service.query("let $doc := <doc><div id='1'/><div id='2'><div id='3'/></div><div id='4'/><div id='5'><div id='6'/></div></doc> " +
                 "return $doc/div/preceding-sibling::div");
         assertEquals(3, rs.getSize());
-        assertXMLEqual("<div id='1'/>", rs.getResource(0).getContent().toString());
-        assertXMLEqual("<div id='2'><div id='3'/></div>", rs.getResource(1).getContent().toString());
-        assertXMLEqual("<div id='4'/>", rs.getResource(2).getContent().toString());
+        assertThat(rs.getResource(0).getContent().toString(), hasSimilarXml("<div id='1'/>"));
+        assertThat(rs.getResource(1).getContent().toString(), hasSimilarXml("<div id='2'><div id='3'/></div>"));
+        assertThat(rs.getResource(2).getContent().toString(), hasSimilarXml("<div id='4'/>"));
 
         rs = service.query("let $doc := document { <!-- 1 -->,<!-- 2 -->,<test/>,<!-- 3 --> } return $doc/node()[1]/preceding-sibling::node()");
         assertEquals(0, rs.getSize());
@@ -685,22 +695,22 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void followingSiblingAxis_persistent() throws XMLDBException, IOException, SAXException {
+    void followingSiblingAxisPersistent() throws XMLDBException, ReflectiveOperationException {
         XQueryService service = storeXMLStringAndGetQueryService("siblings.xml", siblings);
         service.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
         service.setProperty(OutputKeys.INDENT, "no");
 
         ResourceSet result = queryResource(service, "siblings.xml", "//a[following-sibling::*[1]/s = 'B']", 1);
-        assertXMLEqual("<a> <s>Z</s> <n>2</n> </a>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a> <s>Z</s> <n>2</n> </a>"));
 
         result = queryResource(service, "siblings.xml", "//a[following-sibling::a[1]/s = 'B']", 1);
-        assertXMLEqual("<a> <s>Z</s> <n>2</n> </a>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a> <s>Z</s> <n>2</n> </a>"));
 
         result = queryResource(service, "siblings.xml", "//a[following-sibling::*[2]/s = 'B']", 1);
-        assertXMLEqual("<a> <s>A</s> <n>1</n> </a>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a> <s>A</s> <n>1</n> </a>"));
 
         result = queryResource(service, "siblings.xml", "//a[following-sibling::a[2]/s = 'B']", 1);
-        assertXMLEqual("<a> <s>A</s> <n>1</n> </a>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a> <s>A</s> <n>1</n> </a>"));
 
         result = queryResource(service, "siblings.xml", "/test/following-sibling::node()", 1);
         assertEquals("<!-- 3 -->", result.getResource(0).getContent().toString());
@@ -708,7 +718,7 @@ public class XPathQueryTest {
         result = queryResource(service, "siblings.xml", "/node()[1]/following-sibling::node()", 3);
         assertEquals("<!-- 2 -->", result.getResource(0).getContent().toString());
         final Node testElem = ((XMLResource)result.getResource(1)).getContentAsDOM();
-        assertTrue(testElem instanceof Element);
+        assertInstanceOf(Element.class, testElem);
         assertEquals("test", testElem.getNodeName());
         assertEquals("<!-- 3 -->", result.getResource(2).getContent().toString());
 
@@ -740,7 +750,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void followingSiblingAxis_memtree() throws XMLDBException, IOException, SAXException {
+    void followingSiblingAxisMemtree() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
         service.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
         service.setProperty(OutputKeys.INDENT, "no");
@@ -751,7 +761,7 @@ public class XPathQueryTest {
         rs = service.query("let $doc := <doc><div id='1'><div id='2'/></div><div id='3'/></doc> " +
                 "return $doc/div[1]/following-sibling::div");
         assertEquals(1, rs.getSize());
-        assertXMLEqual("<div id='3'/>", rs.getResource(0).getContent().toString());
+        assertThat(rs.getResource(0).getContent().toString(), hasSimilarXml("<div id='3'/>"));
 
         rs = service.query("let $doc := document { <!-- 1 -->,<!-- 2 -->,<test/>,<!-- 3 --> } return $doc/test/following-sibling::node()");
         assertEquals(1, rs.getSize());
@@ -760,7 +770,7 @@ public class XPathQueryTest {
         rs = service.query("let $doc := document { <!-- 1 -->,<!-- 2 -->,<test/>,<!-- 3 --> } return $doc/node()[1]/following-sibling::node()");
         assertEquals(3, rs.getSize());
         assertEquals("<!-- 2 -->", rs.getResource(0).getContent().toString());
-        assertXMLEqual("<test/>", rs.getResource(1).getContent().toString());
+        assertThat(rs.getResource(1).getContent().toString(), hasSimilarXml("<test/>"));
         assertEquals("<!-- 3 -->", rs.getResource(2).getContent().toString());
 
         rs = service.query("let $doc := document { <!-- 1 -->,<!-- 2 -->,<test/>,<!-- 3 --> } return $doc/comment()[1]/following-sibling::comment()[1]");
@@ -786,7 +796,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void followingAxis() throws XMLDBException, IOException, SAXException {
+    void followingAxis() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("siblings.xml", siblings);
         service.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
@@ -795,13 +805,14 @@ public class XPathQueryTest {
         queryResource(service, "siblings.xml", "//a/s[. = 'B']/following::s", 3);
         queryResource(service, "siblings.xml", "//a/s[. = 'B']/following::n", 4);
         ResourceSet result = queryResource(service, "siblings.xml", "//a/s[. = 'B']/following::s[1]", 1);
-        assertXMLEqual("<s>Z</s>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<s>Z</s>"));
         result = queryResource(service, "siblings.xml", "//a/s[. = 'B']/following::s[2]", 1);
-        assertXMLEqual("<s>C</s>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<s>C</s>"));
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void precedingAxis() throws XMLDBException {
+    void precedingAxis() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("siblings.xml", siblings);
         service.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
@@ -818,8 +829,9 @@ public class XPathQueryTest {
      *
      * @see <a href="https://github.com/eXist-db/exist/issues/691">#691</a>
      */
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void dslashWithReverseAxis() throws XMLDBException {
+    void dslashWithReverseAxis() throws XMLDBException, ReflectiveOperationException {
         final String xml = """
                 <root>
                    <a>
@@ -871,7 +883,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void position() throws XMLDBException, IOException, SAXException {
+    void position() throws XMLDBException, ReflectiveOperationException {
 
         final XQueryService service =
                 storeXMLStringAndGetQueryService("numbers.xml", numbers);
@@ -892,60 +904,58 @@ public class XPathQueryTest {
 
         String query = "for $a in (<a/>, <b/>, <c/>) return $a/position()";
         ResourceSet  result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 3, result.getSize());
+        assertEquals(3, result.getSize(), "XPath: " + query);
         XMLResource resource = (XMLResource)result.getResource(0);
-        assertEquals("XPath: " + query, "1", resource.getContent().toString());
+        assertEquals("1", resource.getContent().toString(), "XPath: " + query);
         resource = (XMLResource)result.getResource(1);
-        assertEquals("XPath: " + query, "1", resource.getContent().toString());
+        assertEquals("1", resource.getContent().toString(), "XPath: " + query);
         resource = (XMLResource)result.getResource(2);
-        assertEquals("XPath: " + query, "1", resource.getContent().toString());
-            
+        assertEquals("1", resource.getContent().toString(), "XPath: " + query);
 
         query = "declare variable $doc := <root>" +
                 "<a>1</a><a>2</a><a>3</a><a>4</a><a>5</a><a>6</a><a>7</a>" +
                 "</root>; " +
                 "(for $x in $doc/a return $x)[position() mod 3 = 2]";
         result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 2, result.getSize());
+        assertEquals(2, result.getSize(), "XPath: " + query);
 
         query = "declare variable $doc := <root>" +
                 "<a>1</a><a>2</a><a>3</a><a>4</a><a>5</a><a>6</a><a>7</a>" +
                 "</root>; " +
                 "for $x in $doc/a return $x[position() mod 3 = 2]";
         result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 0, result.getSize());
+        assertEquals(0, result.getSize(), "XPath: " + query);
 
         query = "declare variable $doc := <root>" +
                 "<a>1</a><a>2</a><a>3</a><a>4</a><a>5</a><a>6</a><a>7</a>" +
                 "</root>; " +
                 "for $x in $doc/a[position() mod 3 = 2] return $x";
         result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 2, result.getSize());
-
+        assertEquals(2, result.getSize(), "XPath: " + query);
 
         query = "let $test := <test><a> a </a><a>a</a></test>" +
                 "return distinct-values($test/a/normalize-space(.))";
         result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
         resource = (XMLResource)result.getResource(0);
-        assertEquals("XPath: " + query, "a", resource.getContent().toString());
+        assertEquals("a", resource.getContent().toString(), "XPath: " + query);
 
         query = "let $doc := document {<a><b n='1'/><b n='2'/></a>} " +
             "return $doc//b/(if (@n = '1') then position() else ())";
         result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
         assertEquals("1", result.getResource(0).getContent().toString());
         //Try a second time to see if the position is reset
         result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
+        assertEquals(1, result.getSize(), "XPath: " + query);
         assertEquals("1", result.getResource(0).getContent().toString());
 
         query = "let $doc := document {<a><b/></a>} " +
         "return $doc/a[1] [b[1]]";
         service.setProperty(OutputKeys.INDENT, "no");
         result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 1, result.getSize());
-        assertXMLEqual("<a><b/></a>", result.getResource(0).getContent().toString());
+        assertEquals(1, result.getSize(), "XPath: " + query);
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<a><b/></a>"));
 
         //TODO : make this work ! It currently returns some content
         //query = "let $doc := document {<a><b><c>1</c></b><b><c>a</c></b></a>} " +
@@ -960,22 +970,21 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void last() throws XMLDBException {
+    void last() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
             storeXMLStringAndGetQueryService("numbers.xml", numbers);
 
         final String query = "<a><b>test1</b><b>test2</b></a>/b/last()";
         final ResourceSet  result = service.queryResource("numbers.xml", query);
-        assertEquals("XPath: " + query, 2, result.getSize());
+        assertEquals(2, result.getSize(), "XPath: " + query);
         XMLResource resource = (XMLResource)result.getResource(0);
-        assertEquals("XPath: " + query, "2", resource.getContent().toString());
+        assertEquals("2", resource.getContent().toString(), "XPath: " + query);
         resource = (XMLResource)result.getResource(1);
-        assertEquals("XPath: " + query, "2", resource.getContent().toString());
+        assertEquals("2", resource.getContent().toString(), "XPath: " + query);
     }
 
-
     @Test
-    public void numbers() throws XMLDBException {
+    void numbers() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("numbers.xml", numbers);
 
@@ -992,9 +1001,9 @@ public class XPathQueryTest {
 
         result = queryResource(service, "numbers.xml", "min(( 123456789123456789123456789, " +
                 "123456789123456789123456789123456789123456789 ))", 1);
-        assertEquals("minimum of big integers",
-                "123456789123456789123456789",
-                result.getResource(0).getContent().toString());
+        assertEquals("123456789123456789123456789",
+                result.getResource(0).getContent().toString(),
+                "minimum of big integers");
 
         String message = "";
         try {
@@ -1006,30 +1015,31 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void dates() throws XMLDBException {
+    void dates() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("numbers.xml", numbers);
 
         String query = "xs:untypedAtomic(\"--12-05:00\") cast as xs:gMonth";
         ResourceSet  result = service.queryResource("numbers.xml", query);
         XMLResource resource = (XMLResource)result.getResource(0);
-        assertEquals("XPath: " + query, "--12-05:00", resource.getContent().toString());
+        assertEquals("--12-05:00", resource.getContent().toString(), "XPath: " + query);
 
         query = "(xs:dateTime(\"0001-01-01T01:01:01Z\") + xs:yearMonthDuration(\"-P20Y07M\"))";
         result = service.queryResource("numbers.xml", query);
         resource = (XMLResource)result.getResource(0);
-        assertEquals("XPath: " + query, "-0021-06-01T01:01:01Z", resource.getContent().toString());
-    }    
-    
+        assertEquals("-0021-06-01T01:01:01Z", resource.getContent().toString(), "XPath: " + query);
+    }
+
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void generalComparison() throws XMLDBException {
+    void generalComparison() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("dates.xml", date);
         queryResource(service, "dates.xml", "/timestamp[@date = xs:date('2006-04-29+02:00')]", 1);
     }
-    
+
     @Test
-    public void predicates() throws XMLDBException, IOException, SAXException {
+    void predicates() throws XMLDBException, ReflectiveOperationException {
         final String numbers =
                 "<test>"
                 + "<item id='1' type='alphanum'><price>5.6</price><stock>22</stock></item>"
@@ -1052,18 +1062,14 @@ public class XPathQueryTest {
 
         result = queryResource(service, "numbers.xml", "for $i in //item return " +
                 "<item>{$i/price, $i/stock}</item>", 4);
-        assertXMLEqual("<item><price>5.6</price><stock>22</stock></item>",
-                result.getResource(0).getContent().toString());
-        assertXMLEqual("<item><price>65.54</price><stock>16</stock></item>",
-                result.getResource(3).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<item><price>5.6</price><stock>22</stock></item>"));
+        assertThat(result.getResource(3).getContent().toString(), hasSimilarXml("<item><price>65.54</price><stock>16</stock></item>"));
 
         // test positional predicates
         result = queryResource(service, "numbers.xml", "/test/node()[2]", 1);
-        assertXMLEqual("<item id='2'><price>7.4</price><stock>43</stock></item>",
-                result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<item id='2'><price>7.4</price><stock>43</stock></item>"));
         result = queryResource(service, "numbers.xml", "/test/element()[2]", 1);
-        assertXMLEqual("<item id='2'><price>7.4</price><stock>43</stock></item>",
-                result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<item id='2'><price>7.4</price><stock>43</stock></item>"));
 
         // positional predicate on sequence of atomic values
         result = queryResource(service, "numbers.xml", "('test', 'pass')[2]", 1);
@@ -1078,7 +1084,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void predicates2() throws XMLDBException, IOException, SAXException {
+    void predicates2() throws XMLDBException, ReflectiveOperationException {
         final String numbers =
                 "<test>"
                 + "<item id='1' type='alphanum'><price>5.6</price><stock>22</stock></item>"
@@ -1091,15 +1097,14 @@ public class XPathQueryTest {
                 storeXMLStringAndGetQueryService("numbers.xml", numbers);
         service.setProperty(OutputKeys.INDENT, "no");
 
-
         String query = "let $t := <test>" + "<a> <s>A</s> 1 </a>"
                 + "<a> <s>Z</s> 2 </a>" + "<a> <s>B</s> 3 </a>"
                 + "<a> <s>Z</s> 4 </a>" + "<a> <s>C</s> 5 </a>"
                 + "<a> <s>Z</s> 6 </a>" + "</test>"
                 + "return $t//a[s='Z' and preceding-sibling::*[1]/s='B']";
         ResourceSet result = queryResource(service, "numbers.xml", query, 1);
-        assertXMLEqual("<a><s>Z</s> 4 </a>", result.getResource(0)
-        .getContent().toString());
+        assertThat(result.getResource(0)
+        .getContent().toString(), hasSimilarXml("<a><s>Z</s> 4 </a>"));
 
         query = "let $t := <test>" + "<a> <s>A</s> 1 </a>"
                 + "<a> <s>Z</s> 2 </a>" + "<a> <s>B</s> 3 </a>"
@@ -1107,29 +1112,27 @@ public class XPathQueryTest {
                 + "<a> <s>Z</s> 6 </a>" + "</test>"
                 + "return $t//a[s='Z' and ./preceding-sibling::*[1]/s='B']";
         result = queryResource(service, "numbers.xml", query, 1);
-        assertXMLEqual("<a><s>Z</s> 4 </a>", result.getResource(0)
-        .getContent().toString());
+        assertThat(result.getResource(0)
+        .getContent().toString(), hasSimilarXml("<a><s>Z</s> 4 </a>"));
 
         query = "let $doc := <doc><rec n='1'><a>first</a><b>second</b></rec>" +
                 "<rec n='2'><a>first</a><b>third</b></rec></doc> " +
                 "return $doc//rec[fn:not(b = 'second') and (./a = 'first')]";
         result = queryResource(service, "numbers.xml", query, 1);
-        assertXMLEqual("<rec n=\"2\"><a>first</a><b>third</b></rec>", result.getResource(0)
-        .getContent().toString());
+        assertThat(result.getResource(0)
+        .getContent().toString(), hasSimilarXml("<rec n=\"2\"><a>first</a><b>third</b></rec>"));
 
         query = "let $doc := <doc><a b='c' d='e'/></doc> " +
                 "return $doc/a[$doc/a/@b or $doc/a/@d]";
         result = queryResource(service, "numbers.xml", query, 1);
-        assertXMLEqual("<a b=\"c\" d=\"e\"/>", result.getResource(0)
-                .getContent().toString());
+        assertThat(result.getResource(0)
+                .getContent().toString(), hasSimilarXml("<a b=\"c\" d=\"e\"/>"));
 
         query = "let $x := <a><b><x/><x/></b><b><x/></b></a>" +
             "return $x//b[count(x) = 2]";
         result = queryResource(service, "numbers.xml", query, 1);
-        assertXMLEqual("<b><x/><x/></b>", result.getResource(0)
-                .getContent().toString());
-
-
+        assertThat(result.getResource(0)
+                .getContent().toString(), hasSimilarXml("<b><x/><x/></b>"));
 
         //Boolean evaluation for "." (atomic sequence)
         query = "(1,2,3)[xs:decimal(.)]";
@@ -1140,8 +1143,8 @@ public class XPathQueryTest {
 
         query = " 	let $c := (<a/>,<b/>), $i := 1 return $c[$i]";
         result = queryResource(service, "numbers.xml", query, 1);
-        assertXMLEqual("<a/>", result.getResource(0)
-                .getContent().toString());
+        assertThat(result.getResource(0)
+                .getContent().toString(), hasSimilarXml("<a/>"));
 
         query = "(1,2,3)[position() = last()]";
         result = queryResource(service, "numbers.xml", query, 1);
@@ -1202,58 +1205,57 @@ public class XPathQueryTest {
             "for $name in ('A', 'B') return " +
             "$res/element[@name=$name][1]";
         result = queryResource(service, "numbers.xml", query, 2);
-        assertXMLEqual("<element name='A'/>", result.getResource(0).getContent().toString());
-        assertXMLEqual("<element name='B'/>", result.getResource(1).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<element name='A'/>"));
+        assertThat(result.getResource(1).getContent().toString(), hasSimilarXml("<element name='B'/>"));
     }
-
 
     /**
      * @see http://sourceforge.net/tracker/index.php?func=detail&aid=1460610&group_id=17691&atid=117691
      */
     @Test
-    public void predicates_bug1460610() throws XMLDBException {
+    void predicatesBug1460610() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "(1, 2, 3)[ . lt 3]";
-        
+
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
-        
-        assertEquals("SFBUG 1460610 nr of results", 2, rs.getSize());
-        assertEquals("SFBUG 1460610 1st result", "1",
-                rs.getResource(0).getContent().toString());
-        assertEquals("SFBUG 1460610 2nd result", "2",
-                rs.getResource(1).getContent().toString());
+
+        assertEquals(2, rs.getSize(), "SFBUG 1460610 nr of results");
+        assertEquals("1", rs.getResource(0).getContent().toString(),
+                "SFBUG 1460610 1st result");
+        assertEquals("2", rs.getResource(1).getContent().toString(),
+                "SFBUG 1460610 2nd result");
     }
 
     /**
      * @see http://sourceforge.net/tracker/index.php?func=detail&aid=1537355&group_id=17691&atid=117691
      */
     @Test
-    public void predicates_bug1537355() throws XMLDBException {
+    void predicatesBug1537355() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "let $one := 1 return (1, 2, 3)[$one + 1]";
-        
+
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
-        
-        assertEquals("SFBUG 1537355 nr of results", 1, rs.getSize());
-        assertEquals("SFBUG 1537355 result", "2",
-                rs.getResource(0).getContent().toString());
+
+        assertEquals(1, rs.getSize(), "SFBUG 1537355 nr of results");
+        assertEquals("2", rs.getResource(0).getContent().toString(),
+                "SFBUG 1537355 result");
     }
 
     /**
      * @see http://sourceforge.net/tracker/index.php?func=detail&aid=1533053&group_id=17691&atid=117691
      */
     @Test
-    public void nestedPredicates_bug1533053() throws XMLDBException, IOException, SAXException {
+    void nestedPredicatesBug1533053() throws XMLDBException, ReflectiveOperationException {
         String xQuery = "let $doc := <objects>" +
     	    "<detail><class/><source><dynamic>false</dynamic></source></detail>" +
     	    "<detail><class/><source><dynamic>true</dynamic></source></detail>" +
     	    "</objects> " +
     	    "let $matches := $doc/detail[source[dynamic='false'] or class] " +
     	    "return count($matches) eq 2";
-    
+
 	    XQueryService service = getQueryService();
 	    ResourceSet rs = service.query(xQuery);
-	    
+
 	    assertEquals(1, rs.getSize());
 	    assertEquals("true", rs.getResource(0).getContent().toString());
 
@@ -1264,75 +1266,72 @@ public class XPathQueryTest {
 
 	    service = getQueryService();
         service.setProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
-        service.setProperty(OutputKeys.INDENT, "no");	    
+        service.setProperty(OutputKeys.INDENT, "no");
 	    rs = service.query(xQuery);
 
 	    assertEquals(1, rs.getSize());
-	    assertXMLEqual("<element><complexType><attribute name=\"design\" fixed=\"1\"/></complexType></element>", 
-	    		rs.getResource(0).getContent().toString());
+	    assertThat(rs.getResource(0).getContent().toString(), hasSimilarXml("<element><complexType><attribute name=\"design\" fixed=\"1\"/></complexType></element>"));
 
     }
 
-    
     /**
      * @see http://sourceforge.net/tracker/index.php?func=detail&aid=1488303&group_id=17691&atid=117691
      */
     @Test
-    public void predicate_bug1488303() throws XMLDBException {
+    void predicateBug1488303() throws XMLDBException, ReflectiveOperationException {
         XQueryService service = getQueryService();
         ResourceSet rs=null;
-        
+
         // test one
         final String xQuery1 = "let $q := <q><t>eXist</t></q> return $q//t";
         rs = service.query(xQuery1);
-        assertEquals("nr of results", 1, rs.getSize());
-        assertEquals("result", "<t>eXist</t>",
-                rs.getResource(0).getContent().toString());
-        
+        assertEquals(1, rs.getSize(), "nr of results");
+        assertEquals("<t>eXist</t>", rs.getResource(0).getContent().toString(),
+                "result");
+
         // test two
         final String xQuery2 = "let $q := <q><t>eXist</t></q> return ($q//t)[1]";
         rs = service.query(xQuery2);
-        assertEquals("nr of results", 1, rs.getSize());
-        assertEquals("result", "<t>eXist</t>",
-                rs.getResource(0).getContent().toString());
-        
+        assertEquals(1, rs.getSize(), "nr of results");
+        assertEquals("<t>eXist</t>", rs.getResource(0).getContent().toString(),
+                "result");
+
         // This one fails http://sourceforge.net/tracker/index.php?func=detail&aid=1488303&group_id=17691&atid=117691
         final String xQuery3 = "let $q := <q><t>eXist</t></q> return $q//t[1]";
         rs = service.query(xQuery3);
-        assertEquals("SFBUG 1488303 nr of results", 1, rs.getSize());
-        assertEquals("SFBUG 1488303 result", "<t>eXist</t>",
-                rs.getResource(0).getContent().toString());
+        assertEquals(1, rs.getSize(), "SFBUG 1488303 nr of results");
+        assertEquals("<t>eXist</t>", rs.getResource(0).getContent().toString(),
+                "SFBUG 1488303 result");
     }
 
-    
     /**
      * @see http://sourceforge.net/tracker/index.php?func=detail&aid=1460791&group_id=17691&atid=117691
      */
     @Test
-    public void descendantOrSelf_bug1460791() throws XMLDBException {
+    void descendantOrSelfBug1460791() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "declare option exist:serialize \"method=xml indent=no\"; let $test:=<z><a>aaa</a><z>zzz</z></z> "
                 +"return ( <one>{$test//z}</one>, <two>{$test/descendant-or-self::node()/child::z}</two> )";
-        
+
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
-        
+
 //        System.out.println("BUG1460791/1" + rs.getResource(0).getContent().toString() );
 //        System.out.println("BUG1460791/2" + rs.getResource(1).getContent().toString() );
-        
-        assertEquals("SFBUG 1460791 nr of results", 2, rs.getSize());
-        
-        assertEquals("SFBUG 1460791 result part 1", "<one><z>zzz</z></one>",
-                rs.getResource(0).getContent().toString());
-        
-        assertEquals("SFBUG 1460791 result part 2", "<two><z>zzz</z></two>",
-                rs.getResource(1).getContent().toString());
+
+        assertEquals(2, rs.getSize(), "SFBUG 1460791 nr of results");
+
+        assertEquals("<one><z>zzz</z></one>", rs.getResource(0).getContent().toString(),
+                "SFBUG 1460791 result part 1");
+
+        assertEquals("<two><z>zzz</z></two>", rs.getResource(1).getContent().toString(),
+                "SFBUG 1460791 result part 2");
     }
-    
+
     /**
      * @see http://sourceforge.net/tracker/index.php?func=detail&aid=1462120&group_id=17691&atid=1176
      */
     @Test
-    public void xpath_bug1462120() throws XMLDBException {
+    void xpathBug1462120() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "declare option exist:serialize \"method=xml indent=no\"; "
                 +"let $m:=<Units><Unit name=\"g\" size=\"1\"/>"
                 +"<Unit name=\"kg\" size=\"1000\"/></Units> "
@@ -1340,23 +1339,22 @@ public class XPathQueryTest {
                 +"let $one:=$list[1] return ( "
                 +"$m/Unit[string(data(@name)) eq string(data($list[1]/@aaa))],"
                 +"<br/>,$m/Unit[string(data(@name)) eq string(data($one/@aaa))] )";
-        
+
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
-        
-        assertEquals("SFBUG 1462120 nr of results", 3, rs.getSize());
-        
-        assertEquals("SFBUG 1462120 result part 1", "<Unit name=\"g\" size=\"1\"/>",
-                rs.getResource(0).getContent().toString());
-        
-        assertEquals("SFBUG 1462120 result part 2", "<br/>",
-                rs.getResource(1).getContent().toString());
-        
-        assertEquals("SFBUG 1462120 result part 3", "<Unit name=\"g\" size=\"1\"/>",
-                rs.getResource(2).getContent().toString());
+
+        assertEquals(3, rs.getSize(), "SFBUG 1462120 nr of results");
+
+        assertEquals("<Unit name=\"g\" size=\"1\"/>", rs.getResource(0).getContent().toString(),
+                "SFBUG 1462120 result part 1");
+
+        assertEquals("<br/>", rs.getResource(1).getContent().toString(),
+                "SFBUG 1462120 result part 2");
+
+        assertEquals("<Unit name=\"g\" size=\"1\"/>", rs.getResource(2).getContent().toString(),
+                "SFBUG 1462120 result part 3");
     }
-    
-    
+
     /**
      * In Predicate.java, the contextSet and the outerSequence.toNodeSet()
      * documents are different so that no match can occur.
@@ -1364,26 +1362,26 @@ public class XPathQueryTest {
      * @see http://wiki.exist-db.org/space/XQueryBugs
      */
     @Test
-    public void predicate_bug_wiki_1() throws XMLDBException {
+    void predicateBugWiki1() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "let $dum := <dummy><el>1</el><el>2</el></dummy> return $dum/el[2]";
-        
+
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
-        
-        assertEquals("Predicate bug wiki_1", 1, rs.getSize());
-        assertEquals("Predicate bug wiki_1", "<el>2</el>",
-                rs.getResource(0).getContent().toString());
+
+        assertEquals(1, rs.getSize(), "Predicate bug wiki_1");
+        assertEquals("<el>2</el>", rs.getResource(0).getContent().toString(),
+                "Predicate bug wiki_1");
     }
 
     @Test
-    public void predicate_bug_andrzej() throws XMLDBException {
+    void predicateBugAndrzej() throws XMLDBException, ReflectiveOperationException {
         final String xQuery =
             "doc('/db/test/predicates.xml')//elem1/elem2[ string-length( ./elem3 ) > 0][1]/elem3/text()";
         final XQueryService service =
             storeXMLStringAndGetQueryService("predicates.xml", predicates);
         final ResourceSet rs = service.query(xQuery);
-        assertEquals("testPredicateBUGAndrzej", 1, rs.getSize());
-        assertEquals("testPredicateBUGAndrzej", "val1", rs.getResource(0).getContent().toString());
+        assertEquals(1, rs.getSize(), "testPredicateBUGAndrzej");
+        assertEquals("val1", rs.getResource(0).getContent().toString(), "testPredicateBUGAndrzej");
     }
 
     /**
@@ -1391,45 +1389,45 @@ public class XPathQueryTest {
      * @see http://wiki.exist-db.org/space/XQueryBugs
      */
     @Test
-    public void cardinalitySelf_bug_wiki_2() throws XMLDBException {
+    void cardinalitySelfBugWiki2() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "let $test := <test><works><employee>a</employee><employee>b</employee></works></test> "
                 + "for $h in $test/works/employee[2] return fn:name($h/self::employee)";
 
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
 
-        assertEquals("CardinalitySelfBUG bug wiki_2", 1, rs.getSize());
-        assertEquals("CardinalitySelfBUG bug wiki_2", "employee",
-                rs.getResource(0).getContent().toString());
-        
+        assertEquals(1, rs.getSize(), "CardinalitySelfBUG bug wiki_2");
+        assertEquals("employee", rs.getResource(0).getContent().toString(),
+                "CardinalitySelfBUG bug wiki_2");
+
     }
-    
+
     /**
-     * Problem in VirtualNodeSet which return 2 attributes because it 
+     * Problem in VirtualNodeSet which return 2 attributes because it
      * computes every level
      * @see http://wiki.exist-db.org/space/XQueryBugs
      */
     @Test
-    public void virtualNodeset_bug_wiki_3() throws XMLDBException {
+    void virtualNodesetBugWiki3() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "declare option exist:serialize \"method=xml indent=no\"; "
                 + "let $node := (<c id=\"OK\"><b id=\"cool\"/></c>)"
                 + "/descendant::*/attribute::id return <a>{$node}</a>";
 
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
-            
-        assertEquals("VirtualNodesetBUG_wiki_3", 1, rs.getSize());
-        assertEquals("VirtualNodesetBUG_wiki_3", "<a id=\"cool\"/>",
-                rs.getResource(0).getContent().toString());
-    } 
-    
+
+        assertEquals(1, rs.getSize(), "VirtualNodesetBUG_wiki_3");
+        assertEquals("<a id=\"cool\"/>", rs.getResource(0).getContent().toString(),
+                "VirtualNodesetBUG_wiki_3");
+    }
+
     /**
      * Problem in VirtualNodeSet because it computes the wrong level
      *
      * @see http://wiki.exist-db.org/space/XQueryBugs
      */
     @Test
-    public void virtualNodeset_bug_wiki_4() throws XMLDBException {
+    void virtualNodesetBugWiki4() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "declare option exist:serialize \"method=xml indent=no\"; "
                 + "let $node := (<c id=\"OK\">"
                 + "<b id=\"cool\"/></c>)/descendant-or-self::*/child::b "
@@ -1438,18 +1436,18 @@ public class XPathQueryTest {
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
 
-        assertEquals("VirtualNodesetBUG_wiki_4", 1, rs.getSize());
-        assertEquals("VirtualNodesetBUG_wiki_4", "<a><b id=\"cool\"/></a>",
-                rs.getResource(0).getContent().toString());
-    } 
-    
+        assertEquals(1, rs.getSize(), "VirtualNodesetBUG_wiki_4");
+        assertEquals("<a><b id=\"cool\"/></a>", rs.getResource(0).getContent().toString(),
+                "VirtualNodesetBUG_wiki_4");
+    }
+
     /**
      * Problem in VirtualNodeSet because it computes the wrong level
      *
      * @see http://wiki.exist-db.org/space/XQueryBugs
      */
     @Test
-    public void virtualNodeset_bug_wiki_5() throws XMLDBException {
+    void virtualNodesetBugWiki5() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "declare option exist:serialize \"method=xml indent=no\"; "
                 + "let $node := (<c id=\"OK\"><b id=\"cool\"/>"
                 + "</c>)/descendant-or-self::*/descendant::b return <a>{$node}</a>";
@@ -1457,14 +1455,14 @@ public class XPathQueryTest {
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
 
-        assertEquals("VirtualNodesetBUG_wiki_5", 1, rs.getSize());
-        assertEquals("VirtualNodesetBUG_wiki_5", "<a><b id=\"cool\"/></a>",
-                rs.getResource(0).getContent().toString());
-    } 
-    
+        assertEquals(1, rs.getSize(), "VirtualNodesetBUG_wiki_5");
+        assertEquals("<a><b id=\"cool\"/></a>", rs.getResource(0).getContent().toString(),
+                "VirtualNodesetBUG_wiki_5");
+    }
+
     // It seems that the document builder receives events that are irrelevant.
     @Test
-    public void documentBuilder_bug_wiki_6() throws XMLDBException {
+    void documentBuilderBugWiki6() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "declare option exist:serialize \"method=xml indent=no\"; "
                 + "declare function local:test() {let $results := <dummy/>"
                 + "return \"id\" }; "
@@ -1473,29 +1471,29 @@ public class XPathQueryTest {
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
 
-        assertEquals("testDocumentBuilderBUG_wiki_6", 1, rs.getSize());
-        assertEquals("testDocumentBuilderBUG_wiki_6", "<wrapper><string id=\"id\"/></wrapper>",
-                rs.getResource(0).getContent().toString());
+        assertEquals(1, rs.getSize(), "testDocumentBuilderBUG_wiki_6");
+        assertEquals("<wrapper><string id=\"id\"/></wrapper>", rs.getResource(0).getContent().toString(),
+                "testDocumentBuilderBUG_wiki_6");
     }
-    
+
     @Test
-    public void castInPredicate_bug_wiki_7() throws XMLDBException {
+    void castInPredicateBugWiki7() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "let $number := 2, $list := (\"a\", \"b\", \"c\") return $list[xs:int($number * 2) - 1]";
 
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
 
-        assertEquals("testCalculationInPredicate_wiki_7", 1, rs.getSize());
-        assertEquals("testCalculationInPredicate_wiki_7", "c",
-                rs.getResource(0).getContent().toString());
+        assertEquals(1, rs.getSize(), "testCalculationInPredicate_wiki_7");
+        assertEquals("c", rs.getResource(0).getContent().toString(),
+                "testCalculationInPredicate_wiki_7");
      }
-     
-     /**
-      * Miscomputation of the expression context in where clause when no 
-      * wrapper expression is used. Using, e.g. where data($x/@id) eq "id" works !
-      */
+
+    /**
+     * Miscomputation of the expression context in where clause when no
+     * wrapper expression is used. Using, e.g. where data($x/@id) eq "id" works !
+     */
     @Test
-    public void computation_bug_wiki_8() throws XMLDBException {
+    void computationBugWiki8() throws XMLDBException, ReflectiveOperationException {
         final String xQuery = "declare option exist:serialize \"method=xml indent=no\"; "
                  + "let $a := element node1 { attribute id {'id'}, "
                  + "element node1 { '1'},element node2 { '2'} }"
@@ -1504,13 +1502,13 @@ public class XPathQueryTest {
         final XQueryService service = getQueryService();
         final ResourceSet rs = service.query(xQuery);
 
-        assertEquals("testComputationBug_wiki_8", 1, rs.getSize());
-        assertEquals("testComputationBug_wiki_8", "<node1 id=\"id\"><node1>1</node1><node2>2</node2></node1>",
-            rs.getResource(0).getContent().toString());
+        assertEquals(1, rs.getSize(), "testComputationBug_wiki_8");
+        assertEquals("<node1 id=\"id\"><node1>1</node1><node2>2</node2></node1>", rs.getResource(0).getContent().toString(),
+            "testComputationBug_wiki_8");
     }
 
     @Test
-    public void strings() throws XMLDBException {
+    void strings() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("strings.xml", strings);
 
@@ -1524,8 +1522,9 @@ public class XPathQueryTest {
         assertEquals("0", result.getResource(0).getContent().toString());
     }
 
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void quotes() throws XMLDBException {
+    void quotes() throws XMLDBException, ReflectiveOperationException {
 
         final XQueryService service =
                 storeXMLStringAndGetQueryService("quotes.xml", quotes);
@@ -1537,63 +1536,63 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void booleans() throws XMLDBException {
+    void booleans() throws XMLDBException, ReflectiveOperationException {
 
         final XQueryService service =
                 storeXMLStringAndGetQueryService("numbers.xml", numbers);
 
         ResourceSet result = queryResource(service, "numbers.xml", "boolean(1.0)", 1);
-        assertEquals("boolean value of 1.0 should be true", "true", result.getResource(0).getContent().toString());
+        assertEquals("true", result.getResource(0).getContent().toString(), "boolean value of 1.0 should be true");
 
         result = queryResource(service, "numbers.xml", "boolean(0.0)", 1);
-        assertEquals("boolean value of 0.0 should be false", "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), "boolean value of 0.0 should be false");
 
         result = queryResource(service, "numbers.xml", "boolean(xs:double(0.0))", 1);
-        assertEquals("boolean value of double 0.0 should be false", "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), "boolean value of double 0.0 should be false");
 
         result = queryResource(service, "numbers.xml", "boolean(xs:double(1.0))", 1);
-        assertEquals("boolean value of double 1.0 should be true", "true", result.getResource(0).getContent().toString());
+        assertEquals("true", result.getResource(0).getContent().toString(), "boolean value of double 1.0 should be true");
 
         result = queryResource(service, "numbers.xml", "boolean(xs:float(1.0))", 1);
-        assertEquals("boolean value of float 1.0 should be true", "true", result.getResource(0).getContent().toString());
+        assertEquals("true", result.getResource(0).getContent().toString(), "boolean value of float 1.0 should be true");
 
         result = queryResource(service, "numbers.xml", "boolean(xs:float(0.0))", 1);
-        assertEquals("boolean value of float 0.0 should be false", "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), "boolean value of float 0.0 should be false");
 
         result = queryResource(service, "numbers.xml", "boolean(xs:integer(0))", 1);
-        assertEquals("boolean value of integer 0 should be false", "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), "boolean value of integer 0 should be false");
 
         result = queryResource(service, "numbers.xml", "boolean(xs:integer(1))", 1);
-        assertEquals("boolean value of integer 1 should be true", "true", result.getResource(0).getContent().toString());
+        assertEquals("true", result.getResource(0).getContent().toString(), "boolean value of integer 1 should be true");
 
         result = queryResource(service, "numbers.xml", "'true' cast as xs:boolean", 1);
-        assertEquals("boolean value of 'true' cast to xs:boolean should be true",
-                "true", result.getResource(0).getContent().toString());
+        assertEquals("true",
+                result.getResource(0).getContent().toString(), "boolean value of 'true' cast to xs:boolean should be true");
 
         result = queryResource(service, "numbers.xml", "'false' cast as xs:boolean", 1);
-        assertEquals("boolean value of 'false' cast to xs:boolean should be false",
-                "false", result.getResource(0).getContent().toString());
+        assertEquals("false",
+                result.getResource(0).getContent().toString(), "boolean value of 'false' cast to xs:boolean should be false");
 
         result = queryResource(service, "numbers.xml", "boolean('Hello')", 1);
-        assertEquals("boolean value of string 'Hello' should be true", "true", result.getResource(0).getContent().toString());
+        assertEquals("true", result.getResource(0).getContent().toString(), "boolean value of string 'Hello' should be true");
 
         result = queryResource(service, "numbers.xml", "boolean('')", 1);
-        assertEquals("boolean value of empty string should be false", "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), "boolean value of empty string should be false");
 
         result = queryResource(service, "numbers.xml", "boolean(())", 1);
-        assertEquals("boolean value of empty sequence should be false", "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), "boolean value of empty sequence should be false");
 
         result = queryResource(service, "numbers.xml", "boolean(('Hello'))", 1);
-        assertEquals("boolean value of sequence with non-empty string should be true",
-                "true", result.getResource(0).getContent().toString());
+        assertEquals("true",
+                result.getResource(0).getContent().toString(), "boolean value of sequence with non-empty string should be true");
 
 //			result = queryResource(service, "numbers.xml", "boolean((0.0, 0.0))", 1);
 //			assertEquals("boolean value of sequence with two elements should be true", "true",
 //					result.getResource(0).getContent());
 
         result = queryResource(service, "numbers.xml", "boolean(//item[@id = '1']/price)", 1);
-        assertEquals("boolean value of 5.6 should be true", "true",
-                result.getResource(0).getContent().toString());
+        assertEquals("true", result.getResource(0).getContent().toString(),
+                "boolean value of 5.6 should be true");
 
         String message = "";
         try {
@@ -1605,7 +1604,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void not() throws XMLDBException {
+    void not() throws XMLDBException, ReflectiveOperationException {
 
         final XQueryService service =
                 storeXMLStringAndGetQueryService("strings.xml", strings);
@@ -1632,35 +1631,35 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void logicalOr() throws XMLDBException, IOException, SAXException {
+    void logicalOr() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("strings.xml", strings);
-            
+
         ResourceSet result = queryResource(service, "strings.xml",	"<test>{() or ()}</test>", 1);
         Resource r = result.getResource(0);
-        assertXMLEqual("<test>false</test>", r.getContent().toString());
+        assertThat(r.getContent().toString(), hasSimilarXml("<test>false</test>"));
 
         result = queryResource(service, "strings.xml",	"() or ()", 1);
         r = result.getResource(0);
         assertEquals("false", r.getContent().toString());
-    } 
-    
+    }
+
     @Test
-    public void logicalAnd() throws XMLDBException, IOException, SAXException {
+    void logicalAnd() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("strings.xml", strings);
 
         ResourceSet result = queryResource(service, "strings.xml",	"<test>{() and ()}</test>", 1);
         Resource r = result.getResource(0);
-        assertXMLEqual("<test>false</test>", r.getContent().toString());
+        assertThat(r.getContent().toString(), hasSimilarXml("<test>false</test>"));
 
         result = queryResource(service, "strings.xml",	"() and ()", 1);
         r = result.getResource(0);
         assertEquals("false", r.getContent().toString());
-    }     
-    
+    }
+
     @Test
-    public void ids_persistent() throws XMLDBException {
+    void idsPersistent() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("ids.xml", ids);
 
@@ -1686,7 +1685,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void ids_memtree() throws XMLDBException {
+    void idsMemtree() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
 
         ResourceSet result = service.query("document { " + ids_content + " }//a/id(@ref)");
@@ -1704,9 +1703,10 @@ public class XPathQueryTest {
         r = result.getResource(0);
         assertEquals("<name>two</name>", r.getContent().toString());
     }
-    
+
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void idsOnEmptyCollection() throws XMLDBException {
+    void idsOnEmptyCollection() throws XMLDBException, ReflectiveOperationException {
         final Collection root = DatabaseManager.getCollection(getBaseUri(), "admin", "");
         final CollectionManagementService service = root.getService(CollectionManagementService.class);
 		final Collection emptyCollection = service.createCollection("empty");
@@ -1714,21 +1714,22 @@ public class XPathQueryTest {
  	  	queryAndAssert(queryService, "/*", 0, null);
  	  	queryAndAssert(queryService, "/id('foo')", 0, null);
     }
-    
+
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void idRefs_persistent() throws XMLDBException {
+    void idRefsPersistent() throws XMLDBException, ReflectiveOperationException {
        final XQueryService service =
           storeXMLStringAndGetQueryService("ids.xml", ids);
-  
+
        queryResource(service, "ids.xml", "/idref('id2')", 1);
        queryResource(service, "ids.xml", "/idref('id1')", 2);
        queryResource(service, "ids.xml", "/idref(('id2', 'id1'))", 3);
        queryResource(service, "ids.xml", "<results>{/idref('id2')}</results>", 1);
     }
 
-    @Ignore("Not yet supported in eXist")
+    @Disabled("Not yet supported in eXist")
     @Test
-    public void idRefs_memtree() throws XMLDBException {
+    void idRefsMemtree() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
 
         ResourceSet result = service.query("document {" + ids_content + "}/idref('id2')");
@@ -1743,9 +1744,9 @@ public class XPathQueryTest {
         result = service.query("let $doc := document {" + ids_content + "} return <results>{$doc/idref('id2')}</results>");
         assertEquals(1, result.getSize());
     }
-    
+
     @Test
-    public void externalVars() throws XMLDBException {
+    void externalVars() throws XMLDBException, ReflectiveOperationException {
         XQueryService service =
             storeXMLStringAndGetQueryService("strings.xml", strings);
 
@@ -1760,7 +1761,7 @@ public class XPathQueryTest {
         } catch (XMLDBException e) {
             exceptionThrown = true;
         }
-        assertTrue("Expected XPTY0002", exceptionThrown);
+        assertTrue(exceptionThrown, "Expected XPTY0002");
 
         query =
             "declare variable $local:string external;" +
@@ -1776,7 +1777,6 @@ public class XPathQueryTest {
             node = node.getFirstChild();
         }
         assertEquals("string", node.getNodeName());
-
 
         //Instanciate a new service to prevent variable reuse
         //TODO : consider auto-reset ?
@@ -1816,9 +1816,9 @@ public class XPathQueryTest {
         }
         assertTrue(message.indexOf("XPTY0004") > -1);
     }
-    
+
     @Test
-    public void externalVars2() throws ParserConfigurationException, IOException, SAXException, XMLDBException {
+    void externalVars2() throws ParserConfigurationException, IOException, SAXException, XMLDBException, ReflectiveOperationException {
         final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         final DocumentBuilder builder = factory.newDocumentBuilder();
         final InputSource source = new InputSource(new StringReader(strings));
@@ -1832,11 +1832,11 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void queryResource() throws XMLDBException {
+    void queryResource() throws XMLDBException, ReflectiveOperationException {
         XMLResource doc = testCollection.createResource("strings.xml", XMLResource.class);
         doc.setContent(strings);
         testCollection.storeResource(doc);
-            
+
         doc = testCollection.createResource("strings2.xml", XMLResource.class);
         doc.setContent(strings);
         testCollection.storeResource(doc);
@@ -1850,14 +1850,14 @@ public class XPathQueryTest {
         result = query.query("/test/string[. = 'Hello World!']");
         assertEquals(2, result.getSize());
     }
-    
+
     /**
      * test involving ancestor::
      * >>>>>>> currently this produces variable corruption :
      * 			The result is the ancestor <<<<<<<<<<
      */
     @Test
-    public void ancestor() throws XMLDBException {
+    void ancestor() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("numbers.xml", numbers);
 
@@ -1876,7 +1876,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void namespaces() throws XMLDBException {
+    void namespaces() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("namespaces.xml", namespaces);
 
@@ -1902,7 +1902,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void preserveSpace() throws XMLDBException, IOException, SAXException {
+    void preserveSpace() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("whitespace.xml", ws);
 
@@ -1911,22 +1911,22 @@ public class XPathQueryTest {
         assertEquals(2, result.getSize());
 
         String item = result.getResource(0).getContent().toString();
-        assertXMLEqual("<text> </text>", item);
+        assertThat(item, hasSimilarXml("<text> </text>"));
         item = result.getResource(1).getContent().toString();
-        assertXMLEqual("<text xml:space=\"default\"> </text>", item);
+        assertThat(item, hasSimilarXml("<text xml:space=\"default\"> </text>"));
     }
-    
+
     @Test
-    public void nestedElements() throws XMLDBException {
+    void nestedElements() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service =
                 storeXMLStringAndGetQueryService("nested.xml", nested);
 
         final ResourceSet result = service.queryResource("nested.xml", "//c");
         assertEquals(3, result.getSize());
     }
-    
+
     @Test
-    public void staticVariables() throws XMLDBException {
+    void staticVariables() throws XMLDBException, ReflectiveOperationException {
         final XMLResource doc =
                 testCollection.createResource(
                 "numbers.xml", XMLResource.class );
@@ -1953,7 +1953,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void membersAsResource() throws XMLDBException, IOException {
+    void membersAsResource() throws XMLDBException, IOException, ReflectiveOperationException {
 //			XPathQueryService service =
 //				(XPathQueryService) testCollection.getService(
 //					"XPathQueryService",
@@ -1975,11 +1975,11 @@ public class XPathQueryTest {
 
         final Pattern p = Pattern.compile(".*(<price>.*){4}", Pattern.DOTALL);
         final Matcher m = p.matcher(content);
-        assertTrue("get whole document numbers.xml", m.matches());
+        assertTrue(m.matches(), "get whole document numbers.xml");
     }
 
     @Test
-    public void satisfies() throws XMLDBException {
+    void satisfies() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
 
         ResourceSet result = queryAndAssert(service,
@@ -1987,26 +1987,27 @@ public class XPathQueryTest {
                 "   let $bar := 'baz'" +
                 "       return false() ",
                 1,  "");
-        assertEquals("satisfies + FLWR expression allways false 1", "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), "satisfies + FLWR expression allways false 1");
 
         result = queryAndAssert(service,
                 "declare function local:foo() { false() };" +
                 "   every $bar in (1,2,3) satisfies" +
                 "   local:foo()",
                 1,  "");
-        assertEquals("satisfies + FLWR expression allways false 2", "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), "satisfies + FLWR expression allways false 2");
 
         String query = "every $x in () satisfies false()";
         result = queryAndAssert(service, query, 1,  "");
-        assertEquals(query, "true", result.getResource(0).getContent().toString());
+        assertEquals("true", result.getResource(0).getContent().toString(), query);
 
         query = "some $x in () satisfies true()";
         result = queryAndAssert(service, query, 1,  "");
-        assertEquals(query, "false", result.getResource(0).getContent().toString());
+        assertEquals("false", result.getResource(0).getContent().toString(), query);
     }
-    
+
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void intersect() throws XMLDBException {
+    void intersect() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
 
         String query = "()  intersect ()";
@@ -2018,9 +2019,9 @@ public class XPathQueryTest {
         query = "(1)  intersect  ()";
         queryAndAssert(service, query, 0, "");
     }
-    
+
     @Test
-    public void union() throws XMLDBException {
+    void union() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
 
         String query = "()  union ()";
@@ -2054,7 +2055,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void except() throws XMLDBException {
+    void except() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
 
         String query = "()  except ()";
@@ -2082,9 +2083,8 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void convertToBoolean() throws XMLDBException {
+    void convertToBoolean() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
-        
 
         ResourceSet result = queryAndAssert(
                 service,
@@ -2103,14 +2103,14 @@ public class XPathQueryTest {
 
         for (int i = 0; i < 10; i++) {
             if(i < 5) {
-                assertEquals("true " + (i + 1), "<true>true</true>", result
-                    .getResource(i).getContent().toString());
+                assertEquals("<true>true</true>", result
+                    .getResource(i).getContent().toString(), "true " + (i + 1));
             } else {
-                assertEquals("false " + (i + 1), "<false>false</false>", result
-                    .getResource(i).getContent().toString());
+                assertEquals("<false>false</false>", result
+                    .getResource(i).getContent().toString(), "false " + (i + 1));
             }
         }
-        
+
         boolean exceptionThrown = false;
         String message = "";
         try {
@@ -2121,11 +2121,11 @@ public class XPathQueryTest {
             exceptionThrown = true;
             message = e.getMessage();
         }
-        assertTrue("Exception wanted: " + message, exceptionThrown);
+        assertTrue(exceptionThrown, "Exception wanted: " + message);
     }
 
     @Test
-    public void compile() throws XMLDBException {
+    void compile() throws XMLDBException, ReflectiveOperationException {
         final String invalidQuery = "for $i in (1 to 10)\n return $b";
         final String validQuery = "for $i in (1 to 10) return $i";
         final String validModule = """
@@ -2136,38 +2136,38 @@ public class XPathQueryTest {
                 module namespace foo="urn:foo";
                 declare function foo:test() { "Hello World! };\
                 """;
-        
+
         final EXistXQueryService service = (EXistXQueryService) getQueryService();
         boolean exceptionOccurred = false;
         try {
             service.compile(invalidQuery);
         } catch (XMLDBException e) {
-            assertEquals(((XPathException)e.getCause()).getLine(), 2);
+            assertEquals(2, ((XPathException) e.getCause()).getLine());
             exceptionOccurred = true;
         }
-        assertTrue("Expected an exception", exceptionOccurred);
-        
+        assertTrue(exceptionOccurred, "Expected an exception");
+
         exceptionOccurred = false;
         try {
             service.compileAndCheck(invalidModule);
         } catch (XPathException e) {
             exceptionOccurred = true;
         }
-        assertTrue("Expected an exception", exceptionOccurred);
+        assertTrue(exceptionOccurred, "Expected an exception");
 
         service.compile(validQuery);
         service.compile(validModule);
     }
-    
+
     /**
      * Added by Geoff Shuetrim on 15 July 2006 (geoff@galexy.net).
      * This test has been added following identification of a problem running
      * XPath queries that involved the name of elements with the name 'xpointer'.
      * @throws XMLDBException
      */
-    @Ignore("Parser treats 'xpointer' as reserved keyword")
+    @Disabled("Parser treats 'xpointer' as reserved keyword")
     @Test
-    public void xpointerElementNameHandling() throws XMLDBException {
+    void xpointerElementNameHandling() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = storeXMLStringAndGetQueryService(
                 "xpointer.xml", xpointerElementName);
 
@@ -2180,7 +2180,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void atomization() throws XMLDBException, IOException, SAXException {
+    void atomization() throws XMLDBException, ReflectiveOperationException {
         final String query =
                 """
                 declare namespace ex = "http://example.org";
@@ -2196,13 +2196,13 @@ public class XPathQueryTest {
         service.setProperty(OutputKeys.INDENT, "no");
         final ResourceSet result = service.query(query);
         assertEquals(1, result.getSize());
-        assertXMLEqual("<test><test:name xmlns:test=\"http://test.org\"/><test:name xmlns:test=\"http://test.org\"/></test>", result.getResource(0).getContent().toString());
+        assertThat(result.getResource(0).getContent().toString(), hasSimilarXml("<test><test:name xmlns:test=\"http://test.org\"/><test:name xmlns:test=\"http://test.org\"/></test>"));
     }
 
     @Test
-    public void substring() throws XMLDBException {
+    void substring() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
-        
+
         // Test cases by MIKA
         final String validQuery = "substring(\"MK-1234\", 4,1)";
         ResourceSet result = queryAndAssert( service, validQuery, 1, validQuery);
@@ -2219,7 +2219,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void cdataPersistentDom() throws XMLDBException {
+    void cdataPersistentDom() throws XMLDBException, ReflectiveOperationException {
         final String docName = "cdata.xml";
 
         final XQueryService service =
@@ -2227,8 +2227,8 @@ public class XPathQueryTest {
 
         String query = "/elem1";
         ResourceSet result = queryResource(service, docName, query, 1);
-        final String expected = "<elem1>" + cdata_content.replace("<", "&lt;").replace(">", "&gt;") + "</elem1>";
-        assertEquals(expected, result.getResource(0).getContent().toString());
+        // exist:preserve-cdata is on by default, so a section stored in the document survives
+        assertEquals(cdata_xml, result.getResource(0).getContent().toString());
 
         query =
                 """
@@ -2259,17 +2259,17 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void cdataMemtreeDom() throws XMLDBException, IOException {
+    void cdataMemtreeDom() throws XMLDBException, IOException, ReflectiveOperationException {
         final String docName = "cdata.xml";
-        final Path tempFile = tempFolder.newFile().toPath();
+        final Path tempFile = Files.createTempFile(tempFolder, "junit", null);
         Files.write(tempFile, Arrays.asList(cdata_xml));
 
         final XQueryService service = getQueryService();
 
         String query = "doc(\"" + tempFile.toUri() + "\")";
         ResourceSet result = queryAndAssert(service, query, 1, null);
-        final String expected = "<elem1>" + cdata_content.replace("<", "&lt;").replace(">", "&gt;") + "</elem1>";
-        assertEquals(expected, result.getResource(0).getContent().toString());
+        // exist:preserve-cdata is on by default, so a section stored in the document survives
+        assertEquals(cdata_xml, result.getResource(0).getContent().toString());
 
         query =
                 "declare namespace output = \"http://www.w3.org/2010/xslt-xquery-serialization\";\n" +
@@ -2298,7 +2298,7 @@ public class XPathQueryTest {
     }
 
     @Test
-    public void cdataComputedDom() throws XMLDBException {
+    void cdataComputedDom() throws XMLDBException, ReflectiveOperationException {
         final XQueryService service = getQueryService();
 
         String query =
@@ -2306,6 +2306,8 @@ public class XPathQueryTest {
                     cdata_xml + "\n" +
                 "}";
         ResourceSet result = queryAndAssert(service, query, 1, null);
+        // Unlike the stored and parsed cases above, this section is written in query source, so it
+        // contributes a text node and exist:preserve-cdata does not apply -- content is escaped.
         final String expected = "<elem1>" + cdata_content.replace("<", "&lt;").replace(">", "&gt;") + "</elem1>";
         assertEquals(expected, result.getResource(0).getContent().toString());
 
@@ -2363,9 +2365,9 @@ public class XPathQueryTest {
                                       final String query, final int expected, final String message) throws XMLDBException {
         final ResourceSet result = service.queryResource(resource, query);
         if(message == null) {
-            assertEquals(query, expected, result.getSize());
+            assertEquals(expected, result.getSize(), query);
         } else {
-            assertEquals(message, expected, result.getSize());
+            assertEquals(expected, result.getSize(), message);
         }
         return result;
     }
@@ -2377,7 +2379,7 @@ public class XPathQueryTest {
         if(message == null) {
             assertEquals(expected, result.getSize());
         } else {
-            assertEquals(message, expected, result.getSize());
+            assertEquals(expected, result.getSize(), message);
         }
         return result;
     }

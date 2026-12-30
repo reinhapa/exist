@@ -31,9 +31,8 @@ import org.exist.xquery.value.*;
  *  
  * @author wolf
  */
-public class DynamicTypeCheck extends AbstractExpression {
+public class DynamicTypeCheck extends AbstractRewritableExpression {
 
-	final private Expression expression;
 	final private int requiredType;
 	final private ErrorCodes.ErrorCode typeMismatchError;
 
@@ -43,12 +42,11 @@ public class DynamicTypeCheck extends AbstractExpression {
 
 	public DynamicTypeCheck(XQueryContext context, int requiredType, Expression expr,
 			ErrorCodes.ErrorCode typeMismatchError) {
-		super(context);
+		super(context, expr);
 		this.requiredType = requiredType;
-		this.expression = expr;
 		this.typeMismatchError = typeMismatchError;
 	}
-	
+
     /* (non-Javadoc)
      * @see org.exist.xquery.Expression#analyze(org.exist.xquery.AnalyzeContextInfo)
      */
@@ -84,10 +82,9 @@ public class DynamicTypeCheck extends AbstractExpression {
         int type = item.getType();
         if (type == Type.NODE &&
                 ((NodeValue) item).getImplementationType() == NodeValue.PERSISTENT_NODE) {
-            type = ((NodeProxy) item).getNodeType();
-            if (type == NodeProxy.UNKNOWN_NODE_TYPE)
-                //Retrieve the actual node
-                {type= ((NodeProxy) item).getNode().getNodeType();}
+            // the type of a node whose kind is not known yet is the generic node(): retrieve the
+            // actual node for its kind, a DOM node type, which is not an XQuery type
+            type = Type.fromDomNodeType(((NodeProxy) item).getNode().getNodeType());
         }
         if(type != requiredType && !Type.subTypeOf(type, requiredType)) {
             //TODO : how to make this block more generic ? -pb
@@ -223,14 +220,4 @@ public class DynamicTypeCheck extends AbstractExpression {
 		expression.accept(visitor);
 	}
 
-    public int getSubExpressionCount() {
-    	return 1;
-    }
-    
-    public Expression getSubExpression(int index) {
-    	if (index == 0) {return expression;}
-    	
-	    throw new IndexOutOfBoundsException("Index: "+index+", Size: "+getSubExpressionCount());
-    }
-    
 }

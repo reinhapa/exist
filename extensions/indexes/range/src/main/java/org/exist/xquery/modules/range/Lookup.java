@@ -43,13 +43,19 @@ import org.exist.xquery.value.*;
 
 import org.apache.lucene.util.automaton.RegExp;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 public class Lookup extends Function implements Optimizable, IndexUseReporter {
+
+    /** Whether the step whose predicate holds the call selects at or below its input, see {@link #analyze}. */
+    private boolean stepSelectsDownwards = true;
 
     private static final Logger LOG = LogManager.getLogger(Lookup.class);
 
@@ -235,6 +241,9 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
     public void analyze(AnalyzeContextInfo contextInfo) throws XPathException {
         super.analyze(new AnalyzeContextInfo(contextInfo));
 
+        stepSelectsDownwards = !(contextInfo.getContextStep() instanceof final LocationStep outerStep
+                && isUpwardsOrSideways(outerStep.getAxis()));
+
         List<LocationStep> steps = BasicExpressionVisitor.findLocationSteps(getArgument(0));
         if (!steps.isEmpty()) {
             final LocationStep firstStep = steps.getFirst();
@@ -311,7 +320,7 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
             return NodeSet.EMPTY_SET;
         }
 
-        if (requiresFallback(operator, keys)) {
+        if (requiresFallback(operator, keys, contextSequence)) {
             return ((Optimizable) fallback).preSelect(contextSequence, useContext);
         }
 
@@ -324,7 +333,7 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
         }
 
         try {
-            preselectResult = index.query(getExpressionId(), docs, contextSequence.toNodeSet(), qnames, keys, operator, NodeSet.DESCENDANT, matchFlags);
+            preselectResult = index.query(getExpressionId(), docs, contextSequence.toNodeSet(), qnames, keys, operator, NodeSet.DESCENDANT, matchFlags, isRewrittenMatches());
         } catch (XPathException | IOException e) {
             throw new XPathException(this, "Error while querying full text index: " + e.getMessage(), e);
         }
@@ -345,21 +354,36 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
     }
 
     private int getMatchFlags(Sequence contextSequence) throws XPathException {
+        return getFlags(contextSequence).contains("i") ? RegExp.ASCII_CASE_INSENSITIVE : 0;
+    }
+
+    private String getFlags(final Sequence contextSequence) throws XPathException {
         if (getArgumentCount() < 3 || !isCalledAs("matches")) {
-            return 0;
+            return "";
         }
-        final String flags = getArgument(2).eval(contextSequence, null).getStringValue();
-        return flags.contains("i") ? RegExp.ASCII_CASE_INSENSITIVE : 0;
+        return getArgument(2).eval(contextSequence, null).getStringValue();
+    }
+
+    /**
+     * @return true if this lookup is an fn:matches call the optimizer rewrote, whose pattern is in XPath's syntax and
+     *     which falls back to fn:matches; a range:matches call has no fallback, and its pattern is in Lucene's syntax
+     */
+    private boolean isRewrittenMatches() {
+        return fallback != null;
     }
 
     /**
      * Decide if this lookup should delegate to the non-index fallback expression instead of using the range index.
      * Used for {@link RangeIndex.Operator#MATCH} when the fn:matches pattern cannot be translated to a Lucene regexp.
      */
-    private boolean requiresFallback(final RangeIndex.Operator operator, final AtomicValue[] keys) throws XPathException {
+    private boolean requiresFallback(final RangeIndex.Operator operator, final AtomicValue[] keys, final Sequence contextSequence) throws XPathException {
         if (operator == RangeIndex.Operator.MATCH && fallback != null && keys.length > 0) {
             final String pattern = keys[0].getStringValue();
-            if (!XPathToLuceneRegexTranslator.isTranslatable(pattern)) {
+            // The flags decide it too: under the i flag, XPath's and Lucene's case variants differ, and the index has
+            // no equivalent of the s, m, x and q flags
+            final String flags = getFlags(contextSequence);
+            if (!flags.chars().allMatch(c -> c == 'i')
+                    || !XPathToLuceneRegexTranslator.isServable(pattern, getMatchFlags(contextSequence))) {
                 if (LOG.isTraceEnabled()) {
                     LOG.trace("fn:matches pattern '{}' not translatable to Lucene; using fallback", pattern);
                 }
@@ -412,7 +436,7 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
                     return NodeSet.EMPTY_SET;
                 }
                 final RangeIndex.Operator operator = getOperator();
-                if (requiresFallback(operator, keys)) {
+                if (requiresFallback(operator, keys, effectiveContextSequence)) {
                     return ((Optimizable) fallback).preSelect(input.toNodeSet(), true);
                 }
                 List<QName> qnames = null;
@@ -427,11 +451,11 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
                             "used with the '" + operator + "' operation.");
                 }
 
-                final int matchFlags = getMatchFlags(contextSequence);
+                final int matchFlags = getMatchFlags(effectiveContextSequence);
                 try {
                     NodeSet inNodes = input.toNodeSet();
                     DocumentSet docs = inNodes.getDocumentSet();
-                    result = index.query(getExpressionId(), docs, inNodes, qnames, keys, operator, NodeSet.ANCESTOR, matchFlags);
+                    result = index.query(getExpressionId(), docs, inNodes, qnames, keys, operator, RangeIndexWorker.SELF, matchFlags, isRewrittenMatches());
                 } catch (IOException e) {
                     throw new XPathException(this, e.getMessage());
                 }
@@ -465,17 +489,16 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
 
     @Override
     public Sequence canOptimizeSequence(final Sequence contextSequence) {
-        if (contextQName == null) {
+        if (!hasContextName() || !stepSelectsDownwards) {
             return Sequence.EMPTY_SEQUENCE;
         }
 
         ValueSequence optimizables = null;
 
-        NodePath path = contextPath;
-        if (path == null) {
-            path = new NodePath(contextQName);
-        }
+        final NodePath path = contextPath != null ? contextPath : new NodePath(contextQName);
 
+        // the configuration depends only on the collection: resolve it once per collection, not once per item
+        final Map<Collection, Optional<RangeIndexConfigElement>> configs = new IdentityHashMap<>();
         int usesCollationCount = 0;
         for (int i = 0; i < contextSequence.getItemCount(); i++) {
             final Item item = contextSequence.itemAt(i);
@@ -492,27 +515,34 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
                 continue;
             }
 
-            if (collection.getURI().startsWith(XmldbURI.SYSTEM_COLLECTION_URI)) {
-                continue;
-            }
-            final IndexSpec idxConf = collection.getIndexConfiguration(context.getBroker());
-            if (idxConf != null) {
-                final RangeIndexConfig config = (RangeIndexConfig) idxConf.getCustomIndexSpec(RangeIndex.ID);
-                if (config != null) {
-                    RangeIndexConfigElement rice = config.find(path);
-                    if (rice != null && !rice.isComplex()) {
-                        if (optimizables == null) {
-                            optimizables = new ValueSequence(contextSequence.getItemCount());
-                        }
-                        optimizables.add(item);
-                        usesCollationCount += rice.usesCollation() ? 1 : 0;
-                    }
+            final Optional<RangeIndexConfigElement> rice = configs.computeIfAbsent(collection,
+                    c -> Optional.ofNullable(findConfiguration(c, path)));
+            if (rice.isPresent()) {
+                if (optimizables == null) {
+                    optimizables = new ValueSequence(contextSequence.getItemCount());
                 }
+                optimizables.add(item);
+                usesCollationCount += rice.get().usesCollation() ? 1 : 0;
             }
         }
 
-        canOptimize = optimizables != null && optimizables.getItemCount() == contextSequence.getItemCount();
+        canOptimize = optimizables != null && optimizables.getItemCount() == contextSequence.getItemCount()
+                && collationsAgree(contextSequence, configs.values())
+                && keyTypesAgree(contextSequence, configs.values());
         usesCollation = usesCollationCount == contextSequence.getItemCount();
+
+        if (canOptimize && isRewrittenMatches() && getOperator() == RangeIndex.Operator.MATCH) {
+            // a pattern or flag the index cannot serve is decided here, not after the index was chosen: the fallback
+            // then evaluates as written, or through a legacy index if the collection has one
+            try {
+                final AtomicValue[] keys = getKeys(contextSequence);
+                if (keys.length > 0 && requiresFallback(RangeIndex.Operator.MATCH, keys, contextSequence)) {
+                    canOptimize = false;
+                }
+            } catch (final XPathException e) {
+                canOptimize = false;
+            }
+        }
 
         if (!canOptimize && fallback instanceof final Optimizable optimizableFallback) {
             return optimizableFallback.canOptimizeSequence(contextSequence);
@@ -521,31 +551,115 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
         return optimizables != null ? optimizables : Sequence.EMPTY_SEQUENCE;
     }
 
+    /**
+     * Whether every index found can answer in the collation the query names for the comparison this lookup replaced.
+     * Only a named collation counts (see {@link GeneralComparison#hasExplicitCollation()}): without one, the index
+     * compares with its own configuration, by design.
+     *
+     * @param contextSequence the context, to evaluate a collation argument against
+     * @param configs the index configurations found for the context's collections
+     * @return true if the index may answer the comparison
+     */
+    private boolean collationsAgree(final Sequence contextSequence,
+            final Iterable<Optional<RangeIndexConfigElement>> configs) {
+        final GeneralComparison comparison = fallback == null ? null : IndexCollation.namingCollation(fallback);
+        if (comparison == null) {
+            return true;
+        }
+        for (final Optional<RangeIndexConfigElement> config : configs) {
+            if (config.isPresent() && !IndexCollation.answers(comparison, contextSequence, config.get().getCollator(),
+                    config.get().isCaseSensitive(null), config.get().hasFilters(), getOperator())) {
+                IndexCollation.reportDeclined(this, "New range index");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether every index found compares in the type the comparison this lookup replaced compares in, for the keys it
+     * has now. An explicit {@code range:} function has no such comparison: it types its key by the index, by design.
+     *
+     * @param contextSequence the context, to evaluate the keys against
+     * @param configs the index configurations found for the context's collections
+     * @return true if the index may answer the comparison
+     */
+    private boolean keyTypesAgree(final Sequence contextSequence,
+            final Iterable<Optional<RangeIndexConfigElement>> configs) {
+        final IndexKeyTyping.Kind kind = fallback instanceof final GeneralComparison comparison
+                ? comparison.indexKeyKind() : null;
+        if (kind == null) {
+            return true;
+        }
+        final Sequence keys;
+        try {
+            keys = Atomize.atomize(getArgument(1).eval(contextSequence, null));
+        } catch (final XPathException e) {
+            // the comparison reports the error when it is evaluated; the index is no reason to say so here
+            return false;
+        }
+        for (final Optional<RangeIndexConfigElement> config : configs) {
+            if (config.isPresent() && !IndexKeyTyping.answers(kind, config.get().getType(), keys)) {
+                IndexKeyTyping.reportDeclined(this, "New range index");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Pre-selecting finds hits below the step's input, which the nodes of these axes are not. */
+    private static boolean isUpwardsOrSideways(final int axis) {
+        return axis == Constants.PARENT_AXIS || axis == Constants.ANCESTOR_AXIS || axis == Constants.ANCESTOR_SELF_AXIS
+                || axis == Constants.FOLLOWING_SIBLING_AXIS || axis == Constants.PRECEDING_SIBLING_AXIS
+                || axis == Constants.FOLLOWING_AXIS || axis == Constants.PRECEDING_AXIS;
+    }
+
+    /**
+     * A step without a name test searches all the indexes, through a {@link QName} with no local part. It has no single
+     * configuration to look up, so it is not pre-selected and its keys are not converted to an index's type.
+     */
+    private boolean hasContextName() {
+        return contextQName != null && contextQName.getLocalPart() != null && !QName.WILDCARD.equals(contextQName.getLocalPart());
+    }
+
     private RangeIndexConfigElement findConfiguration(Sequence contextSequence) {
         NodePath path = contextPath;
         if (path == null) {
-            if (contextQName == null) {
+            if (!hasContextName()) {
                 return null;
             }
             path = new NodePath(contextQName);
         }
         for (final Iterator<Collection> i = contextSequence.getCollectionIterator(); i.hasNext(); ) {
-            final Collection collection = i.next();
-            if (collection.getURI().startsWith(XmldbURI.SYSTEM_COLLECTION_URI)) {
-                continue;
-            }
-            IndexSpec idxConf = collection.getIndexConfiguration(context.getBroker());
-            if (idxConf != null) {
-                RangeIndexConfig config = (RangeIndexConfig) idxConf.getCustomIndexSpec(RangeIndex.ID);
-                if (config != null) {
-                    RangeIndexConfigElement rice = config.find(path);
-                    if (rice != null && !rice.isComplex()) {
-                        return rice;
-                    }
-                }
+            final RangeIndexConfigElement rice = findConfiguration(i.next(), path);
+            if (rice != null) {
+                return rice;
             }
         }
         return null;
+    }
+
+    /**
+     * Find the simple range index configuration that applies to the path in a collection.
+     *
+     * @param collection the collection
+     * @param path the path of the compared node
+     * @return the configuration, or null if the collection is a system collection or has no simple range index on the path
+     */
+    private @Nullable RangeIndexConfigElement findConfiguration(final Collection collection, final NodePath path) {
+        if (collection.getURI().startsWith(XmldbURI.SYSTEM_COLLECTION_URI)) {
+            return null;
+        }
+        final IndexSpec idxConf = collection.getIndexConfiguration(context.getBroker());
+        if (idxConf == null) {
+            return null;
+        }
+        final RangeIndexConfig config = (RangeIndexConfig) idxConf.getCustomIndexSpec(RangeIndex.ID);
+        if (config == null) {
+            return null;
+        }
+        // find returns only a simple configuration: a complex one indexes its fields, which Lookup doesn't query
+        return config.find(path);
     }
 
     @Override
@@ -566,18 +680,11 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
     @Override
     public int getDependencies() {
         final Expression stringArg = getArgument(0);
-        if (!Dependency.dependsOn(stringArg, Dependency.CONTEXT_ITEM)) {
-            // Check if any other argument depends on local/context variables.
-            // If so, the expression cannot be bulk-evaluated during ForExpr preEval
-            // because the variable value changes per iteration. (GH-2204)
-            for (int i = 1; i < getArgumentCount(); i++) {
-                if (Dependency.dependsOnVar(getArgument(i))) {
-                    return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
-                }
-            }
-            return Dependency.CONTEXT_SET;
+        // a key that reads the focus has a value for each item
+        if (!Dependency.dependsOn(stringArg, Dependency.CONTEXT_ITEM) && !keyReadsFocus()) {
+            return Dependency.CONTEXT_SET | focusDependencies();
         } else {
-            return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
+            return Dependency.CONTEXT_SET | Dependency.CONTEXT_ITEM | focusDependencies();
         }
     }
 
@@ -588,5 +695,14 @@ public class Lookup extends Function implements Optimizable, IndexUseReporter {
     @Override
     public boolean hasUsedIndex() {
         return true; // Lookup is only used when range index optimization was applied
+    }
+
+    @Override
+    public void clearPreSelection() {
+        preselectResult = null;
+        LocationStep.forgetPreloadedData(contextStep);
+        if (fallback instanceof final Optimizable optimizableFallback) {
+            optimizableFallback.clearPreSelection();
+        }
     }
 }

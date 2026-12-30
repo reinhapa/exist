@@ -23,10 +23,9 @@ package org.exist.xmldb;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.test.TestConstants;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.Service;
 import org.xmldb.api.base.ServiceProviderCache;
@@ -40,6 +39,7 @@ import org.xmldb.api.security.UserPrincipalLookupService;
 
 import java.util.Arrays;
 import java.util.List;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.easymock.EasyMock.createMock;
@@ -47,15 +47,14 @@ import static org.easymock.EasyMock.eq;
 import static org.easymock.EasyMock.notNull;
 import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
-
 public class LocalCollectionTest {
     static Collection testCollection;
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
-    @BeforeClass
-    public static void setup() throws XMLDBException {
+    @BeforeAll
+    static void setup() throws XMLDBException {
         final CollectionManagementService cms = existEmbeddedServer
                 .getRoot()
                 .getService(CollectionManagementService.class);
@@ -63,8 +62,8 @@ public class LocalCollectionTest {
         testCollection = cms.createCollection(TestConstants.TEST_COLLECTION_URI.lastSegment().toString());
     }
 
-    @AfterClass
-    public static void cleanup() throws XMLDBException {
+    @AfterAll
+    static void cleanup() throws XMLDBException {
         final CollectionManagementService cms = existEmbeddedServer
                 .getRoot()
                 .getService(CollectionManagementService.class);
@@ -73,7 +72,7 @@ public class LocalCollectionTest {
     }
 
     @Test
-    public void getServices() throws XMLDBException {
+    void getServices() throws XMLDBException {
         final List<Class<? extends Service>> expectedServiceTypes = Arrays.asList(CollectionManagementService.class,
                 DatabaseInstanceManager.class, EXistCollectionManagementService.class, EXistRestoreService.class,
                 EXistUserManagementService.class, IndexQueryService.class, UserManagementService.class,
@@ -88,32 +87,32 @@ public class LocalCollectionTest {
     }
 
     @Test
-    public void getChildCollectionCount() throws XMLDBException {
+    void getChildCollectionCount() throws XMLDBException {
         assertThat(testCollection.getChildCollectionCount()).isZero();
     }
 
     @Test
-    public void getPropertyWithDefault() throws XMLDBException {
+    void getPropertyWithDefault() throws XMLDBException {
         assertThat(testCollection.getProperty("myProperty", "theDefault")).isEqualTo("theDefault");
     }
 
     @Test
-    public void hasService(){
+    void hasService(){
         assertThat(testCollection.hasService(XPathQueryService.class)).isTrue();
     }
 
     @Test
-    public void findService(){
+    void findService(){
         assertThat(testCollection.findService(XPathQueryService.class).get()).isNotNull();
     }
 
     @Test
-    public void getService() throws XMLDBException {
+    void getService() throws XMLDBException {
         assertThat(testCollection.getService(XPathQueryService.class)).isNotNull();
     }
 
     @Test
-    public void registerProvders() {
+    void registerProvders() {
         LocalCollection localCollection = (LocalCollection)testCollection;
         ServiceProviderCache.ProviderRegistry registry = createMock(ServiceProviderCache.ProviderRegistry.class);
 
@@ -136,30 +135,30 @@ public class LocalCollectionTest {
     }
 
     @Test
-    public void listChildCollections() throws XMLDBException {
+    void listChildCollections() throws XMLDBException {
         assertThat(testCollection.listChildCollections()).isEmpty();
     }
 
     @Test
-    public void getChildCollections() throws XMLDBException {
+    void getChildCollections() throws XMLDBException {
         LocalCollection localCollection = (LocalCollection)testCollection;
         assertThat(localCollection.getChildCollections()).isEmpty();
     }
 
     @Test
-    public void listResources() throws XMLDBException {
+    void listResources() throws XMLDBException {
         LocalCollection localCollection = (LocalCollection)testCollection;
         assertThat(localCollection.listResources()).isEmpty();
     }
 
     @Test
-    public void getResources() throws XMLDBException {
+    void getResources() throws XMLDBException {
         LocalCollection localCollection = (LocalCollection)testCollection;
         assertThat(localCollection.getResources()).isEmpty();
     }
 
     @Test
-    public void getCreationTime() throws XMLDBException {
+    void getCreationTime() throws XMLDBException {
         assertThat(testCollection.getCreationTime()).isNotNull();
     }
 }

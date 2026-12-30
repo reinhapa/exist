@@ -30,12 +30,12 @@ import org.exist.xquery.CompiledXQuery;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.XQueryContext;
 import org.exist.xquery.value.Sequence;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Verifies that fn:contains-token accepts an empty sequence as the optional $collation
@@ -44,25 +44,25 @@ import static org.junit.Assert.assertEquals;
  */
 public class ContainsTokenEmptyCollationTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     @Test
-    public void emptyCollationEmptySequenceLiteral() throws Exception {
+    void emptyCollationEmptySequenceLiteral() throws Exception {
         // contains-token-80: third arg is ()
         assertEquals("true",
                 executeStringValue("fn:contains-token('a b c', 'b', ())"));
     }
 
     @Test
-    public void emptyCollationEmptyStringSequence() throws Exception {
+    void emptyCollationEmptyStringSequence() throws Exception {
         // contains-token-82: third arg comes from a let returning empty sequence
         assertEquals("true",
                 executeStringValue("let $c := () return fn:contains-token('a b c', 'b', $c)"));
     }
 
     @Test
-    public void presentCollationStillWorks() throws Exception {
+    void presentCollationStillWorks() throws Exception {
         assertEquals("true",
                 executeStringValue("fn:contains-token('a b c', 'B', " +
                         "'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')"));

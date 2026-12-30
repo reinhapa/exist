@@ -28,13 +28,14 @@ import org.exist.dom.persistent.*;
 import org.exist.numbering.NodeId;
 import org.exist.storage.UpdateListener;
 import org.exist.xquery.value.*;
+import java.util.function.Consumer;
 
 /**
  * Abstract superclass for the variable binding expressions "for", "let", and "count".
  * 
  * @author <a href="mailto:wolfgang@exist-db.org">Wolfgang Meier</a>
  */
-public abstract class BindingExpression extends AbstractFLWORClause implements RewritableExpression {
+public abstract class BindingExpression extends AbstractFLWORClause implements RewritableExpression, Operands {
 
 	protected final static Logger LOG =
 		LogManager.getLogger(BindingExpression.class);
@@ -91,6 +92,21 @@ public abstract class BindingExpression extends AbstractFLWORClause implements R
 
 	public DocumentSet preselect(final DocumentSet docs) throws XPathException {
 		return docs;
+	}
+
+	/**
+	 * The return expression is one of the operands ({@link #forEachOperand(Consumer)}), and a clause hands on all bits of an
+	 * operand, so it is not asked here as well: each clause of a chain would ask the rest of the chain twice, which doubles
+	 * the work with every clause.
+	 */
+	@Override
+	protected int ownDependencies() {
+		return Dependency.NO_DEPENDENCY;
+	}
+
+	@Override
+	public void forEachOperand(final Consumer<Expression> action) {
+		Operands.each(action, inputSequence, returnExpr);
 	}
 
 	@Override
@@ -178,6 +194,20 @@ public abstract class BindingExpression extends AbstractFLWORClause implements R
 			inputSequence = newExpr;
 		} else if (returnExpr == oldExpr) {
 			returnExpr = newExpr;
+		} else if (returnExpr instanceof final DebuggableExpression debuggable && debuggable.getFirst() == oldExpr) {
+			// The parser wraps a FLWOR clause's terminal return expression in a
+			// DebuggableExpression (see the "return" action in XQueryTree.g).
+			// DebuggableExpression#analyze does not set itself as the parent
+			// when the caller already provided one (so that structural
+			// getParent() lookups see through it to the real ancestor), which
+			// means oldExpr.getParent() resolves to this BindingExpression
+			// rather than the wrapper. A rewrite that then calls
+			// this.replace(oldExpr, newExpr) -- e.g.
+			// Optimizer#visitFilteredExpr wrapping an Optimizable predicate in
+			// the (#exist:optimize#) pragma -- would otherwise silently no-op
+			// here, leaving the original, unwrapped expression in place at
+			// runtime. See GH-873.
+			debuggable.replace(oldExpr, newExpr);
 		}
 	}
 	

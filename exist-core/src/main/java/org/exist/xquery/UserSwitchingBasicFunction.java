@@ -32,7 +32,7 @@ import org.exist.security.Subject;
  *
  * @author <a href="mailto:adam.retter@googlemail.com">Adam Retter</a>
  */
-public abstract class UserSwitchingBasicFunction extends BasicFunction {
+public abstract class UserSwitchingBasicFunction extends BasicFunction implements CallScopedState {
 
     /**
      * Flag which indicates how many subjects we have pushed, and so we must later
@@ -52,6 +52,7 @@ public abstract class UserSwitchingBasicFunction extends BasicFunction {
     protected void switchUser(final Subject user) {
         context.getBroker().pushSubject(user);
         pushedSubjects++;
+        context.registerCallScopedState(this);
     }
 
     /**
@@ -60,12 +61,20 @@ public abstract class UserSwitchingBasicFunction extends BasicFunction {
      */
     @Override
     public void resetState(final boolean postOptimization) {
+        popSubjects();
+        super.resetState(postOptimization);
+    }
+
+    @Override
+    public void releaseCallState() {
+        popSubjects();
+    }
+
+    private void popSubjects() {
         //if we pushed a subject, we must pop it
         while (pushedSubjects > 0) {
             context.getBroker().popSubject();
             pushedSubjects--;
         }
-
-        super.resetState(postOptimization);
     }
 }

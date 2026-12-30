@@ -31,11 +31,13 @@ import org.exist.storage.txn.Txn;
 import org.exist.test.ExistEmbeddedServer;
 import org.expath.pkg.repo.*;
 import org.expath.pkg.repo.tui.BatchUserInteraction;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,15 +47,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
-
-import static org.junit.Assert.*;
-
+import org.junit.jupiter.api.extension.RegisterExtension;
 public class RestoreAppsTest {
 
-    @ClassRule
-    public static TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    Path temporaryFolder;
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static final String REPO_XML_APP =
@@ -81,7 +81,7 @@ public class RestoreAppsTest {
      * @throws Exception in case of error
      */
     @Test
-    public void restoreSkipNewer() throws Exception {
+    void restoreSkipNewer() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         createAndInstallApp("1.0.0", REPO_XML_APP);
@@ -92,7 +92,7 @@ public class RestoreAppsTest {
 
         createAndInstallApp("2.0.0", REPO_XML_APP);
 
-        restoreAndCheck(pool, backup, "Newer version is already installed.");
+        assertRestore(pool, backup, "Newer version is already installed.");
     }
 
     /**
@@ -106,7 +106,7 @@ public class RestoreAppsTest {
      * @throws Exception in case of error
      */
     @Test
-    public void restoreSkipNewerLib() throws Exception {
+    void restoreSkipNewerLib() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         createAndInstallApp("1.0.0", REPO_XML_LIB);
@@ -117,7 +117,7 @@ public class RestoreAppsTest {
 
         createAndInstallApp("2.0.0", REPO_XML_LIB);
 
-        restoreAndCheck(pool, backup, "Newer version is already installed.");
+        assertRestore(pool, backup, "Newer version is already installed.");
     }
 
     /**
@@ -127,7 +127,7 @@ public class RestoreAppsTest {
      * @throws Exception in case of error
      */
     @Test
-    public void restoreWithIncompleteSemverAndSkipNewer() throws Exception {
+    void restoreWithIncompleteSemverAndSkipNewer() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         createAndInstallApp("1", REPO_XML_APP);
@@ -138,7 +138,7 @@ public class RestoreAppsTest {
 
         createAndInstallApp("2.0.0", REPO_XML_APP);
 
-        restoreAndCheck(pool, backup, "Newer version is already installed.");
+        assertRestore(pool, backup, "Newer version is already installed.");
     }
 
     /**
@@ -149,7 +149,7 @@ public class RestoreAppsTest {
      * @throws Exception in case of error
      */
     @Test
-    public void restoreOverwriteOlder() throws Exception {
+    void restoreOverwriteOlder() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         createAndInstallApp("2.0.0", REPO_XML_APP);
@@ -160,7 +160,7 @@ public class RestoreAppsTest {
 
         createAndInstallApp("1.0.0", REPO_XML_APP);
 
-        restoreAndCheck(pool, backup, null);
+        assertRestore(pool, backup, null);
     }
 
     /**
@@ -174,7 +174,7 @@ public class RestoreAppsTest {
      * @throws Exception in case of error
      */
     @Test
-    public void restoreOverwriteOlderLib() throws Exception {
+    void restoreOverwriteOlderLib() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         createAndInstallApp("2.0.0", REPO_XML_LIB);
@@ -185,7 +185,7 @@ public class RestoreAppsTest {
 
         createAndInstallApp("1.0.0", REPO_XML_LIB);
 
-        restoreAndCheck(pool, backup, null);
+        assertRestore(pool, backup, null);
     }
 
     /**
@@ -195,7 +195,7 @@ public class RestoreAppsTest {
      * @throws Exception in case of error
      */
     @Test
-    public void restoreOverwriteOlderWithIncompleteSemver() throws Exception {
+    void restoreOverwriteOlderWithIncompleteSemver() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 
         createAndInstallApp("2.0.0", REPO_XML_APP);
@@ -206,10 +206,10 @@ public class RestoreAppsTest {
 
         createAndInstallApp("1.0", REPO_XML_APP);
 
-        restoreAndCheck(pool, backup, null);
+        assertRestore(pool, backup, null);
     }
 
-    private void restoreAndCheck(BrokerPool pool, Path backup, String expectedMessage) throws Exception {
+    private void assertRestore(BrokerPool pool, Path backup, String expectedMessage) throws Exception {
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
             Restore restore = new Restore();
@@ -237,7 +237,7 @@ public class RestoreAppsTest {
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final Txn transaction = pool.getTransactionManager().beginTransaction()) {
             SystemExport export = new SystemExport(broker, transaction, null, null, false);
-            String backupDir = temporaryFolder.newFolder().getAbsolutePath();
+            String backupDir = Files.createDirectories(temporaryFolder.resolve("junit")).toAbsolutePath().toString();
             backup = export.export(backupDir, false, true, null);
 
             transaction.commit();
@@ -254,7 +254,7 @@ public class RestoreAppsTest {
                 "   <title>Backup Test App</title>\n" +
                 "   <dependency processor=\"http://exist-db.org\" semver-min=\"5.0.0-RC8\"/>\n" +
                 "</package>";
-        Path xarFile = temporaryFolder.newFile().toPath();
+        Path xarFile = Files.createTempFile(temporaryFolder, "junit", null);
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(xarFile, StandardOpenOption.WRITE))) {
             ZipEntry entry = new ZipEntry("expath-pkg.xml");
             zos.putNextEntry(entry);
@@ -336,4 +336,5 @@ public class RestoreAppsTest {
             // unused
         }
     }
+
 }

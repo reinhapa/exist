@@ -29,7 +29,11 @@ import org.apache.xerces.xni.XNIException;
 import org.apache.xerces.xni.parser.XMLEntityResolver;
 import org.apache.xerces.xni.parser.XMLInputSource;
 import org.exist.resolver.ResolverFactory;
+import org.exist.security.ExternalAccess;
+import org.exist.security.PermissionDeniedException;
 import org.exist.security.Subject;
+import org.exist.source.UrlConnections;
+import org.exist.source.UrlConnections.Timeouts;
 import org.exist.storage.BrokerPool;
 import org.exist.validation.internal.DatabaseResources;
 import org.exist.xmldb.XmldbURI;
@@ -40,7 +44,7 @@ import org.xml.sax.SAXException;
 import org.xmlresolver.Resolver;
 import org.xmlresolver.utils.SaxProducer;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -160,7 +164,13 @@ public class SearchResourceResolver implements XMLEntityResolver, LSResourceReso
             LOG.debug("resourcePath='{}'", resourcePath);
         }
 
-        final InputStream is = URI.create(resourcePath).toURL().openStream();
+        try {
+            // a catalog in the database may map to a location outside of it
+            ExternalAccess.check(subject, ExternalAccess.NetworkAccessGroup.from(brokerPool.getConfiguration()), resourcePath, ExternalAccess.Mode.READ);
+        } catch (final PermissionDeniedException e) {
+            throw new XNIException(e.getMessage(), e);
+        }
+        final InputStream is = UrlConnections.openStreamTrusted(URI.create(resourcePath).toURL(), Timeouts.from(brokerPool.getConfiguration()));
 
         final XMLInputSource xis = new XMLInputSource(xri.getPublicId(), xri.getExpandedSystemId(), xri.getBaseSystemId(), is, UTF_8.name());
 
@@ -199,7 +209,7 @@ public class SearchResourceResolver implements XMLEntityResolver, LSResourceReso
         }
 
         try {
-            final InputStream is = URI.create(resourcePath).toURL().openStream();
+            final InputStream is = UrlConnections.openStreamTrusted(URI.create(resourcePath).toURL(), Timeouts.from(brokerPool.getConfiguration()));
             return new DatabaseLSInput(publicId, systemId, baseURI, is);
         } catch (final IOException e) {
             LOG.error("Could not open resolved schema resource '{}': {}", resourcePath, e.getMessage());

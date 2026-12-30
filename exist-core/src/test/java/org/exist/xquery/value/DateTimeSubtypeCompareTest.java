@@ -22,14 +22,14 @@
 package org.exist.xquery.value;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Regression test for the date/time-family subtype comparison fix.
@@ -41,13 +41,13 @@ import static org.junit.Assert.fail;
  */
 public class DateTimeSubtypeCompareTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer embedded =
             new ExistXmldbEmbeddedServer(false, true, true);
 
     /** xs:dateTimeStamp `le` xs:dateTime — the issue #5478 reproducer. */
     @Test
-    public void dateTimeStampLeDateTime() throws XMLDBException {
+    void dateTimeStampLeDateTime() throws XMLDBException {
         final String query =
                 "declare function local:less($a as xs:string, $b as xs:dateTime) as xs:boolean { "
                 + "  if ($a='') then true() else xs:dateTime($a) <= $b "
@@ -59,7 +59,7 @@ public class DateTimeSubtypeCompareTest {
 
     /** Reverse direction: xs:dateTime vs xs:dateTimeStamp. */
     @Test
-    public void dateTimeGtDateTimeStamp() throws XMLDBException {
+    void dateTimeGtDateTimeStamp() throws XMLDBException {
         final String query =
                 "xs:dateTime('2024-02-01T00:00:00Z') gt xs:dateTimeStamp('2024-01-01T00:00:00.000Z')";
         final ResourceSet rs = embedded.executeQuery(query);
@@ -68,7 +68,7 @@ public class DateTimeSubtypeCompareTest {
 
     /** General-comparison (`=`) flavour. */
     @Test
-    public void dateTimeStampGeneralEqDateTime() throws XMLDBException {
+    void dateTimeStampGeneralEqDateTime() throws XMLDBException {
         final String query =
                 "xs:dateTimeStamp('2024-01-01T00:00:00Z') = xs:dateTime('2024-01-01T00:00:00Z')";
         final ResourceSet rs = embedded.executeQuery(query);
@@ -77,7 +77,7 @@ public class DateTimeSubtypeCompareTest {
 
     /** Sister types must still be rejected. xs:date vs xs:time → XPTY0004. */
     @Test
-    public void sisterTypesStillRejected() throws XMLDBException {
+    void sisterTypesStillRejected() throws XMLDBException {
         final String query =
                 "xs:date('2024-01-01') eq xs:time('12:00:00')";
         try {
@@ -85,8 +85,8 @@ public class DateTimeSubtypeCompareTest {
             fail("Expected XPTY0004 for cross-sister-type comparison, got: "
                     + (rs.getSize() > 0 ? rs.getResource(0).getContent() : "<empty>"));
         } catch (final XMLDBException e) {
-            assertTrue("Expected XPTY0004 in: " + e.getMessage(),
-                    e.getMessage().contains("XPTY0004"));
+            assertTrue(e.getMessage().contains("XPTY0004"),
+                    "Expected XPTY0004 in: " + e.getMessage());
         }
     }
 }

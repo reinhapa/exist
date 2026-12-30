@@ -21,22 +21,22 @@
  */
 package org.exist.config.mapping;
 
-import static org.junit.Assert.*;
-
 import java.io.InputStream;
 
 import org.exist.config.Configuration;
 import org.exist.config.Configurator;
+import org.junit.jupiter.api.Test;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
-import org.junit.Test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * @author <a href="mailto:shabanovd@gmail.com">Dmitriy Shabanov</a>
  *
  */
-public class ConfigurableTest {
+class ConfigurableTest {
 
 	String config1 = "" +
 			"<instance xmlns='http://exist-db.org/Configuration'>" +
@@ -45,9 +45,9 @@ public class ConfigurableTest {
 					//XXX: "<subconfig key='2' secret='secret2'/>"+
 				"</mappedConfig> " +
 			"</instance>";
-	
-	@Test
-	public void simple() throws Exception {
+
+    @Test
+    void simple() throws Exception {
 		InputStream is = new UnsynchronizedByteArrayInputStream(config1.getBytes(UTF_8));
         
         Configuration config = Configurator.parse(is);

@@ -45,10 +45,9 @@ import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xmlunit.builder.DiffBuilder;
@@ -56,6 +55,7 @@ import org.xmlunit.builder.Input;
 import org.xmlunit.diff.Diff;
 
 import javax.xml.transform.Source;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,8 +65,8 @@ import java.util.Random;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Test expectations to check that the correct entries
@@ -82,22 +82,22 @@ public class JournalXmlTest extends AbstractJournalTest<String> {
 
     private static final int TEXT_PAGE_SIZE = 4032;
 
-    @ClassRule
-    public static final TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    static Path temporaryFolder;
     private static Path testFile1 = null;
     private static Path testFile2 = null;
 
-    @BeforeClass
-    public static void storeTempXmlDocs() throws IOException {
-        testFile1 = temporaryFolder.getRoot().toPath().resolve("JournalXmlTest.doc1.xml");
+    @BeforeAll
+    static void storeTempXmlDocs() throws IOException {
+        testFile1 = temporaryFolder.resolve("JournalXmlTest.doc1.xml");
         Files.write(testFile1, Arrays.asList("<element1>text1</element1>"), CREATE_NEW);
 
-        testFile2 = temporaryFolder.getRoot().toPath().resolve("JournalXmlTest.doc2.xml");
+        testFile2 = temporaryFolder.resolve("JournalXmlTest.doc2.xml");
         Files.write(testFile2, Arrays.asList("<element2>text2</element2>"), CREATE_NEW);
     }
 
     @Test
-    public void largeJournalEntry_nonCorrupt() throws EXistException, LockException, SAXException, PermissionDeniedException, IOException, InterruptedException {
+    void largeJournalEntryNonCorrupt() throws EXistException, LockException, SAXException, PermissionDeniedException, IOException, InterruptedException {
         checkpointJournalAndSwitchFile();
 
         // generate a string filled with random a-z characters which is larger than the journal buffer
@@ -126,7 +126,7 @@ public class JournalXmlTest extends AbstractJournalTest<String> {
     }
 
     @Test
-    public void largeJournalEntry_corrupt() throws EXistException, LockException, SAXException, PermissionDeniedException, IOException, InterruptedException {
+    void largeJournalEntryCorrupt() throws EXistException, LockException, SAXException, PermissionDeniedException, IOException, InterruptedException {
         checkpointJournalAndSwitchFile();
 
         // generate a string filled with random a-z characters which is larger than the journal buffer
@@ -654,7 +654,7 @@ public class JournalXmlTest extends AbstractJournalTest<String> {
                 .checkForSimilar()
                 .build();
 
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Override

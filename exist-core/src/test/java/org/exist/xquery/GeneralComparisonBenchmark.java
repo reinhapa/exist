@@ -22,17 +22,17 @@
 package org.exist.xquery;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.AfterClass;
-import org.junit.Assume;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XQueryService;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * Performance benchmark for GeneralComparison predicate evaluation.
@@ -49,7 +49,7 @@ import org.xmldb.api.modules.XQueryService;
  */
 public class GeneralComparisonBenchmark {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer server = new ExistXmldbEmbeddedServer(false, true, true);
 
     private static final String COLLECTION_NAME = "benchmark-general-comparison";
@@ -59,14 +59,14 @@ public class GeneralComparisonBenchmark {
     private static final int WARMUP_ITERATIONS = 3;
     private static final int MEASURE_ITERATIONS = 5;
 
-    @BeforeClass
-    public static void assumeBenchmarks() {
-        Assume.assumeTrue("Benchmarks are disabled. Set -Dexist.run.benchmarks=true to enable.",
-                Boolean.getBoolean("exist.run.benchmarks"));
+    @BeforeAll
+    static void assumeBenchmarks() {
+        Assumptions.assumeTrue(Boolean.getBoolean("exist.run.benchmarks"),
+                "Benchmarks are disabled. Set -Dexist.run.benchmarks=true to enable.");
     }
 
-    @BeforeClass
-    public static void setUp() throws XMLDBException {
+    @BeforeAll
+    static void setUp() throws XMLDBException {
         if (!Boolean.getBoolean("exist.run.benchmarks")) {
             return;
         }
@@ -91,8 +91,8 @@ public class GeneralComparisonBenchmark {
         }
     }
 
-    @AfterClass
-    public static void tearDown() throws XMLDBException {
+    @AfterAll
+    static void tearDown() throws XMLDBException {
         if (!Boolean.getBoolean("exist.run.benchmarks")) {
             return;
         }
@@ -103,7 +103,7 @@ public class GeneralComparisonBenchmark {
     }
 
     @Test
-    public void predicateAttrEqLiteral() throws XMLDBException {
+    void predicateAttrEqLiteral() throws XMLDBException {
         for (final int size : DATA_SIZES) {
             final String query = String.format(
                     "count(doc('%s/data-%d.xml')//item[@v = 'v0'])",
@@ -113,7 +113,7 @@ public class GeneralComparisonBenchmark {
     }
 
     @Test
-    public void predicateAttrEqVar() throws XMLDBException {
+    void predicateAttrEqVar() throws XMLDBException {
         for (final int size : DATA_SIZES) {
             final String query = String.format(
                     "let $x := 'v0' return count(doc('%s/data-%d.xml')//item[@v = $x])",
@@ -123,7 +123,7 @@ public class GeneralComparisonBenchmark {
     }
 
     @Test
-    public void predicateMapGetCtxAttr() throws XMLDBException {
+    void predicateMapGetCtxAttr() throws XMLDBException {
         for (final int size : DATA_SIZES) {
             final String query = String.format(
                     "let $map := map { 'k0': 'v0', 'k1': 'v1', 'k2': 'v2', 'k3': 'v3', 'k4': 'v4' } " +
@@ -134,7 +134,7 @@ public class GeneralComparisonBenchmark {
     }
 
     @Test
-    public void predicateLocalFnCtxAttr() throws XMLDBException {
+    void predicateLocalFnCtxAttr() throws XMLDBException {
         for (final int size : DATA_SIZES) {
             final String query = String.format(
                     "declare function local:get($k as xs:string) as xs:string? { " +

@@ -22,24 +22,23 @@
 package org.exist.xquery.functions.util;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.ClassRule;
-import org.junit.Test;
-
-import static org.junit.Assert.*;
-
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
+import org.junit.jupiter.api.extension.RegisterExtension;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * @author ljo
  */
 public class BaseConverterTest {
 
-    @ClassRule
+    @RegisterExtension
     public static ExistXmldbEmbeddedServer existXmldbEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     @Test
-    public void testBaseConverterOctalToInt() throws XMLDBException {
+    void testBaseConverterOctalToInt() throws XMLDBException {
         final String query = "util:base-to-integer(0755, 8)";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -47,7 +46,7 @@ public class BaseConverterTest {
     }
 
     @Test
-    public void testBaseConverterIntToHex() throws XMLDBException {
+    void testBaseConverterIntToHex() throws XMLDBException {
         final String query = "util:integer-to-base(10, 16)";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -55,7 +54,7 @@ public class BaseConverterTest {
     }
 
     @Test
-    public void testBaseConverterIntToBinary() throws XMLDBException {
+    void testBaseConverterIntToBinary() throws XMLDBException {
         final String query = "util:integer-to-base(4, 2)";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();

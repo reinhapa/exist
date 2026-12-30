@@ -113,8 +113,8 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.zip.DeflaterOutputStream;
-import javax.annotation.Nullable;
-import javax.annotation.concurrent.GuardedBy;
+import org.jspecify.annotations.Nullable;
+import net.jcip.annotations.GuardedBy;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.OutputKeys;
 
@@ -302,6 +302,10 @@ public class RpcConnection implements RpcAPI {
      */
     @Deprecated(since = "7.0")
     private CompiledXQuery compile(final DBBroker broker, final Source source, final Map<String, Object> parameters) throws XPathException, IOException, PermissionDeniedException {
+        if (source instanceof StringSource) {
+            // the text of the query came with the request; a stored query is up to its permissions
+            factory.getXQuerySubmission().check(user, "XQuery");
+        }
         final XQuery xquery = broker.getBrokerPool().getXQueryService();
         final XQueryPool pool = broker.getBrokerPool().getXQueryPool();
         CompiledXQuery compiled = pool.borrowCompiledXQuery(broker, source);
@@ -660,11 +664,6 @@ public class RpcConnection implements RpcAPI {
             properties.setProperty(OutputKeys.OMIT_XML_DECLARATION, omitXmlDeclaration);
         }
 
-        if (!properties.containsKey(EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION)) {
-            final String omitOriginalXmlDeclaration = broker.getConfiguration().getProperty(Serializer.OMIT_ORIGINAL_XML_DECLARATION_ATTRIBUTE, "no");
-            properties.setProperty(EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION, omitOriginalXmlDeclaration);
-        }
-
         if (!properties.containsKey(EXistOutputKeys.OUTPUT_DOCTYPE)) {
             final String outputDocType = broker.getConfiguration().getProperty(Serializer.PROPERTY_OUTPUT_DOCTYPE, "yes");
             properties.setProperty(EXistOutputKeys.OUTPUT_DOCTYPE, outputDocType);
@@ -873,6 +872,7 @@ public class RpcConnection implements RpcAPI {
     }
 
     private int xupdate(final XmldbURI collUri, final String xupdate) throws PermissionDeniedException, EXistException {
+        factory.getXUpdateSubmission().check(user, "XUpdate");
         return withDb((broker, transaction) -> {
             try (final Collection collectionRef = this.<Collection>readCollection(collUri).apply((collection, broker1, transaction1) -> collection);
                  final Reader reader = new StringReader(xupdate)) {
@@ -902,6 +902,7 @@ public class RpcConnection implements RpcAPI {
     }
 
     private int xupdateResource(final XmldbURI docUri, final String xupdate) throws PermissionDeniedException, EXistException {
+        factory.getXUpdateSubmission().check(user, "XUpdate");
         return withDb((broker, transaction) -> {
             final MutableDocumentSet docs = this.<MutableDocumentSet>readDocument(docUri).apply((document, broker1, transaction1) -> {
                 //TODO : register a lock (which one ?) within the transaction ?
@@ -1350,6 +1351,8 @@ public class RpcConnection implements RpcAPI {
                          final int overwrite, @Nullable final Date created, @Nullable final Date modified) throws URISyntaxException, EXistException, PermissionDeniedException {
         final XmldbURI docUri = XmldbURI.xmldbUriFor(documentPath);
         return this.<Boolean>writeCollection(docUri.removeLastSegment()).apply((collection, broker, transaction) -> {
+            // the transaction stores this document only, so the document's lock can be held until it ends
+            transaction.setHoldDocumentLocksUntilEnd(true);
 
             try(final ManagedDocumentLock lockedDocument = broker.getBrokerPool().getLockManager().acquireDocumentWriteLock(docUri)) {
                 if (overwrite == 0) {
@@ -1453,6 +1456,8 @@ public class RpcConnection implements RpcAPI {
     private boolean parseLocal(final String localFile, final XmldbURI docUri, final int overwrite, final String mimeType, final Boolean isXML, final Date created, final Date modified)
             throws EXistException, PermissionDeniedException {
         return this.<Boolean>writeCollection(docUri.removeLastSegment()).apply((collection, broker, transaction) -> {
+            // the transaction stores this document only, so the document's lock can be held until it ends
+            transaction.setHoldDocumentLocksUntilEnd(true);
 
             try(final ManagedDocumentLock lockedDocument = broker.getBrokerPool().getLockManager().acquireDocumentWriteLock(docUri)) {
 
@@ -1530,6 +1535,8 @@ public class RpcConnection implements RpcAPI {
 
             // keep a write lock in the transaction
             transaction.acquireCollectionLock(() -> broker.getBrokerPool().getLockManager().acquireCollectionWriteLock(collection.getURI()));
+            // the transaction stores this document only, so the document's lock can be held until it ends
+            transaction.setHoldDocumentLocksUntilEnd(true);
 
             try(final ManagedDocumentLock lockedDocument = broker.getBrokerPool().getLockManager().acquireDocumentWriteLock(docUri)) {
                 if (overwrite == 0) {
@@ -1606,7 +1613,7 @@ public class RpcConnection implements RpcAPI {
     }
 
     protected String printAll(final DBBroker broker, final Sequence resultSet, int howmany,
-                              int start, final Map<String, Object> properties, final long queryTime) throws EXistException, SAXException, XPathException, IOException {
+                              int start, final Map<String, Object> properties, final long queryTime) throws EXistException, PermissionDeniedException, SAXException, XPathException, IOException {
         if (resultSet.isEmpty()) {
             final StringBuilder buf = new StringBuilder();
             final String opt = (String) properties.get(OutputKeys.OMIT_XML_DECLARATION);
@@ -1997,17 +2004,8 @@ public class RpcConnection implements RpcAPI {
 
         final Optional<String> sortBy = Optional.ofNullable(parameters.get(RpcAPI.SORT_EXPR)).map(Object::toString);
 
-        return this.<Map<String, Object>>readDocument(XmldbURI.createInternal(pathToQuery)).apply((document, broker, transaction) -> {
-            final BinaryDocument xquery = (BinaryDocument) document;
-            if (xquery.getResourceType() != DocumentImpl.BINARY_FILE) {
-                throw new EXistException("Document " + pathToQuery + " is not a binary resource");
-            }
-
-            if (!xquery.getPermissions().validate(user, Permission.READ | Permission.EXECUTE)) {
-                throw new PermissionDeniedException("Insufficient privileges to access resource");
-            }
-
-            final Source source = new DBSource(broker.getBrokerPool(), xquery, true);
+        return withDb((broker, transaction) -> {
+            final Source source = resolveStoredXQuery(broker, transaction, pathToQuery);
 
             try {
                 final Map<String, Object> rpcResponse = this.<Map<String, Object>>compileQuery(broker, transaction, source, parameters)
@@ -2025,17 +2023,8 @@ public class RpcConnection implements RpcAPI {
 
         final Optional<String> sortBy = Optional.ofNullable(parameters.get(RpcAPI.SORT_EXPR)).map(Object::toString);
 
-        return this.<Map<String, Object>>readDocument(XmldbURI.createInternal(pathToQuery)).apply((document, broker, transaction) -> {
-            final BinaryDocument xquery = (BinaryDocument) document;
-            if (xquery.getResourceType() != DocumentImpl.BINARY_FILE) {
-                throw new EXistException("Document " + pathToQuery + " is not a binary resource");
-            }
-
-            if (!xquery.getPermissions().validate(user, Permission.READ | Permission.EXECUTE)) {
-                throw new PermissionDeniedException("Insufficient privileges to access resource");
-            }
-
-            final Source source = new DBSource(broker.getBrokerPool(), xquery, true);
+        return withDb((broker, transaction) -> {
+            final Source source = resolveStoredXQuery(broker, transaction, pathToQuery);
 
             try {
                 final Map<String, Object> rpcResponse = this.<Map<String, Object>>compileQuery(broker, transaction, source, parameters)
@@ -2044,6 +2033,36 @@ public class RpcConnection implements RpcAPI {
             } catch (final XPathException e) {
                 throw new EXistException(e);
             }
+        });
+    }
+
+    /**
+     * Resolves a stored XQuery to a {@link Source}, holding the document READ_LOCK only while
+     * the document is resolved and its permissions are checked. The lock is released on return,
+     * before the query is compiled and executed: holding the query document's lock while the
+     * executor goes on to acquire further collection/document locks is one edge of the
+     * save-while-running deadlock (#6593).
+     *
+     * @param broker the broker to use for the operation
+     * @param transaction the transaction to use for the operation
+     * @param pathToQuery the database path of the stored query
+     *
+     * @return the source of the stored query
+     *
+     * @throws EXistException if the document is missing or is not a binary resource
+     * @throws PermissionDeniedException if the current user may not execute the stored query
+     */
+    private Source resolveStoredXQuery(final DBBroker broker, final Txn transaction, final String pathToQuery) throws EXistException, PermissionDeniedException {
+        return this.<Source>readDocument(broker, transaction, XmldbURI.createInternal(pathToQuery)).apply((document, broker1, transaction1) -> {
+            if (document.getResourceType() != DocumentImpl.BINARY_FILE) {
+                throw new EXistException("Document " + pathToQuery + " is not a binary resource");
+            }
+
+            if (!document.getPermissions().validate(user, Permission.READ | Permission.EXECUTE)) {
+                throw new PermissionDeniedException("Insufficient privileges to access resource");
+            }
+
+            return new DBSource(broker1.getBrokerPool(), (BinaryDocument) document, true);
         });
     }
 
@@ -2074,6 +2093,8 @@ public class RpcConnection implements RpcAPI {
         return this.<Boolean>writeCollection(docUri.removeLastSegment()).apply((collection, broker, transaction) -> {
             // keep a write lock in the transaction
             transaction.acquireCollectionLock(() -> broker.getBrokerPool().getLockManager().acquireCollectionWriteLock(collection.getURI()));
+            // the transaction removes this document only, so the document's lock can be held until it ends
+            transaction.setHoldDocumentLocksUntilEnd(true);
 
             try(final LockedDocument lockedDoc = collection.getDocumentWithLock(broker, docUri.lastSegment(), LockMode.WRITE_LOCK)) {
                 if (lockedDoc == null) {
@@ -3003,7 +3024,7 @@ public class RpcConnection implements RpcAPI {
     }
 
     private Map<String, Object> summaryToMap(final long queryTime, @Nullable final Sequence results,
-            @Nullable final java.util.Collection<NodeCount> nodeCounts, @Nullable final java.util.Collection<DoctypeCount> doctypeCounts) {
+            final java.util.@Nullable Collection<NodeCount> nodeCounts, final java.util.@Nullable Collection<DoctypeCount> doctypeCounts) {
         final Map<String, Object> result = new HashMap<>();
 
         result.put("queryTime", queryTime);
@@ -3066,7 +3087,18 @@ public class RpcConnection implements RpcAPI {
         });
     }
 
-    private Properties toProperties(final Map<String, Object> parameters) {
+    /**
+     * The serialization parameters which came with a request.
+     *
+     * @throws PermissionDeniedException if they have the server run a stylesheet, the one they name
+     *     or the one the document names itself, and the user may not ask for that
+     */
+    private Properties toProperties(final Map<String, Object> parameters) throws PermissionDeniedException {
+        final Object stylesheet = parameters.get(EXistOutputKeys.STYLESHEET);
+        if ((stylesheet != null && !stylesheet.toString().isEmpty())
+                || "yes".equalsIgnoreCase(String.valueOf(parameters.get(EXistOutputKeys.PROCESS_XSL_PI)))) {
+            factory.getXslSubmission().check(user, "a stylesheet");
+        }
         final Properties properties = new Properties();
         properties.putAll(parameters);
         return properties;
@@ -3144,19 +3176,36 @@ public class RpcConnection implements RpcAPI {
         final LockMode srcCollectionMode = move
                 || docUri.removeLastSegment().equals(destUri) ? LockMode.WRITE_LOCK : LockMode.READ_LOCK;
 
+        /*
+         * Lock the destination Collection first, then the source Collection, and only then the document, and hold
+         * all three until the operation is done:
+         *
+         * - taking both Collection locks before the document lock avoids waiting for a Collection while holding a
+         *   document that a reader, which locks Collections before their documents, may be waiting for;
+         * - taking the WRITE_LOCK first avoids upgrading a READ_LOCK on a shared ancestor Collection (e.g. /db) to
+         *   a WRITE_LOCK when copying;
+         * - NativeBroker#moveResource expects the source Collection to be locked, so it is not released early.
+         */
         return withDb((broker, transaction) ->
-                this.<Boolean>withCollection(srcCollectionMode, broker, transaction, docUri.removeLastSegment()).apply((source, broker1, transaction1) ->
-                        this.<Boolean>writeDocument(broker1, transaction1, source, docUri).apply((document, broker2, transaction2) ->
-                                this.<Boolean>writeCollection(broker2, transaction2, destUri).apply((destination, broker3, transaction3) -> {
-                                    if (move) {
-                                        broker3.moveResource(transaction3, document, destination, newName);
-                                    } else {
-                                        broker3.copyResource(transaction3, document, destination, newName, preserve);
+                this.<Boolean>writeCollection(broker, transaction, destUri).apply((destination, broker1, transaction1) ->
+                        this.<Boolean>withCollection(srcCollectionMode, broker1, transaction1, docUri.removeLastSegment()).apply((source, broker2, transaction2) -> {
+                            try (final LockedDocument lockedDocument = source.getDocumentWithLock(broker2, docUri.lastSegment(), LockMode.WRITE_LOCK)) {
+                                if (lockedDocument == null) {
+                                    final String msg = "document " + docUri + " not found!";
+                                    if (LOG.isDebugEnabled()) {
+                                        LOG.debug(msg);
                                     }
-                                    return true;
-                                })
-                        )
+                                    throw new EXistException(msg);
+                                }
 
+                                if (move) {
+                                    broker2.moveResource(transaction2, lockedDocument.getDocument(), destination, newName);
+                                } else {
+                                    broker2.copyResource(transaction2, lockedDocument.getDocument(), destination, newName, preserve);
+                                }
+                                return true;
+                            }
+                        })
                 )
         );
     }
@@ -3185,9 +3234,16 @@ public class RpcConnection implements RpcAPI {
         final LockMode srcCollectionMode = move
                 || collUri.equals(destUri) ? LockMode.WRITE_LOCK : LockMode.READ_LOCK;
 
+        /*
+         * Lock the destination Collection before the source Collection. Copying takes a READ_LOCK on the source,
+         * which puts an INTENTION_READ on each of its ancestors; if the destination is one of them (e.g. /db), taking
+         * its WRITE_LOCK afterwards would have to upgrade that INTENTION_READ, and two threads doing so, or one doing
+         * so while others wait to write the same Collection, wait for each other. Taking the WRITE_LOCK first means
+         * the source's locks are then covered by it.
+         */
         return withDb((broker, transaction) ->
-                this.<Boolean>withCollection(srcCollectionMode, broker, transaction, collUri).apply((source, broker1, transaction1) ->
-                        this.<Boolean>writeCollection(broker1, transaction1, destUri).apply((destination, broker2, transaction2) -> {
+                this.<Boolean>writeCollection(broker, transaction, destUri).apply((destination, broker1, transaction1) ->
+                        this.<Boolean>withCollection(srcCollectionMode, broker1, transaction1, collUri).apply((source, broker2, transaction2) -> {
                             if (move) {
                                 broker2.moveCollection(transaction2, source, destination, newName);
                             } else {
@@ -3287,7 +3343,7 @@ public class RpcConnection implements RpcAPI {
             // TODO DWES reconsider
             try (final InputStream is = new EmbeddedInputStream(new XmldbURL(docUri))) {
                 // Perform validation
-                final ValidationReport report = validator.validate(is);
+                final ValidationReport report = validator.validate(is, null, docUri.toString());
 
                 // Return validation result
                 return report.isValid();
@@ -3937,21 +3993,6 @@ public class RpcConnection implements RpcAPI {
      */
     private <R> Function2E<XmlRpcDocumentFunction<R>, R, EXistException, PermissionDeniedException> writeDocument(final DBBroker broker, final Txn transaction, final XmldbURI uri) throws EXistException, PermissionDeniedException {
         return withDocument(LockMode.WRITE_LOCK, broker, transaction, uri);
-    }
-
-    /**
-     * Higher-order function for performing write locked operations on a document
-     *
-     * @param broker      The broker to use for the operation
-     * @param transaction The transaction to use for the operation
-     * @param collection  The collection in which the document resides
-     * @param uri         The full XmldbURI of the document
-     * @return A function to receive an operation to perform on the locked database document
-     * @throws EXistException if an internal error occurs
-     * @throws PermissionDeniedException If the current user is not allowed to perform this action
-     */
-    private <R> Function2E<XmlRpcDocumentFunction<R>, R, EXistException, PermissionDeniedException> writeDocument(final DBBroker broker, final Txn transaction, final Collection collection, final XmldbURI uri) throws EXistException, PermissionDeniedException {
-        return withDocument(LockMode.WRITE_LOCK, broker, transaction, collection, uri);
     }
 
     //TODO(AR) consider interleaving the collection and document access, i.e. we could be finished with (and release the lock on) the collection once we have access to a handle to the document

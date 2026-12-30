@@ -32,6 +32,8 @@
  */
 package org.exist.resolver;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.apache.xerces.impl.dtd.XMLDTDDescription;
 import org.apache.xerces.impl.xs.XSDDescription;
 import org.apache.xerces.util.SAXInputSource;
@@ -43,11 +45,13 @@ import org.apache.xerces.xni.grammars.XMLSchemaDescription;
 import org.apache.xerces.xni.parser.XMLEntityResolver;
 import org.apache.xerces.xni.parser.XMLInputSource;
 import org.exist.util.XMLReaderObjectFactory;
+import org.w3c.dom.ls.LSResourceResolver;
 import org.xml.sax.*;
 import org.xmlresolver.Resolver;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
+import java.io.StringReader;
 
 /**
  * Adapts an {@link org.xmlresolver.Resolver} for use
@@ -56,7 +60,16 @@ import java.io.IOException;
  * @author <a href="mailto:adam@evolvedbinary.com">Adam Retter</a>
  */
 public class XercesXmlResolverAdapter implements XMLEntityResolver {
+    private static final Logger LOG = LogManager.getLogger(XercesXmlResolverAdapter.class);
+
     private final Resolver resolver;
+
+    /**
+     * When true, an external DTD subset that the catalog cannot resolve is only fetched if it lives
+     * in the database; anything else is treated as an empty subset. The system id of an untrusted
+     * document must not make the server open arbitrary files or network connections (see #2476).
+     */
+    private volatile boolean restrictExternalSubset = false;
 
     public XercesXmlResolverAdapter(final Resolver resolver) {
         this.resolver = resolver;
@@ -95,6 +108,11 @@ public class XercesXmlResolverAdapter implements XMLEntityResolver {
             // resolve the entity via an org.xmlresolver.Resolver
             final InputSource src = resolver.resolveEntity(name, xmlResourceIdentifier.getPublicId(), xmlResourceIdentifier.getBaseSystemId(), systemId);
             if (src == null) {
+                if (restrictExternalSubset && xmlResourceIdentifier instanceof XMLDTDDescription && !isDatabaseUri(systemId)) {
+                    LOG.debug("External DTD subset '{}' is not in the catalog, treating it as empty", systemId);
+                    return new XMLInputSource(xmlResourceIdentifier.getPublicId(), systemId,
+                            xmlResourceIdentifier.getBaseSystemId(), new StringReader(""), null);
+                }
                 return null;
             }
 
@@ -102,6 +120,37 @@ public class XercesXmlResolverAdapter implements XMLEntityResolver {
 
         } catch (final SAXException e) {
             throw new XNIException(e);
+        }
+    }
+
+    private static boolean isDatabaseUri(@Nullable final String systemId) {
+        return systemId != null && systemId.startsWith("xmldb:");
+    }
+
+    /**
+     * Restricts, or not, where an external DTD subset that the catalog cannot resolve may be loaded
+     * from. See {@link #restrictExternalSubset}.
+     *
+     * @param restrict true to only load such a subset from the database
+     */
+    public void setRestrictExternalSubset(final boolean restrict) {
+        this.restrictExternalSubset = restrict;
+    }
+
+    /**
+     * Get the adapter that is set as the entity resolver of the {@code xmlReader}.
+     *
+     * @param xmlReader the Xerces XML Reader
+     *
+     * @return the adapter, or null if the reader has no entity resolver or a different one
+     */
+    @Nullable
+    public static XercesXmlResolverAdapter getFrom(final XMLReader xmlReader) {
+        try {
+            final Object current = xmlReader.getProperty(XMLReaderObjectFactory.APACHE_PROPERTIES_INTERNAL_ENTITYRESOLVER);
+            return current instanceof XercesXmlResolverAdapter adapter ? adapter : null;
+        } catch (final SAXNotRecognizedException | SAXNotSupportedException e) {
+            return null;
         }
     }
 
@@ -148,15 +197,12 @@ public class XercesXmlResolverAdapter implements XMLEntityResolver {
      * @throws SAXNotSupportedException if the property is not supported by the XMLReader
      * @throws SAXNotRecognizedException if the property is not recognised by the XMLReader
      */
-    public static void setXmlReaderEntityResolver(final XMLReader xmlReader, @Nullable final org.w3c.dom.ls.LSResourceResolver resolver) throws SAXNotSupportedException, SAXNotRecognizedException {
-        if (resolver instanceof Resolver xmlResolver) {
-            setXmlReaderEntityResolver(xmlReader, xmlResolver);
-        } else if (resolver instanceof XMLEntityResolver xmlEntityResolver) {
-            setXmlReaderEntityResolver(xmlReader, xmlEntityResolver);
-        } else if (resolver == null) {
-            setXmlReaderEntityResolver(xmlReader, (XMLEntityResolver) null);
-        } else {
-            throw new SAXNotSupportedException("Unsupported LSResourceResolver implementation: " + resolver.getClass().getName());
+    public static void setXmlReaderEntityResolver(final XMLReader xmlReader, @Nullable final LSResourceResolver resolver) throws SAXNotSupportedException, SAXNotRecognizedException {
+        switch (resolver) {
+            case null -> setXmlReaderEntityResolver(xmlReader, (XMLEntityResolver) null);
+            case Resolver xmlResolver -> setXmlReaderEntityResolver(xmlReader, xmlResolver);
+            case XMLEntityResolver xmlEntityResolver -> setXmlReaderEntityResolver(xmlReader, xmlEntityResolver);
+            default -> throw new SAXNotSupportedException("Unsupported LSResourceResolver implementation: " + resolver.getClass().getName());
         }
     }
 
@@ -167,5 +213,46 @@ public class XercesXmlResolverAdapter implements XMLEntityResolver {
      */
     public Resolver getResolver() {
         return resolver;
+    }
+
+    /**
+     * Wraps {@code resolver} as an {@link LSResourceResolver}, falling back to {@code namespaceURI}
+     * as the system id whenever the caller doesn't supply one -- the same fallback {@link
+     * #resolveEntity} already performs for the XNI/SAX pipeline (see its {@code systemId} lookup).
+     *
+     * <p>This fallback matters because {@link Resolver#resolveResource} requires a non-null system
+     * id before it will consult its catalog at all; without it, an OASIS catalog's {@code <uri>}
+     * entry keyed purely by namespace (no {@code schemaLocation} hint on the instance) is invisible
+     * to the XSD 1.1 dynamic-discovery {@link javax.xml.validation.Validator}, which calls {@link
+     * LSResourceResolver#resolveResource} with the root element's namespace but no system id --
+     * even though the same catalog entry already works for the default SAX pipeline via {@link
+     * #resolveEntity}.</p>
+     *
+     * @param resolver the resolver to wrap.
+     *
+     * @return an {@link LSResourceResolver} view of {@code resolver} with the namespace fallback applied.
+     */
+    public static LSResourceResolver asLSResourceResolver(final Resolver resolver) {
+        return (type, namespaceURI, publicId, systemId, baseURI) -> {
+            final String effectiveSystemId = systemId != null ? systemId : namespaceURI;
+            return resolver.resolveResource(type, namespaceURI, publicId, effectiveSystemId, baseURI);
+        };
+    }
+
+    /**
+     * As {@link #asLSResourceResolver(Resolver)}, but accepting whichever concrete resolver type
+     * {@code Shared#resolveCatalogArgument} returns -- the namespace fallback is only applied when
+     * {@code resolver} is an {@link Resolver} (the implementation that needs it); any other {@link
+     * LSResourceResolver} (e.g. {@link org.exist.validation.resolver.SearchResourceResolver}, which
+     * already resolves purely by namespace on its own) is returned unchanged, as is {@code null}.
+     *
+     * @param resolver the resolver to adapt, or null.
+     *
+     * @return an {@link LSResourceResolver} with the namespace fallback applied where needed, or
+     * {@code null} if {@code resolver} was {@code null}.
+     */
+    @Nullable
+    public static LSResourceResolver asLSResourceResolver(@Nullable final LSResourceResolver resolver) {
+        return resolver instanceof Resolver xmlResolver ? asLSResourceResolver(xmlResolver) : resolver;
     }
 }

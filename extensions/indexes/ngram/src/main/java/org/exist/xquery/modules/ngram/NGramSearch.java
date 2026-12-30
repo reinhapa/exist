@@ -29,6 +29,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.exist.dom.persistent.DocumentSet;
 import org.exist.dom.persistent.EmptyNodeSet;
+import org.exist.dom.persistent.NewArrayNodeSet;
 import org.exist.dom.persistent.Match;
 import org.exist.dom.persistent.NodeProxy;
 import org.exist.dom.persistent.NodeSet;
@@ -263,7 +264,7 @@ public class NGramSearch extends Function implements Optimizable {
                     qnames = new ArrayList<>(1);
                     qnames.add(contextQName);
                 }
-                result = processMatches(index, docs, qnames, key, inNodes, NodeSet.ANCESTOR);
+                result = onInputNodes(processMatches(index, docs, qnames, key, inNodes, NodeSet.ANCESTOR), inNodes);
                 if( context.getProfiler().traceFunctions() ) {
                     // report index use
                     context.getProfiler().traceIndexUsage( context, "ngram", this, PerformanceStats.IndexOptimizationLevel.BASIC, System.currentTimeMillis() - start );
@@ -272,6 +273,32 @@ public class NGramSearch extends Function implements Optimizable {
         } else {
             contextStep.setPreloadedData(contextSequence.getDocumentSet(), preselectResult);
             result = getArgument(0).eval(contextSequence, null).toNodeSet();
+        }
+        return result;
+    }
+
+    /**
+     * The parts of a query are searched and put together on nodes of their own, so that their matches are not mixed;
+     * the result is the input nodes those stand for, with their matches. A predicate evaluated per item keeps its
+     * context item, so that is where the matches have to be.
+     *
+     * @param found the nodes the query found, each a copy of an input node
+     * @param inNodes the input nodes
+     * @return the input nodes found, with the matches
+     */
+    private static NodeSet onInputNodes(final NodeSet found, final NodeSet inNodes) {
+        if (found.isEmpty()) {
+            return found;
+        }
+        final NodeSet result = new NewArrayNodeSet();
+        for (final NodeProxy node : found) {
+            final NodeProxy input = inNodes.get(node);
+            if (input == null) {
+                result.add(node);
+            } else {
+                // the input node is the caller's: the result is a copy of it with the matches
+                result.add(input.withMatchesOf(node));
+            }
         }
         return result;
     }
@@ -381,8 +408,11 @@ public class NGramSearch extends Function implements Optimizable {
             } else {
                 if (token.startsWith("[")) {
                     Set<String> strings = new HashSet<>(token.length() - 2);
-                    for (int i = 1; i < token.length() - 1; i++)
-                        strings.add(Character.toString(token.charAt(i)));
+                    for (int i = 1; i < token.length() - 1;) {
+                        int codePoint = token.codePointAt(i);
+                        strings.add(Character.toString(codePoint));
+                        i += Character.charCount(codePoint);
+                    }
                     expressions.add(new AlternativeStrings(this, strings));
                 } else {
                     expressions.add(new FixedString(this, unescape(token)));
@@ -555,10 +585,8 @@ public class NGramSearch extends Function implements Optimizable {
             headMatch = headMatch.getNextMatch();
             }
         if (continuousMatch != null) {
-            NodeProxies.filterMatches(tail, match -> match.getContextId() != getExpressionId());
-
-            tail.addMatch(continuousMatch);
-            return tail;
+            return NodeProxies.filterMatches(tail, match -> match.getContextId() != getExpressionId())
+                    .withMatch(continuousMatch);
         }
         return null;
     }
@@ -566,21 +594,15 @@ public class NGramSearch extends Function implements Optimizable {
     @Override
 	public int getDependencies() {
         final Expression stringArg = getArgument(0);
+        // a query computed in a predicate has a value for each item, evaluated with that item as the context
+        // a query that reads the focus has a value for each item as well
         if (Type.subTypeOf(stringArg.returnsType(), Type.NODE)
-            && !Dependency.dependsOn(stringArg, Dependency.CONTEXT_ITEM)) {
-            // Check if any other argument depends on a local iteration variable.
-            // If so, the expression cannot be bulk-evaluated during ForExpr preEval
-            // because the variable value changes per iteration. (GH-2204)
-            // Only LOCAL_VARS (same for/let scope) prevent bulk evaluation;
-            // CONTEXT_VARS (outer scope) are static and safe to preselect.
-            for (int i = 1; i < getArgumentCount(); i++) {
-                if (Dependency.dependsOnLocalVar(getArgument(i))) {
-                    return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
-                }
-            }
-            return Dependency.CONTEXT_SET;
+            && !Dependency.dependsOn(stringArg, Dependency.CONTEXT_ITEM)
+            && !Dependency.dependsOn(getArgument(1), Dependency.CONTEXT_ITEM)
+            && !keyReadsFocus()) {
+            return Dependency.CONTEXT_SET | focusDependencies();
         } else {
-            return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
+            return Dependency.CONTEXT_SET | Dependency.CONTEXT_ITEM | focusDependencies();
         }
     }
 
@@ -623,5 +645,11 @@ public class NGramSearch extends Function implements Optimizable {
             n[count] = bld.toString();
         }
         return n;
+    }
+
+    @Override
+    public void clearPreSelection() {
+        preselectResult = null;
+        LocationStep.forgetPreloadedData(contextStep);
     }
 }

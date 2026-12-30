@@ -25,32 +25,33 @@ import org.apache.lucene.search.BooleanClause;
 import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.util.BytesRef;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-public class LuceneIndexWorkerBatchSizeTest {
+class LuceneIndexWorkerBatchSizeTest {
 
     @Test
-    public void clampBatchClausesNegativeBecomesOne() {
+    void clampBatchClausesNegativeBecomesOne() {
         assertEquals(1, LuceneIndexWorker.clampReindexDeleteBatchClauses(-1, 1024));
     }
 
     @Test
-    public void clampBatchClausesZeroBecomesOne() {
+    void clampBatchClausesZeroBecomesOne() {
         assertEquals(1, LuceneIndexWorker.clampReindexDeleteBatchClauses(0, 1024));
     }
 
     @Test
-    public void clampBatchClausesHugeIsCappedAtMax() {
+    void clampBatchClausesHugeIsCappedAtMax() {
         assertEquals(1024, LuceneIndexWorker.clampReindexDeleteBatchClauses(Integer.MAX_VALUE, 1024));
     }
 
     @Test
-    public void clampBatchClausesValidValueIsPreserved() {
+    void clampBatchClausesValidValueIsPreserved() {
         assertEquals(256, LuceneIndexWorker.clampReindexDeleteBatchClauses(256, 1024));
     }
 
@@ -60,16 +61,16 @@ public class LuceneIndexWorkerBatchSizeTest {
      * node-scope guard that protects ft:index named-field records during xmldb:reindex.
      */
     @Test
-    public void reindexDeleteQueryUsesKeywordDocIdAndNodeScopedCanary() {
+    void reindexDeleteQueryUsesKeywordDocIdAndNodeScopedCanary() {
         final Query query = LuceneIndexWorker.reindexNodeDeleteQueryForDocIds(List.of(new BytesRef("7")));
-        assertTrue("Expected BooleanQuery composition", query instanceof BooleanQuery);
+        assertInstanceOf(BooleanQuery.class, query, "Expected BooleanQuery composition");
         final BooleanQuery bq = (BooleanQuery) query;
         assertEquals(2, bq.clauses().size());
         assertEquals(BooleanClause.Occur.MUST, bq.clauses().getFirst().occur());
         assertEquals(BooleanClause.Occur.MUST, bq.clauses().get(1).occur());
-        assertTrue("Expected docIdKeyword delete path",
-                bq.clauses().getFirst().query().toString().contains(LuceneIndexWorker.FIELD_DOC_ID_KEYWORD));
-        assertTrue("Expected node-scoped delete guard",
-                bq.clauses().get(1).query().toString().contains(LuceneUtil.FIELD_NODE_ID_DV));
+        assertTrue(bq.clauses().getFirst().query().toString().contains(LuceneFieldNames.FIELD_DOC_ID_KEYWORD),
+                "Expected docIdKeyword delete path");
+        assertTrue(bq.clauses().get(1).query().toString().contains(LuceneFieldNames.FIELD_NODE_ID_DV),
+                "Expected node-scoped delete guard");
     }
 }

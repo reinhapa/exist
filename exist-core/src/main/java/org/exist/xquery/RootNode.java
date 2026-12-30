@@ -40,7 +40,7 @@ import java.util.Iterator;
  * 
  * @author <a href="mailto:meier@ifs.tu-darmstadt.de">Wolfgang Meier</a>
  */
-public class RootNode extends Step {
+public class RootNode extends Step implements CallScopedState {
 
     @SuppressWarnings("unused")
 	private NodeSet cached = null;
@@ -65,7 +65,7 @@ public class RootNode extends Step {
         // item, falls through to getStaticallyKnownDocuments(), and returns
         // arbitrary content from the static-context default (which under
         // admin includes /db/system).
-        return Dependency.CONTEXT_ITEM | Dependency.CONTEXT_SET;
+        return Dependency.CONTEXT_ITEM | Dependency.CONTEXT_SET | Dependency.CONTEXT_FOCUS;
     }
 
     public Sequence eval(Sequence contextSequence, Item contextItem) throws XPathException {
@@ -165,6 +165,7 @@ public class RootNode extends Step {
             }
 	        cached = result;
 	        cachedDocs = ds;
+	        context.registerCallScopedState(this);
 
         // NOTE(AR) see comment above regards locking the documents
 //        } catch (final LockException e) {
@@ -245,6 +246,12 @@ public class RootNode extends Step {
      */
     public void resetState(boolean postOptimization) {
     	super.resetState(postOptimization);
+        cached = null;
+        cachedDocs = null;
+    }
+
+    @Override
+    public void releaseCallState() {
         cached = null;
         cachedDocs = null;
     }

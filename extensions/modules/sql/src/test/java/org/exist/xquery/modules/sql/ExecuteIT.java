@@ -35,17 +35,19 @@ import org.exist.xquery.XPathException;
 import org.exist.xquery.XQueryContext;
 import org.exist.xquery.value.Sequence;
 import org.exist.xquery.value.Type;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
 import org.w3c.dom.Element;
 
 import java.io.IOException;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static com.evolvedbinary.j8fu.tuple.Tuple.Tuple;
 import static org.exist.xquery.modules.sql.Util.executeQuery;
 import static org.exist.xquery.modules.sql.Util.withCompiledQuery;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /**
  * SQL Execute Integration Tests.
@@ -54,19 +56,19 @@ import static org.junit.Assert.assertTrue;
  */
 public class ExecuteIT {
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
-    @Rule
+    @RegisterExtension
     public final H2DatabaseResource h2Database = new H2DatabaseResource();
 
     @Test
-    public void executeResultsInSqlNS() throws EXistException, XPathException, PermissionDeniedException, IOException {
+    void executeResultsInSqlNS() throws EXistException, XPathException, PermissionDeniedException, IOException {
         executeForNS(SQLModule.NAMESPACE_URI, SQLModule.PREFIX);
     }
 
     @Test
-    public void executeResultsInCustomNS() throws EXistException, XPathException, PermissionDeniedException, IOException {
+    void executeResultsInCustomNS() throws EXistException, XPathException, PermissionDeniedException, IOException {
         executeForNS("http://custom/ns", "custom");
     }
 
@@ -79,7 +81,7 @@ public class ExecuteIT {
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final Source mainQuerySource = new StringSource(mainQuery);
-        try (final DBBroker broker = pool.getBroker();
+        try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
 
             final Tuple2<String, String> namespaceAndPrefix = withCompiledQuery(broker, mainQuerySource, mainCompiledQuery -> {
@@ -90,7 +92,7 @@ public class ExecuteIT {
 
                 // check that the namespace of the result element is in the 'sql' namespace
                 assertEquals(1, result.getItemCount());
-                assertTrue(result.itemAt(0) instanceof Element);
+                assertInstanceOf(Element.class, result.itemAt(0));
                 assertEquals(Type.ELEMENT, result.itemAt(0).getType());
                 final Element element = (ElementImpl) result.itemAt(0);
 

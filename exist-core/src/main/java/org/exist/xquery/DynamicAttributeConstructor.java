@@ -31,6 +31,7 @@ import org.exist.xquery.value.*;
 import org.w3c.dom.DOMException;
 
 import javax.xml.XMLConstants;
+import java.util.function.Consumer;
 
 /**
  * Represents a dynamic attribute constructor. The implementation differs from
@@ -40,7 +41,7 @@ import javax.xml.XMLConstants;
  *  
  * @author wolf
  */
-public class DynamicAttributeConstructor extends NodeConstructor {
+public class DynamicAttributeConstructor extends NodeConstructor implements Operands {
 
     private Expression qnameExpr;
     private Expression valueExpr;
@@ -128,9 +129,10 @@ public class DynamicAttributeConstructor extends NodeConstructor {
 				}
 			}
 
-            //Not in the specs but... makes sense
-            if(!XMLNames.isName(qn.getLocalPart()))
-            	{throw new XPathException(this, ErrorCodes.XQDY0074, "'" + qn.getLocalPart() + "' is not a valid attribute name");}
+            // The name is of an acceptable type but is not a lexically valid QName
+            if (!XMLNames.isName(qn.getLocalPart())) {
+                throw new XPathException(this, ErrorCodes.XQDY0074, "'" + qn.getLocalPart() + "' is not a valid attribute name");
+            }
             
             if ("xmlns".equals(qn.getLocalPart()) && qn.getNamespaceURI().isEmpty())
             	{throw new XPathException(this, ErrorCodes.XQDY0044,
@@ -220,6 +222,11 @@ public class DynamicAttributeConstructor extends NodeConstructor {
         return "attribute " + "{" + qnameExpr.toString() + "} {" + valueExpr.toString() + "} ";
     } 
     
+    @Override
+    public void forEachOperand(final Consumer<Expression> action) {
+        Operands.each(action, qnameExpr, valueExpr);
+    }
+
     public void resetState(boolean postOptimization) {
         super.resetState(postOptimization);
         qnameExpr.resetState(postOptimization);

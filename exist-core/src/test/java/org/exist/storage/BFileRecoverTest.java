@@ -35,8 +35,8 @@ import org.exist.storage.txn.TransactionManager;
 import org.exist.storage.txn.Txn;
 import org.exist.test.ExistEmbeddedServer;
 import org.exist.util.FixedByteArray;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -46,11 +46,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 public class BFileRecoverTest {
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     @Test
-    public void add() throws EXistException, IOException, BTreeException {
+    void add() throws EXistException, IOException, BTreeException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager mgr = pool.getTransactionManager();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
@@ -83,7 +83,7 @@ public class BFileRecoverTest {
     }
 
     @Test
-    public void read() throws EXistException, IOException, BTreeException {
+    void read() throws EXistException, IOException, BTreeException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         BrokerPool.FORCE_CORRUPTION = false;
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {

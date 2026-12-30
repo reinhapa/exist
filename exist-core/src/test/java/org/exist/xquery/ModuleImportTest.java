@@ -30,12 +30,11 @@ import org.exist.storage.DBBroker;
 import org.exist.test.ExistEmbeddedServer;
 import org.exist.xquery.value.Sequence;
 import org.exist.xquery.value.StringValue;
-
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static com.evolvedbinary.j8fu.Either.Left;
 import static com.evolvedbinary.j8fu.Either.Right;
@@ -51,7 +50,7 @@ import static org.hamcrest.Matchers.equalTo;
  * @author <a href="mailto:juri@existsolutions.com">Juri Leino</a>
  */
 public class ModuleImportTest {
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer server = new ExistEmbeddedServer(null, getConfigFile(), null, false, true);
 
     protected static Either<XPathException, CompiledXQuery> compileQuery(final String string) throws EXistException, PermissionDeniedException {
@@ -92,7 +91,7 @@ public class ModuleImportTest {
     }
 
     @Test
-    public void importLibraryWithoutLocation() throws EXistException, PermissionDeniedException {
+    void importLibraryWithoutLocation() throws EXistException, PermissionDeniedException {
         final Sequence expected = new StringValue("xs:integer");
 
         final String query = "import module namespace functx='http://www.functx.com';" +
@@ -102,7 +101,7 @@ public class ModuleImportTest {
         assertThatXQResult(actual, equalTo(expected));
     }
     @Test
-    public void importLibraryFromDbLocation() throws EXistException, PermissionDeniedException {
+    void importLibraryFromDbLocation() throws EXistException, PermissionDeniedException {
         final Sequence expected = new StringValue("xs:integer");
 
         final String query = "import module namespace functx='http://www.functx.com'" +
@@ -114,7 +113,7 @@ public class ModuleImportTest {
     }
 
     @Test
-    public void importLibraryFromXMLDBLocation() throws EXistException, PermissionDeniedException {
+    void importLibraryFromXMLDBLocation() throws EXistException, PermissionDeniedException {
         final Sequence expected = new StringValue("xs:integer");
 
         final String query = "import module namespace functx='http://www.functx.com'" +
@@ -126,7 +125,7 @@ public class ModuleImportTest {
     }
 
     @Test
-    public void importLibraryFromXMLDBLocationDoubleSlash() throws EXistException, PermissionDeniedException {
+    void importLibraryFromXMLDBLocationDoubleSlash() throws EXistException, PermissionDeniedException {
         final Sequence expected = new StringValue("xs:integer");
 
         final String query = "import module namespace functx='http://www.functx.com'" +
@@ -138,7 +137,7 @@ public class ModuleImportTest {
     }
 
     @Test
-    public void importLibraryFromExistXMLDBLocation() throws EXistException, PermissionDeniedException {
+    void importLibraryFromExistXMLDBLocation() throws EXistException, PermissionDeniedException {
         final Sequence expected = new StringValue("xs:integer");
 
         final String query = "import module namespace functx='http://www.functx.com'" +
@@ -150,7 +149,7 @@ public class ModuleImportTest {
     }
 
     @Test
-    public void importLibraryFromUnknownLocation() throws EXistException, PermissionDeniedException {
+    void importLibraryFromUnknownLocation() throws EXistException, PermissionDeniedException {
 
         final String query = "import module namespace functx='http://www.functx.com'" +
                 " at 'unknown:///db/system/repo/functx-1.0.1/functx/functx.xq';" +
@@ -161,7 +160,7 @@ public class ModuleImportTest {
     }
 
     @Test
-    public void importLibraryFromRelativeLocation() throws EXistException, PermissionDeniedException {
+    void importLibraryFromRelativeLocation() throws EXistException, PermissionDeniedException {
         final String query = "import module namespace functx='http://www.functx.com'" +
                 " at './functx.xq';" +
                 "functx:atomic-type(4)";

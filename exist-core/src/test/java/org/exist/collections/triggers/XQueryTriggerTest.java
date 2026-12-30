@@ -21,8 +21,8 @@
  */
 package org.exist.collections.triggers;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.net.URISyntaxException;
 
@@ -35,7 +35,8 @@ import org.exist.xmldb.EXistCollectionManagementService;
 import org.exist.xmldb.EXistResource;
 import org.exist.xmldb.IndexQueryService;
 import org.exist.xmldb.XmldbURI;
-import org.junit.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.Resource;
 import org.xmldb.api.base.ResourceSet;
@@ -45,13 +46,15 @@ import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XPathQueryService;
 import org.xmldb.api.modules.XUpdateQueryService;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 /** class under test : {@link XQueryTrigger}
  * @author <a href="mailto:pierrick.brihaye@free.fr">Pierrick Brihaye</a>
  */
 public class XQueryTriggerTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
 	private final static String TEST_COLLECTION = "testXQueryTrigger";
@@ -244,8 +247,8 @@ public class XQueryTriggerTest {
 
     /** create "log" document that will be updated by the trigger,
      * and store the XQuery module implementing the trigger under test */
-    @Before
-    public void setup() throws XMLDBException {
+    @BeforeEach
+    void setup() throws XMLDBException {
         final CollectionManagementService service = existEmbeddedServer.getRoot()
                 .getService(CollectionManagementService.class);
         testCollection = service.createCollection(TEST_COLLECTION);
@@ -261,8 +264,8 @@ public class XQueryTriggerTest {
         testCollection.storeResource(module);
     }
 
-    @After
-    public void cleanup() throws XMLDBException {
+    @AfterEach
+    void cleanup() throws XMLDBException {
         final CollectionManagementService service = existEmbeddedServer.getRoot()
                 .getService(CollectionManagementService.class);
         service.removeCollection(TEST_COLLECTION);
@@ -272,7 +275,7 @@ public class XQueryTriggerTest {
 
     /** test a trigger fired by storing a new Document  */
     @Test
-    public void documentCreate() throws XMLDBException {
+    void documentCreate() throws XMLDBException {
         // configure the Collection with the trigger under test
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
@@ -308,7 +311,7 @@ public class XQueryTriggerTest {
 
     /** test a trigger fired by a Document Update */
     @Test
-    public void documentUpdate() throws XMLDBException {
+    void documentUpdate() throws XMLDBException {
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
 
@@ -360,7 +363,7 @@ public class XQueryTriggerTest {
 
     /** test a trigger fired by a Document Delete */
     @Test
-    public void documentDelete() throws XMLDBException {
+    void documentDelete() throws XMLDBException {
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
 
@@ -409,9 +412,9 @@ public class XQueryTriggerTest {
         assertEquals(8, result.getSize());
     }
 
-	/** test a trigger fired by creating a new Binary Document  */
+    /** test a trigger fired by creating a new Binary Document  */
     @Test
-    public void documentBinaryCreate() throws XMLDBException {
+    void documentBinaryCreate() throws XMLDBException {
         // configure the Collection with the trigger under test
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
@@ -451,7 +454,7 @@ public class XQueryTriggerTest {
 
     /** test a trigger fired by a Binary Document Delete */
     @Test
-    public void documentBinaryDelete() throws XMLDBException {
+    void documentBinaryDelete() throws XMLDBException {
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
 
@@ -505,7 +508,7 @@ public class XQueryTriggerTest {
 
     /** test a trigger fired by a Collection manipulations */
     @Test
-    public void collectionCreate() throws XMLDBException {
+    void collectionCreate() throws XMLDBException {
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
 
@@ -539,7 +542,7 @@ public class XQueryTriggerTest {
 
     /** test a trigger fired by a Collection manipulations */
     @Test
-    public void collectionCopy() throws XMLDBException, URISyntaxException {
+    void collectionCopy() throws XMLDBException, URISyntaxException {
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
 
@@ -603,7 +606,7 @@ public class XQueryTriggerTest {
 
     /** test a trigger fired by a Collection manipulations */
     @Test
-    public void collectionMove() throws XMLDBException, URISyntaxException {
+    void collectionMove() throws XMLDBException, URISyntaxException {
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
 
@@ -667,7 +670,7 @@ public class XQueryTriggerTest {
 
     /** test a trigger fired by a Collection manipulations */
     @Test
-    public void collectionDelete() throws XMLDBException {
+    void collectionDelete() throws XMLDBException {
         final IndexQueryService idxConf = testCollection.getService(IndexQueryService.class);
         idxConf.configureCollection(COLLECTION_CONFIG);
 
@@ -712,7 +715,7 @@ public class XQueryTriggerTest {
     }
 
     @Test
-    public void storeDocumentInvalidTriggerForPrepare() throws XMLDBException {
+    void storeDocumentInvalidTriggerForPrepare() throws XMLDBException {
         final BinaryResource invalidModule = testCollection.createResource(MODULE_NAME, BinaryResource.class );
         ((EXistResource)invalidModule).setMimeType("application/xquery");
         invalidModule.setContent(INVALID_MODULE.getBytes());

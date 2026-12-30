@@ -42,23 +42,27 @@ import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.*;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
-import java.util.Optional;
 
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * @author <a href="mailto:adam.retter@googlemail.com">Adam Retter</a>
  */
 public class DomEnhancingNodeProxyAdapterTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static final XmldbURI TEST_COLLECTION_URI = XmldbURI.DB.append("dom-enhancing-test");
@@ -72,8 +76,8 @@ public class DomEnhancingNodeProxyAdapterTest {
                 <?test-pi pi1?>
             </test-doc>""";
 
-    @BeforeClass
-    public static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
+    @BeforeAll
+    static void setup() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
         final BrokerPool brokerPool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = brokerPool.get(Optional.of(brokerPool.getSecurityManager().getSystemSubject()));
              final Txn transaction = brokerPool.getTransactionManager().beginTransaction();
@@ -90,7 +94,7 @@ public class DomEnhancingNodeProxyAdapterTest {
 
 
     @Test
-    public void asElement() throws PermissionDeniedException, EXistException {
+    void asElement() throws PermissionDeniedException, EXistException {
         final NodeId elementId1 = new DLN("1");
         withTestDocument(doc ->
                 assertProxiedCorrectly(doc, elementId1, Element.class, ElementImpl.class, elementProxy ->
@@ -107,7 +111,7 @@ public class DomEnhancingNodeProxyAdapterTest {
     }
 
     @Test
-    public void asAttr() throws PermissionDeniedException, EXistException {
+    void asAttr() throws PermissionDeniedException, EXistException {
         final NodeId attrId = new DLN("1.2.1");
         withTestDocument(doc ->
                 assertProxiedCorrectly(doc, attrId, Attr.class, AttrImpl.class, attrProxy ->
@@ -117,7 +121,7 @@ public class DomEnhancingNodeProxyAdapterTest {
     }
 
     @Test
-    public void asText() throws PermissionDeniedException, EXistException {
+    void asText() throws PermissionDeniedException, EXistException {
         final NodeId textId = new DLN("1.2.2");
         withTestDocument(doc ->
                 assertProxiedCorrectly(doc, textId, Text.class, TextImpl.class, textProxy ->
@@ -127,7 +131,7 @@ public class DomEnhancingNodeProxyAdapterTest {
     }
 
     @Test
-    public void asComment() throws PermissionDeniedException, EXistException {
+    void asComment() throws PermissionDeniedException, EXistException {
         final NodeId commentId = new DLN("1.4");
         withTestDocument(doc ->
                 assertProxiedCorrectly(doc, commentId, Comment.class, CommentImpl.class, commentProxy ->
@@ -137,7 +141,7 @@ public class DomEnhancingNodeProxyAdapterTest {
     }
 
     @Test
-    public void asCdataSection() throws PermissionDeniedException, EXistException {
+    void asCdataSection() throws PermissionDeniedException, EXistException {
         final DLN cdataSectionId = new DLN("1.6");
         withTestDocument(doc ->
                 assertProxiedCorrectly(doc, cdataSectionId, CDATASection.class, CDATASectionImpl.class, cdataSectionProxy ->
@@ -147,7 +151,7 @@ public class DomEnhancingNodeProxyAdapterTest {
     }
 
     @Test
-    public void asProcessingInstruction() throws PermissionDeniedException, EXistException {
+    void asProcessingInstruction() throws PermissionDeniedException, EXistException {
         final DLN processingInstructionId = new DLN("1.8");
         withTestDocument(doc ->
                 assertProxiedCorrectly(doc, processingInstructionId, ProcessingInstruction.class, ProcessingInstructionImpl.class, processingInstructionProxy ->
@@ -175,21 +179,21 @@ public class DomEnhancingNodeProxyAdapterTest {
         nodeProxy.getNode();  // NOTE(AR) causes type of the node proxy to be set
 
         // check type of original
-        assertTrue("Expected instanceof NodeProxy", nodeProxy instanceof NodeProxy);
-        assertFalse("Expected not(instanceof " + domInterfaceType.getSimpleName() + ")", domInterfaceType.isInstance(nodeProxy));
+        assertInstanceOf(NodeProxy.class, nodeProxy, "Expected instanceof NodeProxy");
+        assertFalse(domInterfaceType.isInstance(nodeProxy), "Expected not(instanceof " + domInterfaceType.getSimpleName() + ")");
 
         // the function under test
         final NodeProxy nodeProxyProxy = DomEnhancingNodeProxyAdapter.create(nodeProxy);
 
         // check type of proxy
-        assertTrue("Expected instanceof NodeProxy", nodeProxyProxy instanceof NodeProxy);
-        assertTrue("Expected instanceof " + domInterfaceType.getSimpleName() + "; W3C Node type was: " + nodeProxyProxy.getNodeType(), domInterfaceType.isInstance(nodeProxyProxy));
+        assertInstanceOf(NodeProxy.class, nodeProxyProxy, "Expected instanceof NodeProxy");
+        assertTrue(domInterfaceType.isInstance(nodeProxyProxy), "Expected instanceof " + domInterfaceType.getSimpleName() + "; W3C Node type was: " + nodeProxyProxy.getNodeType());
 
         // check W3C DOM Interface methods of proxy
         proxiedDomTypeAssertions.accept((DT) nodeProxyProxy);
 
         // check eXist-db NodeProxy methods of proxy
         assertEquals(nodeId, nodeProxyProxy.getNodeId());
-        assertTrue("Expected instanceof " + existDomImplementationType.getSimpleName(), existDomImplementationType.isInstance(nodeProxyProxy.getNode()));
+        assertTrue(existDomImplementationType.isInstance(nodeProxyProxy.getNode()), "Expected instanceof " + existDomImplementationType.getSimpleName());
     }
 }

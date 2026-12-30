@@ -271,7 +271,7 @@ public class FieldLookup extends Function implements Optimizable, IndexUseReport
             RangeIndex.Operator[] operators = null;
             int j = 1;
             if (isCalledAs("field")) {
-                Sequence operatorSeq = getArgument(1).eval(contextSequence, null);
+                Sequence operatorSeq = getArgument(1).eval(effectiveContextSequence, null);
                 operators = new RangeIndex.Operator[operatorSeq.getItemCount()];
                 int i = 0;
                 for (SequenceIterator si = operatorSeq.iterate(); si.hasNext(); i++) {
@@ -289,7 +289,7 @@ public class FieldLookup extends Function implements Optimizable, IndexUseReport
             Sequence[] keys = new Sequence[getArgumentCount() - j];
             SequenceIterator fieldIter = fields.unorderedIterator();
             for (int i = j; i < getArgumentCount(); i++) {
-                keys[i - j] = getArgument(i).eval(contextSequence, null);
+                keys[i - j] = getArgument(i).eval(effectiveContextSequence, null);
                 int targetType = Type.ITEM;
                 if (fieldIter.hasNext()) {
                     String field = fieldIter.nextItem().getStringValue();
@@ -327,7 +327,8 @@ public class FieldLookup extends Function implements Optimizable, IndexUseReport
             }
 
             if( context.getProfiler().traceFunctions() ) {
-                context.getProfiler().traceIndexUsage( context, "new-range", this, PerformanceStats.IndexOptimizationLevel.OPTIMIZED, System.currentTimeMillis() - start );
+                // a lookup the optimizer made from a comparison is its optimization; one written as such is evaluated as written
+                context.getProfiler().traceIndexUsage( context, "new-range", this, (fallback != null) ? PerformanceStats.IndexOptimizationLevel.OPTIMIZED : PerformanceStats.IndexOptimizationLevel.BASIC, System.currentTimeMillis() - start );
             }
 //            LOG.info("eval plain took " + (System.currentTimeMillis() - start));
         } else {
@@ -386,7 +387,9 @@ public class FieldLookup extends Function implements Optimizable, IndexUseReport
 
     @Override
     public Sequence canOptimizeSequence(final Sequence contextSequence) {
-        return contextSequence;  // always optimizable!
+        // a lookup the optimizer made from a comparison is pre-selected. One written in a predicate is evaluated as
+        // written, where it selects from the step's nodes
+        return fallback != null ? contextSequence : Sequence.EMPTY_SEQUENCE;
     }
 
     @Override
@@ -407,18 +410,11 @@ public class FieldLookup extends Function implements Optimizable, IndexUseReport
     @Override
     public int getDependencies() {
         final Expression stringArg = getArgument(0);
-        if (!Dependency.dependsOn(stringArg, Dependency.CONTEXT_ITEM)) {
-            // Check if any other argument depends on local/context variables.
-            // If so, the expression cannot be bulk-evaluated during ForExpr preEval
-            // because the variable value changes per iteration. (GH-2204)
-            for (int i = 1; i < getArgumentCount(); i++) {
-                if (Dependency.dependsOnVar(getArgument(i))) {
-                    return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
-                }
-            }
-            return Dependency.CONTEXT_SET;
+        // a key that reads the focus has a value for each item
+        if (!Dependency.dependsOn(stringArg, Dependency.CONTEXT_ITEM) && !keyReadsFocus()) {
+            return Dependency.CONTEXT_SET | focusDependencies();
         } else {
-            return Dependency.CONTEXT_SET + Dependency.CONTEXT_ITEM;
+            return Dependency.CONTEXT_SET | Dependency.CONTEXT_ITEM | focusDependencies();
         }
     }
 
@@ -440,5 +436,10 @@ public class FieldLookup extends Function implements Optimizable, IndexUseReport
     @Override
     public boolean hasUsedIndex() {
         return true; // FieldLookup is only used when range field optimization was applied
+    }
+
+    @Override
+    public void clearPreSelection() {
+        preselectResult = null;
     }
 }

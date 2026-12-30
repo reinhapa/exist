@@ -22,51 +22,53 @@
 
 package org.exist.util.io;
 
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Tests the {@link ByteArrayContent} implementation.
  *
  * @author <a href="mailto:patrick@reini.net">Patrick Reinhart</a>
  */
-public class ByteArrayContentTest {
+class ByteArrayContentTest {
     private ByteArrayContent content;
 
-    @Before
-    public void setUp() {
+    @BeforeEach
+    void setUp() {
         content = ByteArrayContent.of("test data");
     }
 
-    @Test(expected = NullPointerException.class)
-    public void testOfNullString() {
-        ByteArrayContent.of((String) null);
+    @Test
+    void testOfNullString() {
+        assertThrows(NullPointerException.class, () ->
+            ByteArrayContent.of((String) null));
     }
 
     @Test
-    public void testOfNullBytes() {
+    void testOfNullBytes() {
         content = ByteArrayContent.of((byte[]) null);
         assertEquals(0, content.size());
         assertArrayEquals(new byte[0], content.getBytes());
     }
 
     @Test
-    public void testClose() {
+    void testClose() {
         content.close();
         assertEquals(0, content.size());
         assertArrayEquals(new byte[0], content.getBytes());
     }
 
     @Test
-    public void testGetBytes() {
+    void testGetBytes() {
         assertArrayEquals("test data".getBytes(), content.getBytes());
     }
 
     @Test
-    public void testSize() {
+    void testSize() {
         assertEquals(9, content.size());
     }
 }

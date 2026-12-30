@@ -21,6 +21,7 @@
  */
 package org.exist.backup;
 
+import java.util.stream.Stream;
 import org.apache.commons.codec.binary.Base64;
 import org.bouncycastle.crypto.digests.RIPEMD160Digest;
 import org.exist.TestUtils;
@@ -30,10 +31,13 @@ import org.exist.security.SecurityManager;
 import org.exist.test.ExistWebServer;
 import org.exist.util.MimeType;
 import org.exist.xmldb.*;
-import org.junit.*;
-import org.junit.rules.TemporaryFolder;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.Resource;
@@ -41,26 +45,30 @@ import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.BinaryResource;
 import org.xmldb.api.modules.XMLResource;
 
-import javax.annotation.Nullable;
-import java.io.File;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.exist.util.FileUtils.withUnixSep;
-import static org.junit.Assert.*;
-
-@RunWith(Parameterized.class)
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+@ParameterizedClass(name = "{0}")
+@MethodSource("data")
 public class XMLDBRestoreTest {
 
-    @Rule
+    @RegisterExtension
     public final ExistWebServer existWebServer = new ExistWebServer(true, false, true, true);
 
     private static final String PORT_PLACEHOLDER = "${PORT}";
@@ -76,21 +84,18 @@ public class XMLDBRestoreTest {
             new DocInfo("doc7.bin", MimeType.BINARY, "1234567")
     };
 
-    @ClassRule
-    public static final TemporaryFolder tempFolder = new TemporaryFolder();
+    @TempDir
+    Path tempFolder;
 
-    @Parameterized.Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        return Arrays.asList(new Object[][]{
-                {"local", XmldbURI.EMBEDDED_SERVER_URI.toString()},
-                {"remote", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc"},
-        });
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("local", XmldbURI.EMBEDDED_SERVER_URI.toString()),
+            Arguments.of("remote", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc")
+        );
     }
-
-    @Parameterized.Parameter
+    @Parameter(0)
     public String apiName;
-
-    @Parameterized.Parameter(value = 1)
+    @Parameter(1)
     public String baseUri;
 
     private String getBaseUri() {
@@ -98,7 +103,7 @@ public class XMLDBRestoreTest {
     }
 
     @Test
-    public void restoreValidZipBackup() throws IOException, XMLDBException {
+    void restoreValidZipBackup() throws IOException, XMLDBException {
         final Path zipFile = createZipBackupWithValidContent();
         final TestRestoreListener listener = new TestRestoreListener();
         final XmldbURI rootUri = XmldbURI.create(getBaseUri()).append(XmldbURI.ROOT_COLLECTION_URI);
@@ -115,7 +120,7 @@ public class XMLDBRestoreTest {
     }
 
     @Test
-    public void restoreValidDirBackup() throws IOException, XMLDBException {
+    void restoreValidDirBackup() throws IOException, XMLDBException {
         final Path contentsFile = createBackupWithValidContent();
         final TestRestoreListener listener = new TestRestoreListener();
         final XmldbURI rootUri = XmldbURI.create(getBaseUri()).append(XmldbURI.ROOT_COLLECTION_URI);
@@ -132,7 +137,7 @@ public class XMLDBRestoreTest {
     }
 
     @Test
-    public void restoreZipIsBestEffortAttempt() throws IOException, XMLDBException {
+    void restoreZipIsBestEffortAttempt() throws IOException, XMLDBException {
         final Path zipFile = createZipBackupWithInvalidContent();
         final TestRestoreListener listener = new TestRestoreListener();
         final XmldbURI rootUri = XmldbURI.create(getBaseUri()).append(XmldbURI.ROOT_COLLECTION_URI);
@@ -144,7 +149,7 @@ public class XMLDBRestoreTest {
     }
 
     @Test
-    public void restoreDirIsBestEffortAttempt() throws IOException, XMLDBException {
+    void restoreDirIsBestEffortAttempt() throws IOException, XMLDBException {
         final Path contentsFile = createBackupWithInvalidContent();
         final TestRestoreListener listener = new TestRestoreListener();
         final XmldbURI rootUri = XmldbURI.create(getBaseUri()).append(XmldbURI.ROOT_COLLECTION_URI);
@@ -156,7 +161,7 @@ public class XMLDBRestoreTest {
     }
 
     @Test
-    public void restoreZipBackupWithDifferentAdminPassword() throws IOException, XMLDBException {
+    void restoreZipBackupWithDifferentAdminPassword() throws IOException, XMLDBException {
         final String backupAdminPassword = UUID.randomUUID().toString();
         final Path zipFile = createZipBackupWithDifferentAdminPassword(backupAdminPassword);
         final TestRestoreListener listener = new TestRestoreListener();
@@ -170,7 +175,7 @@ public class XMLDBRestoreTest {
     }
 
     @Test
-    public void restoreDirBackupWithDifferentAdminPassword() throws IOException, XMLDBException {
+    void restoreDirBackupWithDifferentAdminPassword() throws IOException, XMLDBException {
         final String backupAdminPassword = UUID.randomUUID().toString();
         final Path contentsFile = createBackupWithDifferentAdminPassword(backupAdminPassword);
         final TestRestoreListener listener = new TestRestoreListener();
@@ -184,7 +189,7 @@ public class XMLDBRestoreTest {
     }
 
     @Test
-    public void restoreUserWithoutGroupIsPlacedInNoGroup() throws IOException, XMLDBException {
+    void restoreUserWithoutGroupIsPlacedInNoGroup() throws IOException, XMLDBException {
         final String username = UUID.randomUUID() + "-user";
         final Path contentsFile = createBackupWithUserWithoutPrimaryGroup(username);
         final TestRestoreListener listener = new TestRestoreListener();
@@ -205,7 +210,7 @@ public class XMLDBRestoreTest {
     }
 
     @Test
-    public void restoreUserWithNoSuchGroupIsPlacedInNoGroup() throws IOException, XMLDBException {
+    void restoreUserWithNoSuchGroupIsPlacedInNoGroup() throws IOException, XMLDBException {
         final String username = UUID.randomUUID() + "-user";
         final Path contentsFile = createBackupWithUserInNoSuchGroup(username);
         final TestRestoreListener listener = new TestRestoreListener();
@@ -228,10 +233,11 @@ public class XMLDBRestoreTest {
     /**
      * Restores users with groups from /db/system/security/exist
      */
-    @Ignore("Not yet supported")
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
+    @Disabled("Not yet supported")
     @Test
-    public void restoreUserWithGroupsFromExistRealm() throws IOException, XMLDBException {
-        final Path backupPath = tempFolder.newFolder().toPath();
+    void restoreUserWithGroupsFromExistRealm() throws IOException, XMLDBException {
+        final Path backupPath = Files.createDirectories(tempFolder.resolve("junit"));
         final Path restorePath = backupPath.resolve("db").resolve("system").resolve("security").resolve("exist").resolve(BackupDescriptor.COLLECTION_DESCRIPTOR);
         restoreUserWithGroups(backupPath, restorePath, 8);
     }
@@ -239,10 +245,11 @@ public class XMLDBRestoreTest {
     /**
      * Restores users with groups from /db/system/security
      */
-    @Ignore("Not yet supported")
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
+    @Disabled("Not yet supported")
     @Test
-    public void restoreUserWithGroupsFromSecurityCollection() throws IOException, XMLDBException {
-        final Path backupPath = tempFolder.newFolder().toPath();
+    void restoreUserWithGroupsFromSecurityCollection() throws IOException, XMLDBException {
+        final Path backupPath = Files.createDirectories(tempFolder.resolve("junit"));
         final Path restorePath = backupPath.resolve("db").resolve("system").resolve("security").resolve(BackupDescriptor.COLLECTION_DESCRIPTOR);
         restoreUserWithGroups(backupPath, restorePath, 9);
     }
@@ -250,10 +257,11 @@ public class XMLDBRestoreTest {
     /**
      * Restores users with groups from /db/system
      */
-    @Ignore("Not yet supported")
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
+    @Disabled("Not yet supported")
     @Test
-    public void restoreUserWithGroupsFromSystemCollection() throws IOException, XMLDBException {
-        final Path backupPath = tempFolder.newFolder().toPath();
+    void restoreUserWithGroupsFromSystemCollection() throws IOException, XMLDBException {
+        final Path backupPath = Files.createDirectories(tempFolder.resolve("junit"));
         final Path restorePath = backupPath.resolve("db").resolve("system").resolve(BackupDescriptor.COLLECTION_DESCRIPTOR);
         restoreUserWithGroups(backupPath, restorePath, 10);
     }
@@ -261,9 +269,10 @@ public class XMLDBRestoreTest {
     /**
      * Restores users with groups from /db
      */
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
     @Test
-    public void restoreUserWithGroupsFromDbCollection() throws IOException, XMLDBException {
-        final Path backupPath = tempFolder.newFolder().toPath();
+    void restoreUserWithGroupsFromDbCollection() throws IOException, XMLDBException {
+        final Path backupPath = Files.createDirectories(tempFolder.resolve("junit"));
         final Path restorePath = backupPath.resolve("db").resolve(BackupDescriptor.COLLECTION_DESCRIPTOR);
         restoreUserWithGroups(backupPath, restorePath, 11);
     }
@@ -302,9 +311,9 @@ public class XMLDBRestoreTest {
         final Collection collection = DatabaseManager.getCollection(XmldbURI.create(getBaseUri()).append(collectionUri).toString(), TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
         final Resource resource = collection.getResource(backupDocInfo.name);
         if (backupDocInfo.type == MimeType.XML) {
-            assertTrue(resource instanceof XMLResource);
+            assertInstanceOf(XMLResource.class, resource);
         } else {
-            assertTrue(resource instanceof BinaryResource);
+            assertInstanceOf(BinaryResource.class, resource);
         }
         if (backupDocInfo.mediaType != null) {
             assertEquals(backupDocInfo.mediaType, ((EXistResource) resource).getMimeType());
@@ -313,15 +322,15 @@ public class XMLDBRestoreTest {
         }
     }
 
-    private static Path createZipBackupWithValidContent() throws IOException {
+    private Path createZipBackupWithValidContent() throws IOException {
         final Path dbContentsFile = createBackupWithValidContent();
         final Path dbDir = dbContentsFile.getParent();
         return zipDirectory(dbDir);
     }
 
-    private static Path createBackupWithValidContent() throws IOException {
+    private Path createBackupWithValidContent() throws IOException {
 
-        final Path backupDir = tempFolder.newFolder().toPath();
+        final Path backupDir = Files.createDirectories(tempFolder.resolve("junit"));
         final Path db = Files.createDirectories(backupDir.resolve("db"));
         final Path col1 = Files.createDirectories(db.resolve(COLLECTION1_NAME));
 
@@ -330,7 +339,6 @@ public class XMLDBRestoreTest {
                         "    <acl entries=\"0\" version=\"1\"/>\n" +
                         "    <subcollection name=\"" + COLLECTION1_NAME + "\" filename=\"" + COLLECTION1_NAME + "\"/>\n" +
                         "</collection>";
-
 
         final StringBuilder col1Contents = new StringBuilder();
         col1Contents.append("<collection xmlns=\"http://exist.sourceforge.net/NS/exist\" name=\"/db/").append(COLLECTION1_NAME).append("\" owner=\"admin\" group=\"dba\" mode=\"755\" created=\"2019-05-15T15:58:39.385+04:00\" deduplicate-blobs=\"false\" version=\"2\">\n");
@@ -351,14 +359,14 @@ public class XMLDBRestoreTest {
         return dbContentsFile;
     }
 
-    private static Path createZipBackupWithInvalidContent() throws IOException {
+    private Path createZipBackupWithInvalidContent() throws IOException {
         final Path dbContentsFile = createBackupWithInvalidContent();
         final Path dbDir = dbContentsFile.getParent();
         return zipDirectory(dbDir);
     }
 
-    private static Path createBackupWithInvalidContent() throws IOException {
-        final Path backupDir = tempFolder.newFolder().toPath();
+    private Path createBackupWithInvalidContent() throws IOException {
+        final Path backupDir = Files.createDirectories(tempFolder.resolve("junit"));
         final Path col1 = Files.createDirectories(backupDir.resolve("db").resolve("col1"));
 
         final String contents =
@@ -388,14 +396,14 @@ public class XMLDBRestoreTest {
         return contentsFile;
     }
 
-    private static Path createZipBackupWithDifferentAdminPassword(final String backupPassword) throws IOException {
+    private Path createZipBackupWithDifferentAdminPassword(final String backupPassword) throws IOException {
         final Path dbContentsFile = createBackupWithDifferentAdminPassword(backupPassword);
         final Path dbDir = dbContentsFile.getParent();
         return zipDirectory(dbDir);
     }
 
-    private static Path createBackupWithDifferentAdminPassword(final String backupPassword) throws IOException {
-        final Path backupDir = tempFolder.newFolder().toPath();
+    private Path createBackupWithDifferentAdminPassword(final String backupPassword) throws IOException {
+        final Path backupDir = Files.createDirectories(tempFolder.resolve("junit"));
         final Path accountsCol = Files.createDirectories(backupDir.resolve("db").resolve("system").resolve("security").resolve("exist").resolve("accounts"));
 
         final String contents =
@@ -424,8 +432,8 @@ public class XMLDBRestoreTest {
         return contentsFile;
     }
 
-    private static Path createBackupWithUserWithoutPrimaryGroup(final String username) throws IOException {
-        final Path backupDir = tempFolder.newFolder().toPath();
+    private Path createBackupWithUserWithoutPrimaryGroup(final String username) throws IOException {
+        final Path backupDir = Files.createDirectories(tempFolder.resolve("junit"));
         final Path accountsCol = Files.createDirectories(backupDir.resolve("db").resolve("system").resolve("security").resolve("exist").resolve("accounts"));
 
         final String contents =
@@ -455,8 +463,8 @@ public class XMLDBRestoreTest {
         return contentsFile;
     }
 
-    private static Path createBackupWithUserInNoSuchGroup(final String username) throws IOException {
-        final Path backupDir = tempFolder.newFolder().toPath();
+    private Path createBackupWithUserInNoSuchGroup(final String username) throws IOException {
+        final Path backupDir = Files.createDirectories(tempFolder.resolve("junit"));
         final Path accountsCol = Files.createDirectories(backupDir.resolve("db").resolve("system").resolve("security").resolve("exist").resolve("accounts"));
 
         final String contents =
@@ -597,8 +605,8 @@ public class XMLDBRestoreTest {
         return digest;
     }
 
-    private static Path zipDirectory(final Path dir) throws IOException {
-        final Path zipFile = File.createTempFile("backup", ".zip", tempFolder.getRoot()).toPath();
+    private Path zipDirectory(final Path dir) throws IOException {
+        final Path zipFile = Files.createTempFile(tempFolder, "backup", ".zip");
         try (final ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(zipFile))) {
             Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
                 @Override
@@ -665,4 +673,5 @@ public class XMLDBRestoreTest {
             this.content = content;
         }
     }
+
 }

@@ -26,13 +26,13 @@ import org.exist.xquery.value.FunctionParameterSequenceType;
 import org.exist.xquery.value.FunctionReturnSequenceType;
 import org.exist.xquery.value.SequenceType;
 import org.exist.xquery.value.Type;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Verifies that {@link AbstractInternalModule} always sorts its function table by
@@ -43,7 +43,7 @@ import static org.junit.Assert.assertNull;
  * direct call or {@code fn:function-lookup}). The constructor now always sorts, so this
  * footgun is structurally impossible.
  */
-public class AbstractInternalModuleSortTest {
+class AbstractInternalModuleSortTest {
 
     private static final String NS = "http://TestSortInvariant";
     private static final String PREFIX = "tsi";
@@ -67,7 +67,7 @@ public class AbstractInternalModuleSortTest {
      * <a href="https://github.com/eXist-db/exist/issues/6376">#6376</a>.
      */
     @Test
-    public void unsortedDeclarationOrderStillFindsAllFunctions() {
+    void unsortedDeclarationOrderStillFindsAllFunctions() {
         final FunctionDef[] declarationOrder = {
                 def("eval", 1),
                 def("fetch", 2),
@@ -75,21 +75,21 @@ public class AbstractInternalModuleSortTest {
         };
         final TestModule module = new TestModule(declarationOrder);
 
-        assertNotNull("close#1 must be discoverable",
-                module.getFunctionDef(new QName("close", NS, PREFIX), 1));
-        assertNotNull("eval#1 must be discoverable",
-                module.getFunctionDef(new QName("eval", NS, PREFIX), 1));
-        assertNotNull("fetch#2 must be discoverable",
-                module.getFunctionDef(new QName("fetch", NS, PREFIX), 2));
-        assertNull("unknown function still returns null",
-                module.getFunctionDef(new QName("close", NS, PREFIX), 99));
+        assertNotNull(module.getFunctionDef(new QName("close", NS, PREFIX), 1),
+                "close#1 must be discoverable");
+        assertNotNull(module.getFunctionDef(new QName("eval", NS, PREFIX), 1),
+                "eval#1 must be discoverable");
+        assertNotNull(module.getFunctionDef(new QName("fetch", NS, PREFIX), 2),
+                "fetch#2 must be discoverable");
+        assertNull(module.getFunctionDef(new QName("close", NS, PREFIX), 99),
+                "unknown function still returns null");
     }
 
     /**
      * The defensive sort must not mutate the caller's {@code static final} array.
      */
     @Test
-    public void callerArrayIsNotMutated() {
+    void callerArrayIsNotMutated() {
         final FunctionDef[] callerArray = {
                 def("eval", 1),
                 def("fetch", 2),
@@ -97,8 +97,8 @@ public class AbstractInternalModuleSortTest {
         };
         final String beforeFirst = callerArray[0].getSignature().getName().getLocalPart();
         new TestModule(callerArray);
-        assertEquals("caller's array must remain in declaration order",
-                beforeFirst, callerArray[0].getSignature().getName().getLocalPart());
+        assertEquals(beforeFirst,
+                callerArray[0].getSignature().getName().getLocalPart(), "caller's array must remain in declaration order");
     }
 
     /**
@@ -106,7 +106,7 @@ public class AbstractInternalModuleSortTest {
      * break the common case where the caller happened to declare in order).
      */
     @Test
-    public void alreadySortedArrayFindsAllFunctions() {
+    void alreadySortedArrayFindsAllFunctions() {
         final FunctionDef[] sorted = {
                 def("close", 1),
                 def("eval", 1),
@@ -122,7 +122,7 @@ public class AbstractInternalModuleSortTest {
      * Same qname at different arities — secondary sort key (arity) is honored.
      */
     @Test
-    public void sameQnameDifferentAritiesAllFound() {
+    void sameQnameDifferentAritiesAllFound() {
         final FunctionDef[] mixed = {
                 def("scan", 3),
                 def("scan", 1),
@@ -140,7 +140,7 @@ public class AbstractInternalModuleSortTest {
      * produce a functioning module. The flag is documented as ignored.
      */
     @Test
-    public void deprecatedThreeArgConstructorStillWorks() {
+    void deprecatedThreeArgConstructorStillWorks() {
         final FunctionDef[] unsorted = {
                 def("eval", 1),
                 def("fetch", 2),
@@ -151,12 +151,12 @@ public class AbstractInternalModuleSortTest {
         final LegacyTestModule withFalse = new LegacyTestModule(unsorted, false);
 
         for (final LegacyTestModule m : new LegacyTestModule[]{withTrue, withFalse}) {
-            assertNotNull("close#1 must be found via the legacy 3-arg ctor",
-                    m.getFunctionDef(new QName("close", NS, PREFIX), 1));
-            assertNotNull("eval#1 must be found via the legacy 3-arg ctor",
-                    m.getFunctionDef(new QName("eval", NS, PREFIX), 1));
-            assertNotNull("fetch#2 must be found via the legacy 3-arg ctor",
-                    m.getFunctionDef(new QName("fetch", NS, PREFIX), 2));
+            assertNotNull(m.getFunctionDef(new QName("close", NS, PREFIX), 1),
+                    "close#1 must be found via the legacy 3-arg ctor");
+            assertNotNull(m.getFunctionDef(new QName("eval", NS, PREFIX), 1),
+                    "eval#1 must be found via the legacy 3-arg ctor");
+            assertNotNull(m.getFunctionDef(new QName("fetch", NS, PREFIX), 2),
+                    "fetch#2 must be found via the legacy 3-arg ctor");
         }
     }
 

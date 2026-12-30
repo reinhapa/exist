@@ -26,16 +26,15 @@ import org.exist.test.ExistWebServer;
 import org.exist.xmldb.EXistResource;
 import org.exist.xmldb.UserManagementService;
 import org.exist.xmldb.XmldbURI;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.BinaryResource;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.net.CookieManager;
 import java.net.URI;
@@ -43,9 +42,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.net.HttpURLConnection.HTTP_OK;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Integration test: requires ExistWebServer (Jetty) with XML-RPC and REST.
@@ -58,7 +58,7 @@ public class LoginModuleIT {
             "login:set-user('org.exist.login', (), false())," +
             "sm:id()/(descendant::sm:effective,descendant::sm:real)[1]/sm:username/string()";
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer = new ExistWebServer(true, false, true, true);
 
     private final static String XQUERY_FILENAME = "test-login.xql";
@@ -66,8 +66,8 @@ public class LoginModuleIT {
     private static Collection root;
     private static HttpClient client;
 
-    @BeforeClass
-    public static void beforeClass() throws XMLDBException {
+    @BeforeAll
+    static void beforeClass() throws XMLDBException {
         final int port = existWebServer.getPort();
         final String uri = "xmldb:exist://localhost:" + port + "/xmlrpc" + XmldbURI.ROOT_COLLECTION;
         XMLDBException lastException = null;
@@ -106,8 +106,8 @@ public class LoginModuleIT {
                 .build();
     }
 
-    @AfterClass
-    public static void afterClass() throws Exception {
+    @AfterAll
+    static void afterClass() throws Exception {
         if (root != null) {
             final org.xmldb.api.base.Resource res = root.getResource(XQUERY_FILENAME);
             if (res != null) {
@@ -117,7 +117,7 @@ public class LoginModuleIT {
     }
 
     @Test
-    public void loginAndLogout() throws IOException {
+    void loginAndLogout() throws IOException {
         // not logged in
         doGet(null, TestUtils.GUEST_DB_USER);
 
@@ -143,7 +143,7 @@ public class LoginModuleIT {
             throw new IOException("Interrupted while awaiting HTTP response", e);
         }
         final String responseBody = response.body();
-        assertEquals(responseBody, HTTP_OK, response.statusCode());
+        assertEquals(HTTP_OK, response.statusCode(), responseBody);
         assertEquals(expected, responseBody);
     }
 

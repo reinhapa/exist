@@ -37,7 +37,7 @@ import org.exist.xquery.value.Type;
  * @author wolf
  *
  */
-public class InlineFunction extends AbstractExpression {
+public class InlineFunction extends AbstractExpression implements CallScopedState {
 
 	public final static QName INLINE_FUNCTION_QNAME = QName.EMPTY_QNAME;
 	
@@ -83,6 +83,7 @@ public class InlineFunction extends AbstractExpression {
 		// push the created function call to the stack so we can clear
         // it after execution
 		calls.push(call);
+		context.registerCallScopedState(this);
 
 		return new FunctionReference(this, call);
 	}
@@ -93,9 +94,20 @@ public class InlineFunction extends AbstractExpression {
 	}
 
     @Override
+    public int getDependencies() {
+        // the body of a function does not see the focus of the expression that creates the function item
+        return Dependency.DEFAULT_DEPENDENCIES;
+    }
+
+    @Override
     public void resetState(boolean postOptimization) {
         super.resetState(postOptimization);
         calls.clear();
         function.resetState(postOptimization);
+    }
+
+    @Override
+    public void releaseCallState() {
+        calls.clear();
     }
 }

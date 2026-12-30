@@ -23,11 +23,10 @@ package org.exist.ant;
 
 import org.apache.tools.ant.Project;
 import org.exist.util.FileUtils;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.Resource;
 import org.xmldb.api.base.XMLDBException;
@@ -35,7 +34,8 @@ import org.xmldb.api.modules.BinaryResource;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Files;
@@ -45,7 +45,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.AllOf.allOf;
-import static org.junit.Assert.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class XmldbTaskTest extends AbstractTaskTest {
 
@@ -67,8 +70,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     private static final String PROP_ANT_TEST_DATA_TMP_FILE  = "test.data.tmp.file";
     private static final String PROP_ANT_TEST_DATA_TMP_FILE_NAME  = "test.data.tmp.file.name";
 
-    @Rule
-    public final TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    Path temporaryFolder;
 
     @Nullable
     @Override
@@ -76,8 +79,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
         return getClass().getResource("xmldb.xml");
     }
 
-    @Before
-    public void fileSetup() throws XMLDBException {
+    @BeforeEach
+    void fileSetup() throws XMLDBException {
         final Collection col = existEmbeddedServer.createCollection(existEmbeddedServer.getRoot(), TEST_COLLECTION_NAME);
 
         final Resource res = col.createResource(TEST_RESOURCE_NAME, XMLResource.class);
@@ -98,14 +101,14 @@ public class XmldbTaskTest extends AbstractTaskTest {
         col.close();
     }
 
-    @After
-    public void fileCleanup() throws XMLDBException {
+    @AfterEach
+    void fileCleanup() throws XMLDBException {
         final CollectionManagementService service = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         service.removeCollection(TEST_COLLECTION_NAME);
     }
 
     @Test
-    public void copy() {
+    void copy() {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
         project.setProperty(PROP_ANT_TEST_DATA_TEST_RESOURCE, TEST_RESOURCE_NAME);
@@ -118,7 +121,7 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void create() {
+    void create() {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION2, TEST_COLLECTION2_NAME);
@@ -131,7 +134,7 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void exists() {
+    void exists() {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
         project.setProperty(PROP_ANT_TEST_DATA_TEST_RESOURCE, TEST_RESOURCE_NAME);
@@ -143,8 +146,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void extract() throws IOException {
-        final Path tmpFile = temporaryFolder.newFile().toPath();
+    void extract() throws IOException {
+        final Path tmpFile = Files.createTempFile(temporaryFolder, "junit", null);
 
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
@@ -157,8 +160,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void extractCreateDirectories() throws IOException {
-        final Path tmpDir = temporaryFolder.newFolder().toPath();
+    void extractCreateDirectories() throws IOException {
+        final Path tmpDir = Files.createDirectories(temporaryFolder.resolve("junit"));
         Files.createDirectories(tmpDir);
 
         final Project project = buildFileRule.getProject();
@@ -175,8 +178,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void extractCreateDirectoriesDestDir() throws IOException {
-        final Path tmpFile = temporaryFolder.newFolder().toPath().resolve("new-sub-dir").resolve(TEST_RESOURCE_NAME);
+    void extractCreateDirectoriesDestDir() throws IOException {
+        final Path tmpFile = Files.createDirectories(temporaryFolder.resolve("junit")).resolve("new-sub-dir").resolve(TEST_RESOURCE_NAME);
 
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
@@ -189,8 +192,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void extractCreateDirectoriesOverwriteFile() throws IOException {
-        final Path tmpFile = temporaryFolder.newFile(TEST_RESOURCE_NAME).toPath();
+    void extractCreateDirectoriesOverwriteFile() throws IOException {
+        final Path tmpFile = Files.createFile(temporaryFolder.resolve(TEST_RESOURCE_NAME));
         assertTrue(Files.exists(tmpFile)); // to ensure we can overwrite from Ant task
 
         final Project project = buildFileRule.getProject();
@@ -204,8 +207,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void extractCreateDirectoriesOverwriteDir() throws IOException {
-        final Path tmpDir = temporaryFolder.newFolder().toPath();
+    void extractCreateDirectoriesOverwriteDir() throws IOException {
+        final Path tmpDir = Files.createDirectories(temporaryFolder.resolve("junit"));
         assertTrue(Files.exists(tmpDir)); // to ensure we can overwrite from Ant task
 
         final Project project = buildFileRule.getProject();
@@ -218,8 +221,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void extractBinary() throws IOException {
-        final Path tmpFile = temporaryFolder.newFile().toPath();
+    void extractBinary() throws IOException {
+        final Path tmpFile = Files.createTempFile(temporaryFolder, "junit", null);
 
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
@@ -232,7 +235,7 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void list() {
+    void list() {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
 
@@ -243,7 +246,7 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void move() {
+    void move() {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
         project.setProperty(PROP_ANT_TEST_DATA_TEST_RESOURCE, TEST_RESOURCE_NAME);
@@ -256,8 +259,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void store() throws IOException {
-        final Path tmpFile = temporaryFolder.newFile().toPath();
+    void store() throws IOException {
+        final Path tmpFile = Files.createTempFile(temporaryFolder, "junit", null);
         Files.write(tmpFile, "<hello/>".getBytes(UTF_8));
 
         final Project project = buildFileRule.getProject();
@@ -272,8 +275,8 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void storeEmptyFile() throws IOException {
-        final Path tmpFile = temporaryFolder.newFile().toPath();
+    void storeEmptyFile() throws IOException {
+        final Path tmpFile = Files.createTempFile(temporaryFolder, "junit", null);
 
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
@@ -287,7 +290,7 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void xpath() {
+    void xpath() {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
 
@@ -298,7 +301,7 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void xpathXml() {
+    void xpathXml() {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
 
@@ -309,7 +312,7 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void xquery() {
+    void xquery() {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
 
@@ -320,7 +323,9 @@ public class XmldbTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void xupdate() {
-        buildFileRule.executeTarget("xupdate");
+    void xupdate() {
+        assertDoesNotThrow(() -> buildFileRule.executeTarget("xupdate"));
     }
+
+
 }

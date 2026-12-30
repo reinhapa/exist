@@ -32,13 +32,18 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 
+import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import org.exist.security.ExternalAccess;
+import org.exist.security.PermissionDeniedException;
+import org.exist.source.UrlConnections;
 import org.exist.storage.serializers.EXistOutputKeys;
 import org.exist.util.FileUtils;
 import org.exist.util.MimeTable;
 import org.exist.util.MimeType;
+import org.exist.util.StringInputSource;
 import org.exist.util.io.TemporaryFileManager;
 import org.exist.util.serializer.SAXSerializer;
 import org.exist.xmldb.EXistResource;
@@ -87,6 +92,8 @@ public class XMLDBStore extends XMLDBAbstractCollectionManipulator {
         SERIALIZATION_PROPERTIES.setProperty(EXistOutputKeys.EXPAND_XINCLUDES, "no");
     }
 
+    private static final String SCHEME_FILE = "file";
+
     private static final String FS_STORE_NAME = "store";
     static final FunctionSignature[] FS_STORE = functionSignatures(
             FS_STORE_NAME,
@@ -96,7 +103,8 @@ public class XMLDBStore extends XMLDBAbstractCollectionManipulator {
                     + " The contents $contents, is either a node, an xs:string, a Java file object or an xs:anyURI. "
                     + "A node will be serialized to SAX. It becomes the root node of the new "
                     + "document. If $contents is of type xs:anyURI, the resource is loaded "
-                    + "from that URI. "
+                    + "from that URI. Loading from the server's file system requires the DBA role, "
+                    + "loading from a remote URL requires that the database allows the calling user to access the network. "
                     + "Returns the path to the new document if successfully stored, "
                     + "otherwise an XPathException is thrown.",
             FS_RETURN_PATH,
@@ -115,7 +123,8 @@ public class XMLDBStore extends XMLDBAbstractCollectionManipulator {
                     + " The contents $contents, is either a node, an xs:string, a Java file object or an xs:anyURI. "
                     + "A node will be serialized to SAX. It becomes the root node of the new "
                     + "document. If $contents is of type xs:anyURI, the resource is loaded "
-                    + "from that URI. "
+                    + "from that URI. Loading from the server's file system requires the DBA role, "
+                    + "loading from a remote URL requires that the database allows the calling user to access the network. "
                     + "Returns the path to the new document if successfully stored, "
                     + "otherwise an XPathException is thrown.",
             FS_RETURN_PATH,
@@ -163,8 +172,8 @@ public class XMLDBStore extends XMLDBAbstractCollectionManipulator {
             if (Type.subTypeOf(item.getType(), Type.JAVA_OBJECT)) {
                 final Object obj = ((JavaObjectValue) item).getObject();
                 switch (obj) {
-                    case java.io.File file -> resourceId = loadFromFile(collection, file.toPath(), docName, mimeType);
-                    case Path path -> resourceId = loadFromFile(collection, path, docName, mimeType);
+                    case java.io.File file -> resourceId = loadFromFileSystem(collection, file.toPath(), docName, mimeType);
+                    case Path path -> resourceId = loadFromFileSystem(collection, path, docName, mimeType);
                     case null, default -> {
                         LOGGER.error("Passed java object should be either a java.nio.file.Path or java.io.File");
                         throw new XPathException(this, "Passed java object should be either a java.nio.file.Path or java.io.File");
@@ -185,18 +194,40 @@ public class XMLDBStore extends XMLDBAbstractCollectionManipulator {
                     if (Type.subTypeOf(item.getType(), Type.STRING)) {
                         resource.setContent(item.getStringValue());
                     } else if (item.getType() == Type.BASE64_BINARY) {
-                        // Pass the BinaryValue through rather than .toJavaObject(), which reads the
-                        // whole value into a heap byte[] (a multi-GB upload would OOM). The local
-                        // resource keeps the BinaryValue and the store streams it via the
-                        // (disk-backed by default) binary cache instead of materializing it.
                         final BinaryValue binaryValue = (BinaryValue) item;
-                        // The resource is only lent the value: closing the resource (on exit from
-                        // this try-with-resources) closes the value it was given, but the query
-                        // that produced the value may still need to read it afterwards. Take a
-                        // shared reference on the resource's behalf so its close() releases only
-                        // that reference.
-                        binaryValue.incrementSharedReferences();
-                        resource.setContent(binaryValue);
+                        if (mimeType.isXMLType()) {
+                            // The content is binary but the target mime type is an XML type: parse the
+                            // binary's bytes as an XML document. Setting the BinaryValue directly would
+                            // leave the (XML) resource with no character/byte stream, and the store would
+                            // later fail with an NPE when it tried to parse a null string as XML. Buffer
+                            // the bytes into a re-readable StringInputSource: the xmldb:store route parses
+                            // the source twice (validate, then store) and does not reset it between passes,
+                            // so a single-shot stream would be drained on the second pass. Buffering costs
+                            // nothing asymptotically here — storing XML parses the whole document into a
+                            // DOM anyway — and StringInputSource yields a fresh (unsynchronized) stream on
+                            // each read, letting the parser detect the encoding from the bytes.
+                            final byte[] xmlBytes;
+                            try (final UnsynchronizedByteArrayOutputStream baos = new UnsynchronizedByteArrayOutputStream()) {
+                                binaryValue.streamBinaryTo(baos);
+                                xmlBytes = baos.toByteArray();
+                            } catch (final IOException e) {
+                                throw new XPathException(this, "Unable to read binary content to store as XML: " + e.getMessage(), e);
+                            }
+                            resource.setContent(new StringInputSource(xmlBytes));
+                        } else {
+                            // Pass the BinaryValue through rather than .toJavaObject(), which reads the
+                            // whole value into a heap byte[] (a multi-GB upload would OOM). The local
+                            // resource keeps the BinaryValue and the store streams it via the
+                            // (disk-backed by default) binary cache instead of materializing it.
+                            //
+                            // The resource is only lent the value: closing the resource (on exit from
+                            // this try-with-resources) closes the value it was given, but the query
+                            // that produced the value may still need to read it afterwards. Take a
+                            // shared reference on the resource's behalf so its close() releases only
+                            // that reference.
+                            binaryValue.incrementSharedReferences();
+                            resource.setContent(binaryValue);
+                        }
                     } else if (Type.subTypeOf(item.getType(), Type.NODE)) {
                         if (mimeType.isXMLType()) {
                             final ContentHandler handler = ((XMLResource) resource).setContentAsSAX();
@@ -257,8 +288,15 @@ public class XMLDBStore extends XMLDBAbstractCollectionManipulator {
 
     private String loadFromURI(final Collection collection, final URI uri, final String docName, final MimeType mimeType)
             throws XPathException {
+        // the content is read on behalf of the calling user: decide before anything is opened
+        try {
+            ExternalAccess.check(context.getBroker(), uri, ExternalAccess.Mode.READ);
+        } catch (final PermissionDeniedException e) {
+            throw new XPathException(this, e.getMessage());
+        }
+
         String resourceId;
-        if ("file".equals(uri.getScheme())) {
+        if (SCHEME_FILE.equalsIgnoreCase(uri.getScheme())) {
             final String path = uri.getPath();
             if (path == null) {
                 throw new XPathException(this, "Cannot read from URI: " + uri.toASCIIString());
@@ -274,7 +312,7 @@ public class XMLDBStore extends XMLDBAbstractCollectionManipulator {
             Path temp = null;
             try {
                 temp = temporaryFileManager.getTemporaryFile();
-                try (final InputStream is = uri.toURL().openStream()) {
+                try (final InputStream is = UrlConnections.openStream(context.getBroker(), uri.toURL())) {
                     Files.copy(is, temp, StandardCopyOption.REPLACE_EXISTING);
                     resourceId = loadFromFile(collection, temp, docName, mimeType);
                 } finally {
@@ -282,14 +320,31 @@ public class XMLDBStore extends XMLDBAbstractCollectionManipulator {
                         temporaryFileManager.returnTemporaryFile(temp);
                     }
                 }
-            } catch (final MalformedURLException e) {
+            } catch (final MalformedURLException | IllegalArgumentException e) {
+                // IllegalArgumentException: the URI is not absolute
                 throw new XPathException(this, "Malformed URL: " + uri.toString(), e);
+
+            } catch (final PermissionDeniedException e) {
+                throw new XPathException(this, e.getMessage());
 
             } catch (final IOException e) {
                 throw new XPathException(this, "IOException while reading from URL: " + uri.toString(), e);
             }
         }
         return resourceId;
+    }
+
+    /**
+     * Store a file which the query named itself, as a Java object.
+     */
+    private String loadFromFileSystem(final Collection collection, final Path file, final String docName, final MimeType mimeType)
+            throws XPathException {
+        try {
+            ExternalAccess.check(context.getBroker(), file, ExternalAccess.Mode.READ);
+        } catch (final PermissionDeniedException e) {
+            throw new XPathException(this, e.getMessage());
+        }
+        return loadFromFile(collection, file, docName, mimeType);
     }
 
     private String loadFromFile(final Collection collection, final Path file, String docName, final MimeType mimeType)

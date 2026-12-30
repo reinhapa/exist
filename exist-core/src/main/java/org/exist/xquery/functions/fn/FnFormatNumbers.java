@@ -86,7 +86,7 @@ import org.exist.xquery.*;
 import org.exist.xquery.functions.map.MapType;
 import org.exist.xquery.value.*;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.lang.String;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -175,9 +175,9 @@ public class FnFormatNumbers extends BasicFunction {
 
         final Item optionsItem = args[2].itemAt(0);
 
-        if (optionsItem instanceof MapType) {
+        if (optionsItem instanceof MapType type) {
             // XQ4 map overload
-            return resolveDecimalFormatFromMap((MapType) optionsItem);
+            return resolveDecimalFormatFromMap(type);
         }
 
         // XQ3.1 string overload (decimal format name) — also accepts xs:QName

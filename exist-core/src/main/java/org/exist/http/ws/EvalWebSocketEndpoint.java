@@ -28,6 +28,7 @@ import org.exist.EXistException;
 import org.exist.security.AuthenticationException;
 import org.exist.security.SecurityManager;
 import org.exist.security.Subject;
+import org.exist.security.Submission;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.ProcessMonitor;
 
@@ -38,6 +39,7 @@ import jakarta.websocket.server.ServerEndpointConfig;
 import java.io.IOException;
 import java.nio.channels.ClosedChannelException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -59,6 +61,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  *
  * Authentication is performed during the WebSocket handshake using
  * Basic authentication from the HTTP upgrade request headers.
+ * A user who may not submit an XQuery, see {@link Submission}, is refused
+ * when the session is opened.
  */
 @ServerEndpoint(
         value = "/ws/eval",
@@ -116,8 +120,8 @@ public class EvalWebSocketEndpoint {
 
             Subject subject = null;
             if (authHeaders != null && !authHeaders.isEmpty()) {
-                final String credentials = authHeaders.get(0);
-                if (credentials.toLowerCase().startsWith("basic ")) {
+                final String credentials = authHeaders.getFirst();
+                if (credentials.toLowerCase(Locale.ROOT).startsWith("basic ")) {
                     try {
                         final byte[] decoded = Base64.decodeBase64(
                                 credentials.substring("basic ".length()));
@@ -163,9 +167,30 @@ public class EvalWebSocketEndpoint {
             return;
         }
 
+        // every message of a session submits a query: who may is configured for the database
+        if (!mayEvaluate(subject)) {
+            LOG.debug("Eval WebSocket refused for user: {}", subject.getName());
+            try {
+                session.close(new CloseReason(
+                        CloseReason.CloseCodes.VIOLATED_POLICY, "Not allowed to submit XQuery for execution"));
+            } catch (final IOException e) {
+                LOG.debug("Error closing refused session: {}", e.getMessage());
+            }
+            return;
+        }
+
         final EvalSession evalSession = new EvalSession(subject);
         sessions.put(session, evalSession);
         LOG.debug("Eval WebSocket opened for user: {}", subject.getName());
+    }
+
+    private static boolean mayEvaluate(final Subject subject) {
+        try {
+            return Submission.xquery(BrokerPool.getInstance().getConfiguration()).isAllowed(subject);
+        } catch (final EXistException e) {
+            LOG.error("Failed to get BrokerPool for WebSocket eval: {}", e.getMessage());
+            return false;
+        }
     }
 
     @OnMessage

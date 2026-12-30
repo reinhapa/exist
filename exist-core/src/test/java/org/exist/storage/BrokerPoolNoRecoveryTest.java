@@ -21,25 +21,25 @@
  */
 package org.exist.storage;
 
-import static org.junit.Assert.assertNotNull;
-
 import org.exist.test.ExistEmbeddedServer;
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.util.Properties;
+import org.junit.jupiter.api.extension.RegisterExtension;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * @author <a href="mailto:ohumbel@gmail.com">Otmar Humbel</a>
  */
 public class BrokerPoolNoRecoveryTest {
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer =
             new ExistEmbeddedServer(createConfigProperties(), true, true);
 
     @Test
-    public void testSync_Recovery_Disabled() {
+    void testSync_Recovery_Disabled() {
         // For this test it is sufficient to have startDb() called in ExistEmbeddedServer.
         // With disabled recovery, this used to fail with a java.util.NoSuchElementException: No value present
         assertNotNull(existEmbeddedServer.getBrokerPool()); // for Codacy alone

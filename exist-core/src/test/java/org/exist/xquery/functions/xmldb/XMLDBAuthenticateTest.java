@@ -37,8 +37,8 @@ import org.exist.http.AbstractHttpTest.HttpResponseResult;
 import org.exist.security.internal.aider.GroupAider;
 import org.exist.security.internal.aider.UserAider;
 import org.exist.xmldb.UserManagementService;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.XMLDBException;
@@ -58,16 +58,16 @@ import java.net.http.HttpRequest;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.exist.http.AbstractHttpTest.assertRequestResponse;
 import static org.exist.http.AbstractHttpTest.executeForStatusAndBody;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
 
     private static final String USER1_UID = "user1";
     private static final String USER1_PWD = "user1";
 
-    @Before
-    public void beforeClass() throws XMLDBException {
+    @BeforeEach
+    void beforeClass() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection("xmldb:exist://localhost:" + existWebServer.getPort() + "/xmlrpc/db", TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
         final UserManagementService ums = root.getService(UserManagementService.class);
 
@@ -80,7 +80,7 @@ public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
     }
 
     @Test
-    public void loginExplicitSessionCreation() throws IOException {
+    void loginExplicitSessionCreation() throws IOException {
         final HttpClient client = newSessionClient();
 
         // explicitly create a new session
@@ -111,11 +111,11 @@ public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
                 .withTest(actual)
                 .checkForSimilar()
                 .build();
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void loginImplicitSessionCreateSessionFalse() throws IOException {
+    void loginImplicitSessionCreateSessionFalse() throws IOException {
         final HttpClient client = newSessionClient();
 
         // login to the database
@@ -142,11 +142,11 @@ public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
                 .withTest(actual)
                 .checkForSimilar()
                 .build();
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void loginImplicitSessionCreateSessionTrue() throws IOException {
+    void loginImplicitSessionCreateSessionTrue() throws IOException {
         final HttpClient client = newSessionClient();
 
         // login to the database
@@ -173,11 +173,11 @@ public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
                 .withTest(actual)
                 .checkForSimilar()
                 .build();
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void loginOnInvalidatedSessionCreateSessionFalseSeparateHttpCalls() throws IOException {
+    void loginOnInvalidatedSessionCreateSessionFalseSeparateHttpCalls() throws IOException {
         final HttpClient client = newSessionClient();
 
         // explicitly create a new session
@@ -212,11 +212,11 @@ public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
                 .withTest(actual)
                 .checkForSimilar()
                 .build();
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void loginOnInvalidatedSessionCreateSessionTrueSeparateHttpCalls() throws IOException {
+    void loginOnInvalidatedSessionCreateSessionTrueSeparateHttpCalls() throws IOException {
         final HttpClient client = newSessionClient();
 
         // explicitly create a new session
@@ -251,11 +251,11 @@ public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
                 .withTest(actual)
                 .checkForSimilar()
                 .build();
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void loginOnInvalidatedSessionCreateSessionFalseSameHttpCall() throws IOException {
+    void loginOnInvalidatedSessionCreateSessionFalseSameHttpCall() throws IOException {
         final HttpClient client = newSessionClient();
 
         // explicitly create a new session
@@ -286,11 +286,11 @@ public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
                 .withTest(actual)
                 .checkForSimilar()
                 .build();
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     @Test
-    public void loginOnInvalidatedSessionCreateSessionTrueSameHttpCall() throws IOException {
+    void loginOnInvalidatedSessionCreateSessionTrueSameHttpCall() throws IOException {
         final HttpClient client = newSessionClient();
 
         // explicitly create a new session
@@ -321,7 +321,7 @@ public class XMLDBAuthenticateTest extends AbstractXMLDBTest{
                 .withTest(actual)
                 .checkForSimilar()
                 .build();
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
     }
 
     /**

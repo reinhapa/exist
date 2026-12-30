@@ -22,8 +22,8 @@
 package org.exist.xquery.functions.response;
 
 import static java.net.HttpURLConnection.HTTP_OK;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -35,7 +35,7 @@ import java.nio.charset.StandardCharsets;
 import org.apache.commons.codec.binary.Base64;
 
 import org.exist.http.RESTTest;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 /**
  * Tests expected behaviour of response:stream-binary() XQuery function
@@ -43,10 +43,10 @@ import org.junit.Test;
  * @author <a href="mailto:adam@exist-db.org">Adam Retter</a>
  * @version 1.0
  */
-public class StreamBinaryTest extends RESTTest {
+class StreamBinaryTest extends RESTTest {
 
-	@Test
-	public void testStreamBinary() throws Exception {
+    @Test
+    void testStreamBinary() throws Exception {
 
 		final String testValue = "hello world";
 		final String xquery = "response:stream-binary(xs:base64Binary('" +  Base64.encodeBase64String(testValue.getBytes())  + "'), 'application/octet-stream', 'test.bin')";

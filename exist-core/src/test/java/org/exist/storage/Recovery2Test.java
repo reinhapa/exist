@@ -47,26 +47,26 @@ import org.exist.util.FileUtils;
 import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * Test recovery after a forced database corruption.
- * store() must run before read() - they share DB state.
- *
- * @author wolf
- */
+* Test recovery after a forced database corruption.
+* store() must run before read() - they share DB state.
+*
+* @author wolf
+*/
 /**
  * Test recovery after a forced database corruption.
  * Single test method: store with FORCE_CORRUPTION, stop (preserving storage), restart, verify recovery.
  */
-public class Recovery2Test {
+class Recovery2Test {
 
-    // we don't use @ClassRule/@Rule as we want to force corruption in some tests
+    // started and stopped by the tests themselves, not by an extension, as some tests force corruption
     private ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     private static Path getXmlDir() {
@@ -79,7 +79,7 @@ public class Recovery2Test {
     }
 
     @Test
-    public void storeThenRecoverAndRead() throws DatabaseConfigurationException, EXistException, PermissionDeniedException, IOException, SAXException, BTreeException, LockException {
+    void storeThenRecoverAndRead() throws DatabaseConfigurationException, EXistException, PermissionDeniedException, IOException, SAXException, BTreeException, LockException {
         // Phase 1: store with forced corruption (simulates crash during write)
         BrokerPool.FORCE_CORRUPTION = true;
         final BrokerPool pool = startDb();
@@ -123,7 +123,7 @@ public class Recovery2Test {
             final Serializer serializer = broker.borrowSerializer();
 
             try (final LockedDocument lockedDoc = broker.getXMLResource(TestConstants.TEST_COLLECTION_URI2.append("terms-eng.xml"), LockMode.READ_LOCK)) {
-                assertNotNull("Document should not be null", lockedDoc);
+                assertNotNull(lockedDoc, "Document should not be null");
                 String data = serializer.serialize(lockedDoc.getDocument());
                 assertNotNull(data);
             } finally {
@@ -137,8 +137,8 @@ public class Recovery2Test {
         return existEmbeddedServer.getBrokerPool();
     }
 
-    @After
-    public void stopDb() {
+    @AfterEach
+    void stopDb() {
         try {
             existEmbeddedServer.stopDb(true);
         } catch (final IllegalStateException e) {

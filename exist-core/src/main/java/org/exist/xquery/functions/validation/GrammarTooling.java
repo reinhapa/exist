@@ -32,12 +32,15 @@ import org.apache.xerces.xni.grammars.XMLGrammarDescription;
 import org.apache.xerces.xni.parser.XMLInputSource;
 
 import org.exist.Namespaces;
+import org.exist.collections.MutableCollection;
 import org.exist.dom.QName;
 import org.exist.dom.memtree.MemTreeBuilder;
 import org.exist.dom.memtree.NodeImpl;
+import org.exist.source.UrlConnections;
 import org.exist.storage.BrokerPool;
 import org.exist.util.Configuration;
 import org.exist.validation.GrammarPool;
+import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.BasicFunction;
 import org.exist.xquery.Cardinality;
 import org.exist.xquery.FunctionSignature;
@@ -151,6 +154,7 @@ public class GrammarTooling extends BasicFunction  {
 
             clearGrammarPool(grammarpool);
             Jaxp.clearXsd11DetectionCache();
+            MutableCollection.clearXsd11SchemaByNamespaceCache();
 
             final int after = countTotalNumberOfGrammar(grammarpool);
             LOG.debug("Remained {} grammars", after);
@@ -180,6 +184,8 @@ public class GrammarTooling extends BasicFunction  {
             // Setup for XML schema support only
             final XMLGrammarPreparser parser = new XMLGrammarPreparser();
             parser.registerPreparser(TYPE_XSD , null);
+            // what a grammar imports or includes is fetched on behalf of the calling user
+            parser.setEntityResolver(new CheckedResolver(context.getBroker(), null, false));
             
            
             final List<Grammar> allGrammars = new ArrayList<>();
@@ -188,18 +194,17 @@ public class GrammarTooling extends BasicFunction  {
             for (final SequenceIterator i = args[0].iterate(); i.hasNext();) {
                 String url = i.nextItem().getStringValue();
                 
-                // Fix database urls
-                if(url.startsWith("/")){
-                    url="xmldb:exist://"+url;
-                }
+                url = XmldbURI.embeddedServerUrl(url);
 
                 LOG.debug("Parsing {}", url);
+
+                Shared.checkRead(context, args[0].itemAt(0), url);
                 
                 // parse XSD grammar
                 try {
                     if(url.endsWith(".xsd")){
                         
-                        final InputStream is = new URL(url).openStream();
+                        final InputStream is = UrlConnections.openStream(context.getBroker(), new URL(url));
                         final XMLInputSource xis = new XMLInputSource(null, url, url, is, null);
                         final Grammar schema = parser.preparseGrammar(TYPE_XSD, xis);
                         is.close();
@@ -223,7 +228,7 @@ public class GrammarTooling extends BasicFunction  {
             // Send all XSD grammars to grammarpool
             Grammar[] grammars = new Grammar[allGrammars.size()];
             grammars = allGrammars.toArray(grammars);
-            grammarpool.cacheGrammars(TYPE_XSD, grammars);
+            grammarpool.preloadGrammars(grammars);
  
             // Construct result to end user
             final ValueSequence result = new ValueSequence();

@@ -104,6 +104,7 @@ public class LuceneIndexConfig {
 
         String name = config.getAttribute(FIELD_ATTR);
         if (!name.isEmpty()) {
+            LuceneFieldNames.checkConfiguredName(name, "the field of a text index");
             setName(name);
         }
 
@@ -337,6 +338,11 @@ public class LuceneIndexConfig {
      */
     public boolean isNamed() {
 	return name != null;
+    }
+
+    /** The definition as a reader of the configuration finds it, such as {@code text qname="a"}. */
+    String describe() {
+        return isQNameIndex ? "text qname=\"" + path.getLastComponent().getStringValue() + '"' : "text match=\"" + path + '"';
     }
 
     public boolean isIgnoredNode(final QName qname) {

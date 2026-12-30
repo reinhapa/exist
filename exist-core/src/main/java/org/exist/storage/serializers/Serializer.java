@@ -28,7 +28,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.*;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.Source;
 import javax.xml.transform.Templates;
@@ -54,9 +54,9 @@ import org.exist.dom.persistent.DocumentImpl;
 import org.exist.dom.persistent.NodeProxy;
 import org.exist.dom.QName;
 import org.exist.dom.persistent.XMLUtil;
-import org.exist.indexing.IndexController;
 import org.exist.indexing.MatchListener;
 import org.exist.numbering.NodeId;
+import org.exist.security.ExternalAccess;
 import org.exist.security.Permission;
 import org.exist.security.PermissionDeniedException;
 import org.exist.security.Subject;
@@ -72,11 +72,13 @@ import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.Constants;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.XQueryContext;
+import org.exist.xquery.XQueryContext.HttpContext;
 import org.exist.xquery.value.Item;
 import org.exist.xquery.value.NodeValue;
 import org.exist.xquery.value.Sequence;
 import org.exist.xquery.value.SequenceIterator;
 import org.exist.xquery.value.Type;
+import org.exist.xslt.SaxonExternalAccess;
 import org.exist.xslt.TransformerFactoryAllocator;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
@@ -109,8 +111,6 @@ public abstract class Serializer implements XMLReader {
     public static final String CONFIGURATION_ELEMENT_NAME = "serializer";
     public static final String OMIT_XML_DECLARATION_ATTRIBUTE = "omit-xml-declaration";
     public static final String PROPERTY_OMIT_XML_DECLARATION = "serialization.omit-xml-declaration";
-    public static final String OMIT_ORIGINAL_XML_DECLARATION_ATTRIBUTE = "omit-original-xml-declaration";
-    public static final String PROPERTY_OMIT_ORIGINAL_XML_DECLARATION = "serialization.omit-original-xml-declaration";
     public static final String OUTPUT_DOCTYPE_ATTRIBUTE = "output-doctype";
     public static final String PROPERTY_OUTPUT_DOCTYPE = "serialization.output-doctype";
     public static final String ENABLE_XINCLUDE_ATTRIBUTE = "enable-xinclude";
@@ -188,7 +188,7 @@ public abstract class Serializer implements XMLReader {
     private @Nullable Int2ObjectMap<String> useCharacterMaps = null;
     private @Nullable Subject user = null;
 
-    protected @Nullable XQueryContext.HttpContext httpContext = null;
+    protected @Nullable HttpContext httpContext = null;
 
     protected boolean documentStarted = false;
 
@@ -684,14 +684,8 @@ public abstract class Serializer implements XMLReader {
             receiver = xmlout;
         }
 
-        if (root != null && getHighlightingMode() != TAG_NONE) {
-            final IndexController controller = broker.getIndexController();
-            MatchListener listener = controller.getMatchListener(root);
-            if (listener != null) {
-                final MatchListener last = (MatchListener) listener.getLastInChain();
-                last.setNextInChain(receiver);
-                receiver = listener;
-            }
+        if (root != null) {
+            chainIndexMatchListeners(root);
         }
 
         if (root == null && applyFilters && customMatchListeners.getFirst() != null) {
@@ -704,16 +698,23 @@ public abstract class Serializer implements XMLReader {
 
     protected Receiver setupMatchListeners(final NodeProxy p) {
         final Receiver oldReceiver = receiver;
-        if (getHighlightingMode() != TAG_NONE) {
-            final IndexController controller = broker.getIndexController();
-            MatchListener listener = controller.getMatchListener(p);
-            if (listener != null) {
-                final MatchListener last = (MatchListener) listener.getLastInChain();
-                last.setNextInChain(receiver);
-                receiver = listener;
-            }
-        }
+        chainIndexMatchListeners(p);
         return oldReceiver;
+    }
+
+    /**
+     * Puts the match listeners of the indexes in front of the receiver, where matches in element content
+     * are to be marked: that is all they do. Matches in attributes are marked by the serializer itself.
+     */
+    private void chainIndexMatchListeners(final NodeProxy proxy) {
+        if ((getHighlightingMode() & TAG_ELEMENT_MATCHES) != TAG_ELEMENT_MATCHES) {
+            return;
+        }
+        final MatchListener listener = broker.getIndexController().getMatchListener(proxy);
+        if (listener != null) {
+            ((MatchListener) listener.getLastInChain()).setNextInChain(receiver);
+            receiver = listener;
+        }
     }
 
     protected void releasePrettyPrinter(final SAXSerializer prettyPrinter) {
@@ -783,6 +784,15 @@ public abstract class Serializer implements XMLReader {
         }
         // does stylesheet point to an external resource?
         if (externalUri != null) {
+            // the stylesheet is fetched, and then run, on behalf of the current user
+            if (!externalUri.isAbsolute()) {
+                throw new TransformerConfigurationException("stylesheet not found: " + stylesheet);
+            }
+            try {
+                ExternalAccess.check(broker, externalUri, ExternalAccess.Mode.READ);
+            } catch (final PermissionDeniedException e) {
+                throw new TransformerConfigurationException(e.getMessage());
+            }
             final StreamSource source = new StreamSource(externalUri.toString());
             this.templates = factory.get().newTemplates(source);
             // read stylesheet from the database
@@ -825,8 +835,8 @@ public abstract class Serializer implements XMLReader {
 
             // restore handlers
             receiver = oldReceiver;
-            // Saxon 12 rejects null URIResolver; reset to default identity resolver
-            factory.get().setURIResolver((href, base) -> null);
+            // Saxon 12 rejects null URIResolver; reset to the resolver which only checks
+            factory.get().setURIResolver(SaxonExternalAccess.lastResolver(broker.getBrokerPool()));
         }
         LOG.debug("compiling stylesheet took {}", System.currentTimeMillis() - start);
         if (templates != null) {
@@ -886,14 +896,8 @@ public abstract class Serializer implements XMLReader {
                 receiver = new ReceiverToSAX(xslHandler);
             }
         }
-        if (root != null && getHighlightingMode() != TAG_NONE) {
-            final IndexController controller = broker.getIndexController();
-            MatchListener listener = controller.getMatchListener(root);
-            if (listener != null) {
-                final MatchListener last = (MatchListener) listener.getLastInChain();
-                last.setNextInChain(receiver);
-                receiver = listener;
-            }
+        if (root != null) {
+            chainIndexMatchListeners(root);
         }
         if (applyFilters && root == null && customMatchListeners.getFirst() != null) {
             customMatchListeners.getLast().setNextInChain(receiver);
@@ -955,7 +959,7 @@ public abstract class Serializer implements XMLReader {
      * @param executionTime   The time taken to execute the query which produced the sequence
      * @throws SAXException If an error occurs during serialization
      */
-    public void toSAX(final Sequence seq, int start, final int count, final boolean wrap, final boolean typed, final long compilationTime, final long executionTime) throws SAXException {
+    public void toSAX(final Sequence seq, final int start, final int count, final boolean wrap, final boolean typed, final long compilationTime, final long executionTime) throws SAXException {
         try {
             setStylesheetFromProperties(null);
         } catch (final TransformerConfigurationException e) {
@@ -970,7 +974,7 @@ public abstract class Serializer implements XMLReader {
             attrs.addAttribute(ATTR_SESSION_ID, outputProperties.getProperty(PROPERTY_SESSION_ID));
         }
         attrs.addAttribute(ATTR_COMPILATION_TIME_QNAME, Long.toString(compilationTime));
-        attrs.addAttribute(ATTR_EXECUTION_TIME_QNAME, Long.toString(compilationTime));
+        attrs.addAttribute(ATTR_EXECUTION_TIME_QNAME, Long.toString(executionTime));
 
         if (!documentStarted) {
             receiver.startDocument();
@@ -981,7 +985,8 @@ public abstract class Serializer implements XMLReader {
             receiver.startElement(ELEM_RESULT_QNAME, attrs);
         }
 
-        for (int i = --start; i < start + count; i++) {
+        final int first = start - 1;
+        for (int i = first; i < first + count; i++) {
             final Item item = seq.itemAt(i);
             if (item == null) {
                 LOG.debug("item {} not found", i);
@@ -1184,6 +1189,7 @@ public abstract class Serializer implements XMLReader {
 
     @Override
     public void setDTDHandler(final DTDHandler handler) {
+        // no DTD events are reported, so there is no handler to keep
     }
 
     @Override
@@ -1349,21 +1355,21 @@ public abstract class Serializer implements XMLReader {
         }
 
         @Override
-        public Source resolve(String href, final String base) throws TransformerException {
+        public Source resolve(final String href, final String base) throws TransformerException {
             LOG.debug("resolving stylesheet ref {}", href);
             if (href.indexOf(':') != Constants.STRING_NOT_FOUND) {
                 // href is an URL pointing to an external resource
-                return null;
+                return SaxonExternalAccess.lastResolver(broker.getBrokerPool()).resolve(href, base);
             }
             ///TODO : use dedicated function in XmldbURI
             final URI baseURI = URI.create(collectionId + "/");
             final URI uri = URI.create(href);
-            href = baseURI.resolve(uri).toString();
+            final String resolved = baseURI.resolve(uri).toString();
 
             // TODO(AR) ideally we should reuse from DBBroker.borrowSerializer
             final Serializer serializer = new NativeSerializer(broker, broker.getConfiguration());
 
-            return new SAXSource(serializer, new InputSource(href));
+            return new SAXSource(serializer, new InputSource(resolved));
         }
     }
 

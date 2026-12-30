@@ -35,14 +35,17 @@ import org.exist.test.TestConstants;
 import org.exist.util.*;
 import org.exist.util.io.InputStreamUtil;
 import org.exist.xmldb.XmldbURI;
-import org.junit.After;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.Assert.*;
 import static org.exist.samples.Samples.SAMPLES;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.fail;
 
-import org.junit.AfterClass;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
@@ -52,15 +55,16 @@ import java.util.Optional;
 /**
  * Test crash recovery after reindexing a collection.
  */
-public class ReindexRecoveryTest {
+class ReindexRecoveryTest {
 
     private static final Logger LOG = LogManager.getLogger(ReindexRecoveryTest.class);
 
-    // we don't use @ClassRule/@Rule as we want to force corruption in some tests
+    // started and stopped by the tests themselves, not by an extension, as some tests force corruption
+    @AutoClose("stopDb")
     private ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     @Test
-    public void reindexRecoveryTest() throws EXistException, PermissionDeniedException, IOException, DatabaseConfigurationException, LockException, TriggerException {
+    void reindexRecoveryTest() throws EXistException, PermissionDeniedException, IOException, DatabaseConfigurationException, LockException, TriggerException {
         BrokerPool.FORCE_CORRUPTION = true;
         BrokerPool pool = startDb();
         storeDocuments(pool);
@@ -73,7 +77,7 @@ public class ReindexRecoveryTest {
 
         existEmbeddedServer.stopDb(false);
 
-        restart();
+        assertDoesNotThrow(this::restart);
     }
 
     /**
@@ -83,7 +87,6 @@ public class ReindexRecoveryTest {
         final TransactionManager transact = pool.getTransactionManager();
 
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()))) {
-
 
             try(final Txn transaction = transact.beginTransaction()) {
                 assertNotNull(transaction);
@@ -149,7 +152,7 @@ public class ReindexRecoveryTest {
         final BrokerPool pool = startDb();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final Collection root = broker.openCollection(TestConstants.TEST_COLLECTION_URI, LockMode.READ_LOCK)) {
-            assertNull("Removed collection does still exist", root);
+            assertNull(root, "Removed collection does still exist");
         }
     }
 
@@ -158,13 +161,8 @@ public class ReindexRecoveryTest {
         return existEmbeddedServer.getBrokerPool();
     }
 
-    @After
-    public void stopDb() {
-        existEmbeddedServer.stopDb();
-    }
-
-    @AfterClass
-    public static void cleanup() {
+    @AfterAll
+    static void cleanup() {
         BrokerPool.FORCE_CORRUPTION = false;
     }
 }

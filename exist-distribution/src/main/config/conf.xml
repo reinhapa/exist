@@ -58,7 +58,7 @@
         - http://exist-db.org/exist/apps/doc/documentation.xml
 
 -->
-<exist xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../schema/conf.xsd" schemaVersion="2.1.1">
+<exist xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../schema/conf.xsd" schemaVersion="2.16.1">
 
     <!-- 
         Configures the database backend.
@@ -199,12 +199,12 @@
                 <!--
                     Trigger for registering the GNU Crypto JCE Provider with Java
                 -->
-                <trigger class="org.exist.security.BouncyCastleJceProviderStartupTrigger"/>
+                <trigger enabled="yes" class="org.exist.security.BouncyCastleJceProviderStartupTrigger"/>
 
                 <!--
                     Trigger for registering eXists XML:DB URL handler with Java
                 -->
-                <trigger class="org.exist.protocolhandler.URLStreamHandlerStartupTrigger">
+                <trigger enabled="yes" class="org.exist.protocolhandler.URLStreamHandlerStartupTrigger">
                     <!-- Keeps stream data on disk (temporary files are used for XML documents) -->
                     <parameter name="mode" value="disk"/>
 
@@ -212,12 +212,12 @@
                     <parameter name="mode" value="memory"/>
                 </trigger>
 
-                <!-- 
-                    EXQuery RESTXQ trigger to load the RESTXQ Registry at startup time 
+                <!--
+                    EXQuery RESTXQ trigger to load the RESTXQ Registry at startup time
                 -->
-                <trigger class="org.exist.extensions.exquery.restxq.impl.RestXqStartupTrigger"/>
-                
-                <!-- 
+                <trigger enabled="yes" class="org.exist.extensions.exquery.restxq.impl.RestXqStartupTrigger"/>
+
+                <!--
                     AutoDeploymentTrigger will install any .xar application package it finds
                     in the autodeploy directory unless the application has already been installed
                     in the db.
@@ -233,8 +233,8 @@
 
                         * dir
                             An absolute path to the directory which contains the XARs to autodeploy.
-                -->   
-                <trigger class="org.exist.repo.AutoDeploymentTrigger">
+                -->
+                <trigger enabled="yes" class="org.exist.repo.AutoDeploymentTrigger">
 
                     <!-- parameter name="ignore-autodeploy-system-property" value="true"/ -->
 
@@ -252,7 +252,7 @@
                     mode "rwxrwx___" (0770) with mime-type "application/xquery". 
                     The names of the scripts must end with ".xq", ".xqy" or ".xquery".
                 -->
-                <!--<trigger class="org.exist.collections.triggers.XQueryStartupTrigger"/>-->
+                <trigger class="org.exist.collections.triggers.XQueryStartupTrigger" enabled="no"/>
                     
             </triggers>
         </startup>
@@ -295,8 +295,17 @@
                     number of copies of the same query kept in the query-pool.           
                     Value "-1" effectively disables caching. Queries cannot be shared     
                     by threads, each thread needs a private copy of a query.
+
+                - eval-cache-size:
+                    number of compiled codes evaluated by util:eval with its cache
+                    flag that each module calling it keeps for reuse, the least
+                    recently used being discarded first. Value "0" disables keeping them.
+                    Only codes actually evaluated are kept, in every pooled copy of the
+                    calling query. Raise it if a module evaluates more distinct codes
+                    over and over; lower it, or drop the cache flag, if the codes rarely
+                    repeat. See the configuration documentation for sizing.
             -->
-        <query-pool max-stack-size="64" size="128"/>
+        <query-pool max-stack-size="64" size="128" eval-cache-size="256"/>
 
         <!--
             Settings for the journaling and recovery of the database. With 
@@ -501,18 +510,17 @@
                 Default. Temporary binary streams are cached to a temporary file on disk.
             
             - org.exist.util.io.MemoryMappedFileFilterInputStreamCache
-                Temporary binary streams are cached to a temporary file on disk which
-                has been mapped into memory. Faster than FileFilterInputStreamCache.
-                Not reliable on Windows platforms.
+                Deprecated. It used to map the temporary file into memory, which left the file
+                behind on Windows platforms. It now behaves as FileFilterInputStreamCache.
                 
             - org.exist.util.io.MemoryFilterInputStreamCache
                 Temporary binary streams are cached in memory.
                 This is the fastest approach. However it can result in out of memory
                 errors under heavy load or if using large binary files. 
             
-           Where temporary files are used, they will be deleted after use.
-           However, due to a bug in the JVM on Windows platforms, temporary files cannot be deleted, so instead
-           they are re-cycled and re-used and deleted if the database is restarted.
+           Where temporary files are used, they are deleted after use. On Windows platforms a file
+           that cannot be deleted stays in the temporary folder of the database until the database
+           is shut down or started again.
     -->
     <binary-manager>
         <cache class="org.exist.util.io.FileFilterInputStreamCache"/>
@@ -532,6 +540,14 @@
             retrieving query results or for some types of XPath subexpressions, 
             like equality comparisons.
         
+        - index-scan-limit:
+            the most records a lookup of a node by its id reads from the nearest
+            entry in the DOM index before it. A run of more records without an
+            entry is cut by an extra entry, an anchor, so that finding a node
+            below index-depth does not depend on the shape of the document.
+            0 means no anchors. Only newly stored documents, and documents whose
+            DOM index is rebuilt by a reindex that stores, get anchors.
+
         - suppress-whitespace:
             should leading or trailing whitespace be removed from a text node?
             Set to "leading", "trailing", "both" or "none".
@@ -541,39 +557,28 @@
         - preserve-whitespace-mixed-content:
             preserve the white space inside a mixed content node: "yes" or "no".
     -->
-    <indexer caseSensitive="yes" index-depth="5" preserve-whitespace-mixed-content="no"
+    <indexer caseSensitive="yes" index-depth="5" index-scan-limit="64" preserve-whitespace-mixed-content="no"
         suppress-whitespace="none">
 
         <modules>
-            <module id="ngram-index" file="ngram.dbx" n="3" class="org.exist.indexing.ngram.NGramIndex"/>
-                    
             <!--
-            <module id="spatial-index" connectionTimeout="10000" flushAfter="300" class="org.exist.indexing.spatial.GMLHSQLIndex"/>
+                Modules without conf.xml entries (sort-index, range-index) are auto-registered
+                via IndexFactory SPI. Add an entry here with enabled="no" to suppress one,
+                or with custom attributes to override defaults.
             -->
-            
-            <module id="lucene-index" buffer="32" class="org.exist.indexing.lucene.LuceneIndex" />
+            <module id="ngram-index" enabled="yes" file="ngram.dbx" n="3" class="org.exist.indexing.ngram.NGramIndex"/>
+
+            <module id="lucene-index" enabled="yes" buffer="32" class="org.exist.indexing.lucene.LuceneIndex"/>
+
+            <module id="spatial-index" connectionTimeout="10000" flushAfter="300" class="org.exist.indexing.spatial.GMLHSQLIndex" enabled="no"/>
 
             <!--
-                The following index can be used to speed up 'order by' expressions
-                by pre-ordering a node set.
-            -->
-            <module id="sort-index" class="org.exist.indexing.sort.SortIndex"/>
-
-            <!-- 
-                New range index based on Apache Lucene. Replaces the old range index which is
-                hard-wired into eXist core.
-            -->
-            <module id="range-index" class="org.exist.indexing.range.RangeIndex"/>
-
-            <!--
-                 The following module is not really an index (though it sits 
+                 The following module is not really an index (though it sits
                  in the index pipeline). It gathers relevant statistics on the
-                 distribution of elements in the database, which can be used 
-                 by the query optimizer for additional optimizations. 
+                 distribution of elements in the database, which can be used
+                 by the query optimizer for additional optimizations.
             -->
-            <!--
-            <module id="index-stats" file="stats.dbx" class="org.exist.storage.statistics.IndexStatistics" />
-            -->
+            <module id="index-stats" file="stats.dbx" class="org.exist.storage.statistics.IndexStatistics" enabled="no"/>
         </modules>
 
         <!--
@@ -666,8 +671,7 @@
                 backup  Set to "yes" to create a backup whenever the job runs, not just
                         when it detects errors.
         -->
-        <!--
-        <job type="system" name="check1" 
+        <job type="system" enabled="no" name="check1"
             class="org.exist.storage.ConsistencyCheckTask"
             cron-trigger="0 0 * * * ?">
             <parameter name="output" value="export"/>
@@ -676,21 +680,17 @@
             <parameter name="incremental-check" value="no"/>
             <parameter name="max" value="2"/>
         </job>
-        -->
-        
-        <!-- 
-            Automatically creates a copy of the database .dbx files every 2 minutes
-            
-            Parameters:
-            output-dir:
-                The directory into which the copy will be written
-        -->
+
         <!--
-        <job type="system" name="databackup" 
-            class="org.exist.storage.DataBackup" period="120000">
-            <parameter name="output-dir" value="backup" />
-        </job>
+            Automatically creates a copy of the database .dbx files every 2 minutes.
+
+            Parameters:
+                output-dir  The directory into which the copy will be written.
         -->
+        <job type="system" enabled="no" name="databackup"
+            class="org.exist.storage.DataBackup" period="120000">
+            <parameter name="output-dir" value="backup"/>
+        </job>
         
     </scheduler>
 
@@ -707,6 +707,14 @@
                             the name of the feature flag
                         - value
                             the value of the feature flag
+
+                    The features apply to validation:jaxp, validation:jaxp-report
+                    and validation:jaxp-parse as well, whoever calls them. There,
+                    a document with an external entity which is disabled is
+                    reported as an error. "external-parameter-entities" set to
+                    "false" makes an exception for the files which the catalogs
+                    below (see entity-resolver) map, as the DTDs and the named
+                    entities of XHTML need them, and for those in the database.
 
 
         - html-to-xml (optional)
@@ -743,6 +751,10 @@
                             the name of the feature flag
                         - value
                             the value of the feature flag
+
+                    A feature set here takes precedence over the features
+                    implied by the validation mode, including the validation
+                    mode of a collection configuration.
     -->
     <parser>
 
@@ -788,12 +800,11 @@
            to uncompress the retrieved result in the client too.
 
         - omit-xml-declaration:
-            should the XML Declaration for a document be serialized
-            if it is present?
-
-        - omit-original-xml-declaration:
-            should the original persisted XML Declaration for a document be serialized
-            if it is present?
+            should the XML Declaration be omitted when serializing a document?
+            If not omitted, the persisted XML Declaration of the document is
+            used if present, otherwise a default XML Declaration with version
+            "1.0" and encoding "UTF-8" is generated. The version, encoding and
+            standalone serialization parameters take precedence over both.
 
         - output-doctype:
             should the Doctype Declaration for a document be serialized
@@ -824,7 +835,7 @@
 
     -->
     <serializer add-exist-id="none" compress-output="no"
-                omit-xml-declaration="yes" omit-original-xml-declaration="no"
+                omit-xml-declaration="yes"
                 output-doctype="yes" enable-xinclude="yes"
                 enable-xsl="no" indent="yes" match-tagging-attributes="no"
                 match-tagging-elements="no">
@@ -862,6 +873,18 @@
         - caching:
             You can enable or disable xsl caching by this option.     
             This option is set to "yes" by default.     
+
+        - submission:
+            Who may name a stylesheet with a request for a document and have
+            the server run it: the _xsl parameter of the REST server, also
+            when it asks for the stylesheet which the document names itself,
+            and the stylesheet and process-xsl-pi parameters of the XML-RPC
+            API. A transformation which a query starts is not affected.
+            "disabled", "enabled" or "authenticated" (default), as for the
+            submission attribute of <xquery>.
+            The REST and the XML-RPC servlet can be restricted further
+            with their xsl-submission parameter in web.xml; a servlet
+            never allows more than what is set here.
             
         For further details see - http://atomic.exist-db.org/wiki/HowTo/XSLT2/
         
@@ -880,7 +903,7 @@
         and "string".  Anything else will be treated as type "string".
         
     -->
-    <transformer class="net.sf.saxon.TransformerFactoryImpl" caching="yes">
+    <transformer class="net.sf.saxon.TransformerFactoryImpl" caching="yes" submission="authenticated">
         <attribute name="http://saxon.sf.net/feature/version-warning" value="false" type="boolean"/>
     </transformer>
 
@@ -893,7 +916,27 @@
             can validate against both: schemas and DTDs.
             
             Possible values: "yes", "no", "auto". "auto" will leave validation 
-            to the parser.   
+            to the parser. If the element or its mode is missing, "auto" is used.
+
+            This is the mode of the server. It applies to every collection
+            whose configuration (collection.xconf) does not set a validation
+            mode of its own; a mode set in a collection configuration takes
+            precedence for that collection and the collections below it.
+            With "yes", every document that has neither a schema nor a DOCTYPE
+            is rejected, collection configuration documents included.
+
+            Regardless of the mode, the external DTD subset of a document is
+            read when it is found in one of the catalogs configured below, so
+            that the entities it declares are expanded. Without validation, a
+            DTD that is not in a catalog is only loaded when it is stored in
+            the database, never from the file system or the network. When
+            validating, such a DTD is resolved from its system id.
+
+            A document that refers to an entity which cannot be expanded is
+            rejected, instead of being stored without the content of the
+            entity. Entities that are declared as external, but are not
+            fetched because "external-general-entities" is disabled in the
+            parser features, are skipped with a warning.
             
      -->
     <validation mode="no">
@@ -920,6 +963,13 @@
                 The time (in seconds) after which an unused grammar should expire and be removed
                 from the grammar pool.
                 Value -1: grammars will not be removed over time.
+
+            A cached grammar is not refreshed when its DTD or schema changes, and the
+            lifetime of an entry is renewed each time it is used, so an entry that is in
+            use does not expire. After you edit a DTD or schema that has been used, call
+            validation:clear-grammar-cache() to have it read again. A DTD whose grammar is
+            never cached (it declares a notation, or an unparsed or external general
+            entity) is read again for every document, and needs no clearing.
         -->
         <grammar-cache size="500" expire="3600"/>
     </validation>
@@ -947,79 +997,97 @@
                 properly define indexes and if you forget to specify an index on
                 a particular collection, it will be missing in the results.
             - raise-error-on-failed-retrieval
-                Set to "yes" if a call to doc(), xmldb:document(), collection() or 
-                xmldb:xcollection() should raise an error (FODC0002) when an 
-                XML resource can not be retrieved.
-                Set to "no" if a call to doc(), xmldb:document(), collection() or 
-                xmldb:xcollection() should return an empty sequence when an 
-                XML resource can not be retrieved. 
+                Set to "yes" (default) if a call to doc(), collection() or
+                xmldb:xcollection() should raise an error (FODC0002) when an
+                XML resource or collection can not be retrieved, as required by
+                the XQuery and XPath Functions specification.
+                Set to "no" if such a call should return an empty sequence
+                instead. This is a legacy option for applications that test for
+                the existence of a resource with doc() or collection(); use
+                doc-available() or xmldb:collection-available() instead.
+            - resolve-namespace-as-url
+                Set to "yes" to let a module import without a location hint,
+                which is neither in the EXPath repository nor statically mapped,
+                fetch the module namespace URI itself over the network.
+                Set to "no" to raise XQST0059 without network access.
+            - url-connect-timeout
+                Connect timeout in milliseconds when reading a module, document
+                or text from a URL. 0 means no timeout.
+            - url-read-timeout
+                Read timeout in milliseconds when reading from a URL: the
+                longest wait for data between two reads. 0 means no timeout.
+            - submission
+                Who may submit an XQuery and have it executed: the text of a
+                query which comes with a request to the REST server, to the
+                XML-RPC API, to the WebSocket endpoint /ws/eval, or to an
+                application which evaluates what it is sent. Executing a query which is stored in the database is
+                not affected, the permissions of the query decide about that.
+                "disabled": nobody.
+                "enabled": everybody, including guest.
+                "authenticated" (default): any user who is logged in, not guest.
+                The REST and the XML-RPC servlet can be restricted further
+                with their xquery-submission parameter in web.xml; a servlet
+                never allows more than what is set here.
+            - network-access-group
+                The name of the group whose members may let the server connect
+                to a remote URL (e.g. http, https): fetch a stylesheet, a
+                document or a text from it, or send a request to it with the
+                HTTP client module (http:send-request), whatever the method.
+                Members of the dba group always may.
+                The group is created at startup, without members, if it does
+                not exist. Add the users who need the network to it.
+                To give the network to a single query of an application, and
+                not to its users, let the group own the stored query and set
+                its setgid bit. Everybody who may execute that query then
+                uses the network through it, so do not let it connect to an
+                address which the caller chooses.
+                Missing, empty, "dba" or "guest": only members of the dba
+                group may. "guest" is refused because it would let every
+                anonymous caller reach the network.
+                Members may let the server connect to any address, including
+                the server itself and its local network.
+                The file system of the server is for members of the dba group
+                only, whatever this is set to.
     -->
-    <!-- TODO: add attribute 'enabled="yes/no"' -->
-    <xquery enable-java-binding="no" disable-deprecated-functions="no" 
+    <xquery enable-java-binding="no" disable-deprecated-functions="no"
             enable-query-rewriting="yes" backwardCompatible="no" 
             enforce-index-use="strict"
-            raise-error-on-failed-retrieval="no">
+            raise-error-on-failed-retrieval="yes"
+            resolve-namespace-as-url="no"
+            url-connect-timeout="10000" url-read-timeout="30000"
+            network-access-group="system-network" submission="authenticated">
         
         <builtin-modules>
 
             <!--
-                Core Modules
+                Core Modules (SPI-registered; only entries with non-default parameters remain)
             -->
-            <module uri="http://www.w3.org/2005/xpath-functions/map"  class="org.exist.xquery.functions.map.MapModule"/>
-            <module uri="http://www.w3.org/2005/xpath-functions/math" class="org.exist.xquery.functions.math.MathModule"/>
-            <module uri="http://www.w3.org/2005/xpath-functions/array" class="org.exist.xquery.functions.array.ArrayModule"/>
-            <module uri="http://exist-db.org/xquery/backups" class="org.exist.backup.xquery.BackupModule"/>
-            <module uri="http://exist-db.org/xquery/inspection" class="org.exist.xquery.functions.inspect.InspectionModule"/>
             <module uri="http://exist-db.org/xquery/kwic" src="resource:org/exist/xquery/lib/kwic.xql"/>
-            <module uri="http://exist-db.org/xquery/request" class="org.exist.xquery.functions.request.RequestModule"/>
-            <module uri="http://exist-db.org/xquery/response" class="org.exist.xquery.functions.response.ResponseModule"/>
-            <module uri="http://exist-db.org/xquery/securitymanager" class="org.exist.xquery.functions.securitymanager.SecurityManagerModule"/>
-            <module uri="http://exist-db.org/xquery/session" class="org.exist.xquery.functions.session.SessionModule"/>
-            <module uri="http://exist-db.org/xquery/system" class="org.exist.xquery.functions.system.SystemModule"/>
             <module uri="http://exist-db.org/xquery/testing" src="resource:org/exist/xquery/lib/test.xq"/>
-            <module uri="http://exist-db.org/xquery/transform" class="org.exist.xquery.functions.transform.TransformModule"/>
             <module uri="http://exist-db.org/xquery/util" class="org.exist.xquery.functions.util.UtilModule">
                 <!-- set to true to disable the util:eval functions -->
                 <parameter name="evalDisabled" value="false"/>
             </module>
-            <module uri="http://exist-db.org/xquery/validation" class="org.exist.xquery.functions.validation.ValidationModule"/>
-            <module uri="http://exist-db.org/xquery/websocket" class="org.exist.xquery.functions.websocket.WebSocketModule"/>
-            <module uri="http://exist-db.org/xquery/console" class="org.exist.xquery.functions.websocket.ConsoleCompatModule"/>
             <module uri="http://exist-db.org/xquery/xmldb" class="org.exist.xquery.functions.xmldb.XMLDBModule">
                 <!-- set to false to disable the use of xs:anyURI as a $contents value for xmldb:store and xmldb:store-as-binary function -->
                 <parameter name="allowAnyUri" value="false"/>
             </module>
 
 
-            <!-- 
-                Extension Indexes
-            -->
-            <module uri="http://exist-db.org/xquery/lucene" class="org.exist.xquery.modules.lucene.LuceneModule"/>
-            <module uri="http://exist-db.org/xquery/ngram"  class="org.exist.xquery.modules.ngram.NGramModule"/>
-            <module uri="http://exist-db.org/xquery/range"  class="org.exist.xquery.modules.range.RangeIndexModule"/>
-            <module uri="http://exist-db.org/xquery/sort"   class="org.exist.xquery.modules.sort.SortModule"/>
             <!--
-            <module uri="http://exist-db.org/xquery/vector" class="org.exist.xquery.modules.vector.VectorModule"/>
+                Extension Indexes (SPI-registered; only disabled entries remain)
             -->
-            <!--
-            <module uri="http://exist-db.org/xquery/spatial" class="org.exist.xquery.modules.spatial.SpatialModule"/>
-            -->
+            <module uri="http://exist-db.org/xquery/vector" class="org.exist.xquery.modules.vector.VectorModule" enabled="no"/>
+            <module uri="http://exist-db.org/xquery/spatial" class="org.exist.xquery.modules.spatial.SpatialModule" enabled="no"/>
 
 
             <!--
-                Extensions
+                Extensions (SPI-registered; only disabled entries remain)
             -->
-            <module uri="http://exist-db.org/xquery/contentextraction"  class="org.exist.contentextraction.xquery.ContentExtractionModule"/>
-            <!-- module uri="http://exist-db.org/xquery/exiftool"  class="org.exist.exiftool.xquery.ExiftoolModule">
+            <module uri="http://exist-db.org/xquery/exiftool" class="org.exist.exiftool.xquery.ExiftoolModule" enabled="no">
                 <parameter name="perl-path" value="/usr/bin/perl" description="file system path to the perl executable"/>
                 <parameter name="exiftool-path" value="/usr/bin/exiftool" description="file system path to the exiftool perl script"/>
-            </module -->
-            <module uri="http://expath.org/ns/http-client" class="org.exist.xquery.modules.httpclient.HttpClientModule"/>
-            <module uri="http://expath.org/ns/zip" class="org.expath.exist.ZipModule"/>
-            <module uri="http://exquery.org/ns/request" class="org.exist.extensions.exquery.modules.request.RequestModule"/>
-            <module uri="http://exquery.org/ns/restxq" class="org.exist.extensions.exquery.restxq.impl.xquery.RestXqModule"/>
-            <module uri="http://exquery.org/ns/restxq/exist" class="org.exist.extensions.exquery.restxq.impl.xquery.exist.ExistRestXqModule"/>
-            <module uri="http://exist-db.org/xquery/xqdoc" class="org.exist.xqdoc.xquery.XQDocModule"/>
+            </module>
 
 
             <!--
@@ -1050,21 +1118,27 @@
                 <parameter name="enableLazyCreation" value="true"/>
                 <parameter name="lazy.maximumSize" value="128"/>
             </module>
-            <module uri="http://exist-db.org/xquery/compression" class="org.exist.xquery.modules.compression.CompressionModule"/>
-            <module uri="http://exist-db.org/xquery/counter" class="org.exist.xquery.modules.counter.CounterModule"/>
-            <module uri="http://exist-db.org/xquery/cqlparser" class="org.exist.xquery.modules.cqlparser.CQLParserModule"/>
-            <!-- module uri="http://exist-db.org/xquery/exi" class="org.exist.xquery.modules.exi.ExiModule"/ -->
-            <module uri="http://exist-db.org/xquery/repo" class="org.exist.xquery.modules.expathrepo.ExpathPackageModule"/>
-            <module uri="http://exist-db.org/xquery/file" class="org.exist.xquery.modules.file.FileModule"/>
-            <module uri="http://exist-db.org/xquery/image" class="org.exist.xquery.modules.image.ImageModule"/>
-            <module uri="http://exist-db.org/xquery/jndi" class="org.exist.xquery.modules.jndi.JNDIModule"/>
-            <module uri="http://exist-db.org/xquery/mail" class="org.exist.xquery.modules.mail.MailModule"/>
-            <!-- module uri="http://exist-db.org/xquery/oracle" class="org.exist.xquery.modules.oracle.OracleModule"/ -->
-            <module uri="http://exist-db.org/xquery/persistentlogin" class="org.exist.xquery.modules.persistentlogin.PersistentLoginModule"/>
-            <module uri="http://exist-db.org/xquery/process" class="org.exist.xquery.modules.process.ProcessModule"/>
-            <module uri="http://exist-db.org/xquery/scheduler" class="org.exist.xquery.modules.scheduler.SchedulerModule"/>
-            <module uri="http://exist-db.org/xquery/simple-ql" class="org.exist.xquery.modules.simpleql.SimpleQLModule"/>
-            <module uri="http://exist-db.org/xquery/sql" class="org.exist.xquery.modules.sql.SQLModule">
+            <module uri="http://exist-db.org/xquery/exi" class="org.exist.xquery.modules.exi.ExiModule" enabled="no"/>
+            <module uri="http://exist-db.org/xquery/oracle" class="org.exist.xquery.modules.oracle.OracleModule" enabled="no"/>
+
+            <!--
+                Modules which connect to other hosts, or read files of the server, for whoever calls them:
+                any user who may have a query executed. They are disabled. Enable one by removing its
+                enabled="no" if applications need it, and mind who may submit queries (the submission
+                attribute of <xquery>).
+                    - jndi:  connects to a directory server (LDAP) at any address
+                    - mail:  connects to a mail server (SMTP, IMAP, POP3) at any address
+                    - sql:   connects to a database at any address a JDBC driver in lib/ accepts
+                    - xslfo: reads the files and URLs a document refers to into what it renders
+
+                A module which is disabled, or which is neither listed here nor registered by its jar,
+                cannot be imported, also not by the name of its class with a location hint
+                (import module ... at "java:..."). Only the modules of an installed package can be
+                imported in addition.
+            -->
+            <module uri="http://exist-db.org/xquery/jndi" class="org.exist.xquery.modules.jndi.JNDIModule" enabled="no"/>
+            <module uri="http://exist-db.org/xquery/mail" class="org.exist.xquery.modules.mail.MailModule" enabled="no"/>
+            <module uri="http://exist-db.org/xquery/sql" class="org.exist.xquery.modules.sql.SQLModule" enabled="no">
 
                 <!--
                 Connection Pools can be setup for SQL connections, for use with sql:get-connection-from-pool($pool-name)
@@ -1096,7 +1170,6 @@
                 <parameter name="pool.2.properties.registerMbeans" value="false"/>
                 -->
             </module>
-            <module uri="http://exist-db.org/xquery/xmldiff" class="org.exist.xquery.modules.xmldiff.XmlDiffModule"/>
             <!--
                 XSL:FO Transformation Module
                     Valid processor adapters are:
@@ -1104,7 +1177,7 @@
                         - org.exist.xquery.modules.xslfo.RenderXXepProcessorAdapter for RenderX's XEP
                         - org.exist.xquery.modules.xslfo.AntennaHouseProcessorAdapter for AntennaHouse Formatter
             -->
-            <module uri="http://exist-db.org/xquery/xslfo" class="org.exist.xquery.modules.xslfo.XSLFOModule">
+            <module uri="http://exist-db.org/xquery/xslfo" class="org.exist.xquery.modules.xslfo.XSLFOModule" enabled="no">
                 <parameter name="processorAdapter" value="org.exist.xquery.modules.xslfo.ApacheFopProcessorAdapter"/>
             </module>
 
@@ -1125,9 +1198,14 @@
             request. It checks if the persistent DOM is complete and all 
             pointers in the structural index point to valid storage addresses 
             containing valid nodes.
+
+        - submission:
+            who may submit an XUpdate and have it executed: "disabled",
+            "enabled" or "authenticated" (default), as for the submission
+            attribute of <xquery>.
         
     -->
-    <xupdate allowed-fragmentation="50000" enable-consistency-checks="no"/>
+    <xupdate allowed-fragmentation="50000" enable-consistency-checks="no" submission="authenticated"/>
 
     <!-- 
         Load this configuration into Saxon
@@ -1164,12 +1242,14 @@
 
     <!--
     Global vector embedding model registry. When vector-field or vector:embed
-    omits model-path, the registry supplies path and dimension. Add models here
-    to use custom or additional embedding models; they appear in vector:models().
+    omits model-path, the registry supplies path and dimension. Add <model>
+    children and set enabled="yes" to register custom or additional models;
+    they appear in vector:models().
+
+    Example:
+        <vector-models enabled="yes">
+            <model id="all-MiniLM-L6-v2" path="onnx-models/all-MiniLM-L6-v2" dimension="384"/>
+        </vector-models>
     -->
-    <!--
-    <vector-models>
-        <model id="all-MiniLM-L6-v2" path="onnx-models/all-MiniLM-L6-v2" dimension="384"/>
-    </vector-models>
-    -->
+    <vector-models enabled="no"/>
 </exist>

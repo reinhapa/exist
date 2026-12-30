@@ -24,25 +24,25 @@ package org.exist.ant;
 import org.apache.tools.ant.Project;
 import org.exist.TestUtils;
 import org.exist.xmldb.EXistResource;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Ignore;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.Collection;
 import org.xmldb.api.base.Resource;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.CollectionManagementService;
 import org.xmldb.api.modules.XMLResource;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import java.net.URL;
 
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 
-public class FileTaskTest extends AbstractTaskTest {
+class FileTaskTest extends AbstractTaskTest {
 
     private static final String TEST_COLLECTION_NAME = "test";
     private static final String TEST_RESOURCE_NAME = "test.xml";
@@ -58,22 +58,22 @@ public class FileTaskTest extends AbstractTaskTest {
         return getClass().getResource("file.xml");
     }
 
-    @Before
-    public void fileSetup() throws XMLDBException {
+    @BeforeEach
+    void fileSetup() throws XMLDBException {
         final Collection col = existEmbeddedServer.createCollection(existEmbeddedServer.getRoot(), TEST_COLLECTION_NAME);
         final Resource res = col.createResource(TEST_RESOURCE_NAME, XMLResource.class);
         res.setContent("<test/>");
         col.storeResource(res);
     }
 
-    @After
-    public void fileCleanup() throws XMLDBException {
+    @AfterEach
+    void fileCleanup() throws XMLDBException {
         final CollectionManagementService service = existEmbeddedServer.getRoot().getService(CollectionManagementService.class);
         service.removeCollection(TEST_COLLECTION_NAME);
     }
 
     @Test
-    public void chmod() throws XMLDBException {
+    void chmod() throws XMLDBException {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
         project.setProperty(PROP_ANT_TEST_DATA_TEST_RESOURCE, TEST_RESOURCE_NAME);
@@ -89,7 +89,7 @@ public class FileTaskTest extends AbstractTaskTest {
     }
 
     @Test
-    public void chown() throws XMLDBException {
+    void chown() throws XMLDBException {
         final Project project = buildFileRule.getProject();
         project.setProperty(PROP_ANT_TEST_DATA_TEST_COLLECTION, TEST_COLLECTION_NAME);
         project.setProperty(PROP_ANT_TEST_DATA_TEST_RESOURCE, TEST_RESOURCE_NAME);
@@ -107,9 +107,9 @@ public class FileTaskTest extends AbstractTaskTest {
         assertEquals(TestUtils.GUEST_DB_USER, res.getPermissions().getGroup().getName());
     }
 
-    @Ignore("Would require implementing an UnlockResourceTask as well")
+    @Disabled("Would require implementing an UnlockResourceTask as well")
     @Test
-    public void lockResource() {
+    void lockResource() {
         buildFileRule.executeTarget("lockResource");
     }
 }

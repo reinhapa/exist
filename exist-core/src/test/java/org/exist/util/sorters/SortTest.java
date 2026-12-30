@@ -22,15 +22,16 @@
 package org.exist.util.sorters;
 
 
+import java.util.stream.Stream;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import com.googlecode.junittoolbox.ParallelParameterized;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized.Parameter;
-import org.junit.runners.Parameterized.Parameters;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Test case - given a sort() method and an algorithm via a checker, do a variety
@@ -46,38 +47,37 @@ import org.junit.runners.Parameterized.Parameters;
  * @author http://www.users.bigpond.com/pmurray
  * 
  */
-@RunWith(ParallelParameterized.class)
+@Execution(ExecutionMode.CONCURRENT)
 public class SortTest {
 
-    @Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        final List<Object[]> parameters = new ArrayList<>();
+    public static Stream<Arguments> data() {
+        final List<Arguments> parameters = new ArrayList<>();
         for (final SortingAlgorithmTester s : SortingAlgorithmTester.allSorters()) {
             for (final SortMethodChecker c : SortMethodChecker.allCheckers(s)) {
                 final String name = s.getClass().getSimpleName() + ": " + c.getClass().getSimpleName();
-                parameters.add(new Object[]{name, c});
+                parameters.add(Arguments.of(name, c));
             }
         }
 
-        return parameters;
+        return parameters.stream();
     }
 
 	private final Random rnd = new Random();
-
-    @Parameter
     public String sortTestName;
-
-    @Parameter(value = 1)
     public SortMethodChecker checker;
 
-	@Test
-	public void singleElement() throws Exception {
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to a helper that asserts internally
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void singleElement(String sortTestName, SortMethodChecker checker) throws Exception {
+        initSortTest(sortTestName, checker);
 		checker.init(getConstantIntArray(1));
 		checker.sort();
 	}
 
-	@Test
-	public void random() throws Exception {
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to the checker, whose implementations assert internally
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void random(String sortTestName, SortMethodChecker checker) throws Exception {
+        initSortTest(sortTestName, checker);
 		for (int i = 0; i < 10; i++) {
 			checker.init(getRandomIntArray(100));
 			checker.sort();
@@ -85,29 +85,37 @@ public class SortTest {
 		}
 	}
 
-	@Test
-	public void constant() throws Exception {
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to the checker, whose implementations assert internally
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void constant(String sortTestName, SortMethodChecker checker) throws Exception {
+        initSortTest(sortTestName, checker);
 		checker.init(getConstantIntArray(100));
 		checker.sort();
 		checker.check();
 	}
 
-	@Test
-	public void ascending() throws Exception {
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to the checker, whose implementations assert internally
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void ascending(String sortTestName, SortMethodChecker checker) throws Exception {
+        initSortTest(sortTestName, checker);
 		checker.init(getAscendingIntArray(100));
 		checker.sort();
 		checker.check();
 	}
 
-	@Test
-	public void descending() throws Exception {
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to the checker, whose implementations assert internally
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void descending(String sortTestName, SortMethodChecker checker) throws Exception {
+        initSortTest(sortTestName, checker);
 		checker.init(getDescendingIntArray(100));
 		checker.sort();
 		checker.check();
 	}
 
-	@Test
-	public void sortSubsection1() throws Exception {
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to the checker, whose implementations assert internally
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void sortSubsection1(String sortTestName, SortMethodChecker checker) throws Exception {
+        initSortTest(sortTestName, checker);
 
 		for (int i = 0; i < 1000; i += 100) {
 			int[] a = new int[1000];
@@ -132,8 +140,10 @@ public class SortTest {
 		}
 	}
 
-    @Test
-	public void sortSubsection2() throws Exception {
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to the checker, whose implementations assert internally
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void sortSubsection2(String sortTestName, SortMethodChecker checker) throws Exception {
+        initSortTest(sortTestName, checker);
 		for (int i = 0; i < 1000; i += 100) {
 			int[] a = new int[1000];
 
@@ -156,8 +166,10 @@ public class SortTest {
 		}
 	}
 
-    @Test
-	public void sortSubsection3() throws Exception {
+    @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert") // assertion is delegated to the checker, whose implementations assert internally
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void sortSubsection3(String sortTestName, SortMethodChecker checker) throws Exception {
+        initSortTest(sortTestName, checker);
 
 		for (int i = 0; i < 1000; i += 100) {
 			int[] a = new int[1000];
@@ -212,5 +224,10 @@ public class SortTest {
             a[i] = sz - i - 1;
         }
         return a;
+    }
+
+    public void initSortTest(String sortTestName, SortMethodChecker checker) {
+        this.sortTestName = sortTestName;
+        this.checker = checker;
     }
 }

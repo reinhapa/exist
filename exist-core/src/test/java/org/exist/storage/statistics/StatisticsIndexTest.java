@@ -27,17 +27,18 @@ import java.nio.file.Path;
 
 import org.exist.storage.BrokerPool;
 import org.exist.test.ExistEmbeddedServer;
-import org.junit.*;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 import static org.exist.storage.NativeBroker.DEFAULT_DATA_DIR;
-import static org.junit.Assert.assertTrue;
-
+import static org.junit.jupiter.api.Assertions.assertTrue;
 public class StatisticsIndexTest {
 
     private static Path configFile;
 
-    @BeforeClass
-    public static void prepare() throws URISyntaxException {
+    @BeforeAll
+    static void prepare() throws URISyntaxException {
         final ClassLoader loader = StatisticsIndexTest.class.getClassLoader();
         final char separator = System.getProperty("file.separator").charAt(0);
         final String packagePath = StatisticsIndexTest.class.getPackage().getName().replace('.', separator);
@@ -45,11 +46,11 @@ public class StatisticsIndexTest {
         configFile = Path.of(loader.getResource(packagePath + separator + "conf.xml").toURI());
     }
 
-    @Rule
+    @RegisterExtension
     public final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer("db1", configFile, null, true);
 
     @Test
-    public void statsFileExists() {
+    void statsFileExists() {
         final Path dataDir = existEmbeddedServer.getBrokerPool().getConfiguration().getProperty(BrokerPool.PROPERTY_DATA_DIR, Path.of(DEFAULT_DATA_DIR));
         assertTrue(Files.exists(dataDir.resolve("stats.dbx")));
     }

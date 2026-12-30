@@ -29,9 +29,9 @@ import org.exist.test.TestConstants;
 import org.exist.util.MimeType;
 import org.exist.util.io.InputStreamUtil;
 import org.exist.xmlrpc.XmlRpcTest;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.w3c.dom.Node;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
@@ -46,23 +46,23 @@ import org.xmldb.api.modules.XMLResource;
 import org.xmldb.api.modules.XQueryService;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.exist.samples.Samples.SAMPLES;
 
-public class RemoteQueryTest extends RemoteDBTest {
+class RemoteQueryTest extends RemoteDBTest {
 	private Collection testCollection;
 	private Collection xmlrpcCollection;
 
-	@Test
-	public void resourceSet() throws XMLDBException {
+    @Test
+    void resourceSet() throws XMLDBException {
 		String query = "//SPEECH[SPEAKER = 'HAMLET']";
 		XQueryService service = testCollection.getService(XQueryService.class);
 		service.setProperty("highlight-matches", "none");
 		CompiledExpression compiled = service.compile(query);
 		ResourceSet result = service.execute(compiled);
 
-		assertEquals(result.getSize(), 359);
+        assertEquals(359, result.getSize());
 
 		for (int i = 0; i < result.getSize(); i++) {
 			XMLResource r = (XMLResource) result.getResource(i);
@@ -70,8 +70,8 @@ public class RemoteQueryTest extends RemoteDBTest {
 		}
 	}
 
-	@Test
-	public void externalVar() throws XMLDBException {
+    @Test
+    void externalVar() throws XMLDBException {
         String query = XmlRpcTest.QUERY_MODULE_DATA;
         XQueryService service = testCollection.getService(XQueryService.class);
         service.setProperty("highlight-matches", "none");
@@ -85,15 +85,15 @@ public class RemoteQueryTest extends RemoteDBTest {
         CompiledExpression compiled = service.compile(query);
         ResourceSet result = service.execute(compiled);
 
-        assertEquals(result.getSize(), 2);
+        assertEquals(2, result.getSize());
 
         for (int i = 0; i < result.getSize(); i++) {
             XMLResource r = (XMLResource) result.getResource(i);
         }
 	}
 
-	@Before
-	public void setUp() throws ClassNotFoundException, IllegalAccessException, InstantiationException, XMLDBException, URISyntaxException, IOException {
+    @BeforeEach
+    void setUp() throws ClassNotFoundException, IllegalAccessException, InstantiationException, XMLDBException, URISyntaxException, IOException {
         // initialize driver
         Class<?> cl = Class.forName("org.exist.xmldb.DatabaseImpl");
         Database database = (Database) cl.newInstance();
@@ -126,8 +126,8 @@ public class RemoteQueryTest extends RemoteDBTest {
         xmlrpcCollection.storeResource(br);
 	}
 
-	@After
-	public void tearDown() throws Exception {
+    @AfterEach
+    void tearDown() throws Exception {
         if (!((EXistCollection) testCollection).isRemoteCollection()) {
             DatabaseInstanceManager dim =
                     testCollection.getService(DatabaseInstanceManager.class);

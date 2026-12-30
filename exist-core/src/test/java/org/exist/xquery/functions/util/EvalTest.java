@@ -24,10 +24,8 @@ package org.exist.xquery.functions.util;
 import org.exist.test.ExistXmldbEmbeddedServer;
 import org.exist.xmldb.*;
 import org.exist.xquery.ErrorCodes;
-import org.junit.*;
-
-import static org.junit.Assert.*;
-
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.exist.xquery.XPathException;
 import org.w3c.dom.Node;
 
@@ -38,15 +36,25 @@ import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
 import org.xmldb.api.modules.BinaryResource;
 import org.xmldb.api.modules.CollectionManagementService;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+
 
 /**
  *
  * @author jim.fuller@webcomposite.com
  */
-//@RunWith(ParallelRunner.class)
 public class EvalTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     private static Resource invokableQuery;
@@ -54,8 +62,8 @@ public class EvalTest {
     private final static String INVOKABLE_QUERY_FILENAME = "invokable.xql";
     private final static String INVOKABLE_QUERY_EXTERNAL_VAR_NAME = "some-value";
 
-    @BeforeClass
-    public static void setUp() throws Exception {
+    @BeforeAll
+    static void setUp() throws Exception {
         invokableQuery = existEmbeddedServer.getRoot().createResource(INVOKABLE_QUERY_FILENAME, BinaryResource.class);
         invokableQuery.setContent(
             "declare variable $" + INVOKABLE_QUERY_EXTERNAL_VAR_NAME + " external;\n" + "<hello>{$" + INVOKABLE_QUERY_EXTERNAL_VAR_NAME + "}</hello>"
@@ -64,13 +72,13 @@ public class EvalTest {
         existEmbeddedServer.getRoot().storeResource(invokableQuery);
     }
 
-    @AfterClass
-    public static void tearDown() throws Exception {
+    @AfterAll
+    static void tearDown() throws Exception {
         existEmbeddedServer.getRoot().removeResource(invokableQuery);
     }
 
     @Test
-    public void eval() throws XPathException, XMLDBException {
+    void eval() throws XPathException, XMLDBException {
         final String query = """
                 let $query := 'let $a := 1 return $a'
                 return
@@ -81,19 +89,19 @@ public class EvalTest {
     }
 
     @Test
-    public void evalWithExternalVars() throws XPathException, XMLDBException {
+    void evalWithExternalVars() throws XPathException, XMLDBException {
         final String query = "let $value := 'world' return\n" +
                 "\tutil:eval(xs:anyURI('/db/" + INVOKABLE_QUERY_FILENAME + "'), false(), (xs:QName('" + INVOKABLE_QUERY_EXTERNAL_VAR_NAME + "'), $value))";
         final ResourceSet result = existEmbeddedServer.executeQuery(query);
 
         final LocalXMLResource res = (LocalXMLResource)result.getResource(0);
         final Node n = res.getContentAsDOM();
-        assertEquals(n.getLocalName(), "hello");
+        assertEquals("hello", n.getLocalName());
         assertEquals("world", n.getFirstChild().getNodeValue());
     }
 
     @Test
-    public void evalwithPI() throws XPathException, XMLDBException {
+    void evalwithPI() throws XPathException, XMLDBException {
         final String query = """
                 let $query := 'let $a := <test><?pi test?></test> return count($a//processing-instruction())'
                 return
@@ -104,7 +112,7 @@ public class EvalTest {
     }
 
     @Test
-    public void evalInline() throws XPathException, XMLDBException {
+    void evalInline() throws XPathException, XMLDBException {
         final String query = """
                 let $xml := document{<test><a><b/></a></test>}
                 let $query := 'count(.//*)'
@@ -116,7 +124,7 @@ public class EvalTest {
     }
 
     @Test
-    public void testEvalWithContextVariable() throws XPathException, XMLDBException {
+    void testEvalWithContextVariable() throws XPathException, XMLDBException {
         final String query = """
                 let $xml := <test><a/><b/></test>
                 let $context := <static-context>
@@ -131,7 +139,7 @@ public class EvalTest {
     }
 
     @Test
-    public void testEvalSupplyingContext() throws XPathException, XMLDBException {
+    void testEvalSupplyingContext() throws XPathException, XMLDBException {
         final String query = """
                 let $xml := <test><a/></test>
                 let $context := <static-context>
@@ -146,7 +154,7 @@ public class EvalTest {
     }
 
     @Test
-    public void testEvalSupplyingContextAndVariable() throws XPathException, XMLDBException {
+    void testEvalSupplyingContextAndVariable() throws XPathException, XMLDBException {
         final String query = """
                 let $xml := <test><a/></test>
                 let $context := <static-context>
@@ -160,9 +168,52 @@ public class EvalTest {
         final String r = (String) result.getResource(0).getContent();
         assertEquals("3", r);
     }
-    
+
+    /**
+     * A cached compiled query must not keep the variable bindings of an earlier call (#6679).
+     */
     @Test
-    public void testEvalSupplyingContextItem() throws XPathException, XMLDBException {
+    void evalWithContextCachedQuerySeesItsOwnBinding() throws XMLDBException {
+        final String query = """
+                declare function local:lookup($x as xs:string) as xs:string {
+                    let $query := 'declare variable $x as xs:string external; $x'
+                    let $ctx := <static-context><variable name="x">{ $x }</variable></static-context>
+                    return util:eval-with-context($query, $ctx, true())
+                };
+                let $warm := local:lookup("first")
+                return (local:lookup("second"), local:lookup("third"))""";
+        // run twice: the second run reuses the query compiled and cached by the first
+        for (int i = 0; i < 2; i++) {
+            final ResourceSet result = existEmbeddedServer.executeQuery(query);
+            assertEquals(2, result.getSize());
+            assertEquals("second", (String) result.getResource(0).getContent());
+            assertEquals("third", (String) result.getResource(1).getContent());
+        }
+    }
+
+    /**
+     * A cached compiled query of {@code util:eval} with external variables must not keep the variable bindings of
+     * an earlier call either (#6679). The wrapper's parameter is not named like the eval'd external variable:
+     * otherwise the eval'd {@code $x} would find the wrapper's local {@code $x} and the test would pass without the fix.
+     */
+    @Test
+    void evalExternalVarsCachedQuerySeesItsOwnBinding() throws XMLDBException {
+        final String query = """
+                declare function local:lookup($v as xs:string) as xs:string {
+                    util:eval('declare variable $x as xs:string external; $x', true(), (xs:QName('x'), $v))
+                };
+                let $warm := local:lookup("first")
+                return (local:lookup("second"), local:lookup("third"))""";
+        for (int i = 0; i < 2; i++) {
+            final ResourceSet result = existEmbeddedServer.executeQuery(query);
+            assertEquals(2, result.getSize());
+            assertEquals("second", (String) result.getResource(0).getContent());
+            assertEquals("third", (String) result.getResource(1).getContent());
+        }
+    }
+
+    @Test
+    void testEvalSupplyingContextItem() throws XPathException, XMLDBException {
         final String query = """
                 let $context := 'London'
                 let $query := '.'
@@ -172,9 +223,9 @@ public class EvalTest {
         final String r = (String) result.getResource(0).getContent();
         assertEquals("London", r);
     }
-    
+
     @Test
-    public void evalInContextWithPreDeclaredNamespace() throws XMLDBException {
+    void evalInContextWithPreDeclaredNamespace() throws XMLDBException {
         createCollection("testEvalInContextWithPreDeclaredNamespace");
         final String query =
             "xquery version \"1.0\";\r\n" +
@@ -184,9 +235,9 @@ public class EvalTest {
             "util:eval($q)";
         existEmbeddedServer.executeQuery(query);
     }
-    
+
     @Test
-    public void evalInContextWithPreDeclaredNamespaceAcrossLocalFunctionBoundary() throws XMLDBException {
+    void evalInContextWithPreDeclaredNamespaceAcrossLocalFunctionBoundary() throws XMLDBException {
         createCollection("testEvalInContextWithPreDeclaredNamespace");
         final String query =
             "xquery version \"1.0\";\r\n" +
@@ -199,29 +250,29 @@ public class EvalTest {
             "local:process($q)";
         existEmbeddedServer.executeQuery(query);
     }
-    
+
     //should fail with - Error while evaluating expression: /db:article. XPST0081: No namespace defined for prefix db [at line 5, column 9]
-    @Test(expected=XMLDBException.class)
-    public void evalInContextWithPreDeclaredNamespaceAcrossModuleBoundary() throws XMLDBException {
+    @Test
+    void evalInContextWithPreDeclaredNamespaceAcrossModuleBoundary() throws XMLDBException {
         Collection testHome = createCollection("testEvalInContextWithPreDeclaredNamespace");
         final String processorModule =
                 "xquery version \"1.0\";\r\n" +
-                "module namespace processor = \"http://processor\";\r\n" +
-                "import module namespace util = \"http://exist-db.org/xquery/util\";\r\n" +
-                "declare function processor:process($q as xs:string) {\r\n" +
-                "\tutil:eval($q)\r\n" +
-                "};";
-        
-        writeModule(testHome, "processor.xqm", processorModule);
-        
-        final String query =
-            "xquery version \"1.0\";\r\n" +
-            "import module namespace processor = \"http://processor\" at \"xmldb:exist://" + testHome.getName() + "/processor.xqm\";\r\n" +
-            "declare namespace db = \"http://docbook.org/ns/docbook\";\r\n" +
-            "let $q := \"/db:article\" return\r\n" +
-            "processor:process($q)";
+                        "module namespace processor = \"http://processor\";\r\n" +
+                        "import module namespace util = \"http://exist-db.org/xquery/util\";\r\n" +
+                        "declare function processor:process($q as xs:string) {\r\n" +
+                        "\tutil:eval($q)\r\n" +
+                        "};";
 
-        existEmbeddedServer.executeQuery(query);
+        writeModule(testHome, "processor.xqm", processorModule);
+
+        final String query =
+                "xquery version \"1.0\";\r\n" +
+                        "import module namespace processor = \"http://processor\" at \"xmldb:exist://" + testHome.getName() + "/processor.xqm\";\r\n" +
+                        "declare namespace db = \"http://docbook.org/ns/docbook\";\r\n" +
+                        "let $q := \"/db:article\" return\r\n" +
+                        "processor:process($q)";
+
+        assertThrows(XMLDBException.class, () -> existEmbeddedServer.executeQuery(query));
     }
 
     /**
@@ -232,7 +283,7 @@ public class EvalTest {
      * the same query was executed
      */
     @Test
-    public void evalWithMissingVariableReferenceShouldReportTheSameErrorEachTime() throws XMLDBException {
+    void evalWithMissingVariableReferenceShouldReportTheSameErrorEachTime() throws XMLDBException {
         final String testHomeName = "testEvalWithMissingVariableReferenceShouldReportTheSameErrorEachTime";
         final Collection testHome = createCollection(testHomeName);
 
@@ -261,7 +312,7 @@ public class EvalTest {
             executeModule(testHome, testModuleName);
         } catch(final XMLDBException e) {
             final Throwable cause = e.getCause();
-            assertTrue(cause instanceof XPathException);
+            assertInstanceOf(XPathException.class, cause);
             assertEquals(ErrorCodes.XPDY0002, ((XPathException) cause).getErrorCode());
         }
 
@@ -270,11 +321,11 @@ public class EvalTest {
             executeModule(testHome, testModuleName);
         } catch(final XMLDBException e) {
             final Throwable cause = e.getCause();
-            assertTrue(cause instanceof XPathException);
+            assertInstanceOf(XPathException.class, cause);
             assertEquals(ErrorCodes.XPDY0002, ((XPathException)cause).getErrorCode());
         }
     }
-    
+
     private Collection createCollection(String collectionName) throws XMLDBException {
         Collection collection = existEmbeddedServer.getRoot().getChildCollection(collectionName);
         if (collection == null) {
@@ -288,7 +339,7 @@ public class EvalTest {
     }
 
     @Test
-    public void evalAndSerialize() throws XMLDBException {
+    void evalAndSerialize() throws XMLDBException {
         final String query = """
                 let $query := "<elem1>hello</elem1>"
                 return
@@ -299,7 +350,7 @@ public class EvalTest {
     }
 
     @Test
-    public void evalAndSerializeDefaultOptions() throws XMLDBException {
+    void evalAndSerializeDefaultOptions() throws XMLDBException {
         String query = """
                 let $query := "<elem1>hello</elem1>"
                 return
@@ -322,7 +373,7 @@ public class EvalTest {
     }
 
     @Test
-    public void evalAndSerializeJson() throws XMLDBException {
+    void evalAndSerializeJson() throws XMLDBException {
         String query = """
                 let $query := "<outer><elem1>hello</elem1></outer>"
                 return
@@ -333,7 +384,7 @@ public class EvalTest {
     }
 
     @Test
-    public void evalAndSerializeAdaptive() throws XMLDBException {
+    void evalAndSerializeAdaptive() throws XMLDBException {
         String query = """
                 let $query := 'map { "key": "value"}'
                 return
@@ -344,7 +395,7 @@ public class EvalTest {
     }
 
     @Test
-    public void evalAndSerializeSubsequence() throws XMLDBException {
+    void evalAndSerializeSubsequence() throws XMLDBException {
         final String query = """
                 let $query := "for $i in (1 to 10) return <i>{$i}</i>"
                 return
@@ -355,7 +406,7 @@ public class EvalTest {
     }
 
     @Test
-    public void evalErrorInfo() {
+    void evalErrorInfo() {
         final String query = """
                 let $query := "let $msg := 'some error message'
                 let $code := xs:QName('some-error')
@@ -375,7 +426,7 @@ public class EvalTest {
     }
 
     @Test
-    public void evalPassErrorInfo() {
+    void evalPassErrorInfo() {
         final String query = """
                 let $query := "let $msg := 'some error message'
                 let $code := xs:QName('some-error')
@@ -393,7 +444,7 @@ public class EvalTest {
             assertTrue(e.getMessage().contains("column 5"));
         }
     }
-    
+
     private void writeModule(Collection collection, String modulename, String module) throws XMLDBException {
         BinaryResource res = collection.createResource(modulename, BinaryResource.class);
         ((EXistResource) res).setMimeType("application/xquery");

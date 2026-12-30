@@ -29,9 +29,7 @@ import org.exist.http.jaxb.Result;
 import org.exist.test.ExistWebServer;
 import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
 import org.exist.xmldb.XmldbURI;
-import org.junit.ClassRule;
-import org.junit.Test;
-
+import org.junit.jupiter.api.Test;
 import jakarta.xml.bind.JAXBContext;
 import jakarta.xml.bind.JAXBException;
 import jakarta.xml.bind.Marshaller;
@@ -44,19 +42,20 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.net.HttpURLConnection.HTTP_CREATED;
 import static java.net.HttpURLConnection.HTTP_OK;
 import static org.exist.TestUtils.ADMIN_DB_PWD;
 import static org.exist.TestUtils.ADMIN_DB_USER;
-import static org.junit.Assert.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 /**
  * @author <a href="mailto:adam@evolvedbinary.com">Adam Retter</a>
  */
 public class RestBinariesTest extends AbstractBinariesTest<Result, Result.Value, Exception> {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer = new ExistWebServer(true, false, true, true);
 
     /**
@@ -73,7 +72,7 @@ public class RestBinariesTest extends AbstractBinariesTest<Result, Result.Value,
      * response:stream is used to return Base64 encoded binary.
      */
     @Test
-    public void readAndStreamBinarySax() throws IOException, JAXBException {
+    void readAndStreamBinarySax() throws IOException, JAXBException {
         final byte[] data = randomData(1024 * 1024);  // 1MB
         final Path tmpInFile = createTemporaryFile(data);
 
@@ -93,7 +92,7 @@ public class RestBinariesTest extends AbstractBinariesTest<Result, Result.Value,
      * response:stream-binary is used to return raw binary.
      */
     @Test
-    public void readAndStreamBinaryRaw() throws IOException, JAXBException {
+    void readAndStreamBinaryRaw() throws IOException, JAXBException {
         final byte[] data = randomData(1024 * 1024);  // 1MB
         final Path tmpInFile = createTemporaryFile(data);
 

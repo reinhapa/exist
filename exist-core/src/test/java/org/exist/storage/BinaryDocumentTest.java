@@ -31,25 +31,24 @@ import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.ClassRule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
-
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 public class BinaryDocumentTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
     @Test
-    public void removeCollection() throws PermissionDeniedException, IOException, SAXException, LockException, EXistException {
+    void removeCollection() throws PermissionDeniedException, IOException, SAXException, LockException, EXistException {
         final XmldbURI testCollectionUri = XmldbURI.create("/db/remove-collection-test");
         final XmldbURI thingUri = testCollectionUri.append("thing");
 
@@ -74,7 +73,7 @@ public class BinaryDocumentTest {
     }
 
     @Test
-    public void overwriteCollection() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
+    void overwriteCollection() throws EXistException, PermissionDeniedException, IOException, SAXException, LockException {
         final XmldbURI testCollectionUri = XmldbURI.create("/db/overwrite-collection-test");
         final XmldbURI thingUri = testCollectionUri.append("thing");
 

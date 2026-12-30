@@ -21,24 +21,26 @@
  */
 package org.exist.util.io;
 
+import java.nio.file.Files;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import java.util.Collection;
-import java.util.Arrays;
 
-import com.googlecode.junittoolbox.ParallelParameterized;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized.Parameter;
-import org.junit.runners.Parameterized.Parameters;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Random;
 
-import org.junit.Test;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Test cases for CachingFilterInputStream
@@ -47,22 +49,17 @@ import static org.junit.Assert.fail;
  *
  * @author <a href="mailto:adam.retter@googlemail.com">Adam Retter</a>
  */
-@RunWith(value = ParallelParameterized.class)
+@Execution(ExecutionMode.CONCURRENT)
 public class CachingFilterInputStreamTest {
 
-    @Parameters(name = "{0}")
-    public static Collection<Object[]> data() {
-        return Arrays.asList(new Object[][]{
-            {"MemoryFilterInputStreamCache", MemoryFilterInputStreamCache.class},
-            {"MemoryMappedFileFilterInputStreamCache", MemoryMappedFileFilterInputStreamCache.class},
-            {"FileFilterInputStreamCache", FileFilterInputStreamCache.class}
-        });
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("MemoryFilterInputStreamCache", MemoryFilterInputStreamCache.class),
+            Arguments.of("MemoryMappedFileFilterInputStreamCache", MemoryMappedFileFilterInputStreamCache.class),
+            Arguments.of("FileFilterInputStreamCache", FileFilterInputStreamCache.class)
+        );
     }
-
-    @Parameter
     public String cacheName;
-
-    @Parameter(value = 1)
     public Class<FilterInputStreamCache> cacheClass;
 
     public FilterInputStreamCache getNewCache(InputStream is) throws InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
@@ -71,8 +68,9 @@ public class CachingFilterInputStreamTest {
         return (FilterInputStreamCache) ctor.newInstance(is);
     }
 
-    @Test
-    public void readByte() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readByte(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -131,8 +129,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData[9], cfis.read());
     }
 
-    @Test(expected = IOException.class)
-    public void readByte_onClosedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readByteOnClosedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException, IOException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -145,11 +144,12 @@ public class CachingFilterInputStreamTest {
         cfis.close();
 
         //should cause IOException
-        cfis.read();
+        assertThrows(IOException.class, () -> cfis.read());
     }
 
-    @Test
-    public void readByte_pastEndOfStream_fromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytePastEndOfStreamFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "he";
         final byte testData[] = testString.getBytes();
@@ -173,8 +173,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(-1, b);
     }
 
-    @Test
-    public void readByte_pastEndOfStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytePastEndOfStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -195,8 +196,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(-1, b);
     }
 
-    @Test
-    public void readByte_allFromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readByteAllFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "hello";
         final byte testData[] = testString.getBytes();
 
@@ -225,8 +227,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData[4], cfis.read());
     }
 
-    @Test
-    public void readBytes() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytes(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -293,8 +296,9 @@ public class CachingFilterInputStreamTest {
         assertArrayEquals(subArray(testData, 8, 2), result);
     }
 
-    @Test(expected = IOException.class)
-    public void readBytes_onClosedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytesOnClosedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException, IOException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -309,11 +313,12 @@ public class CachingFilterInputStreamTest {
         cfis.close();
 
         //should cause IOException
-        cfis.read(result);
+        assertThrows(IOException.class, () -> cfis.read(result));
     }
 
-    @Test
-    public void readBytes_pastEndOfStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytesPastEndOfStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -333,8 +338,9 @@ public class CachingFilterInputStreamTest {
         assertArrayEquals(new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, endOfStreamResult);
     }
 
-    @Test
-    public void readBytes_pastEndOfStream_fromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytesPastEndOfStreamFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -366,8 +372,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(-1, read);
     }
 
-    @Test
-    public void readBytes_allFromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytesAllFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "hello";
         final byte testData[] = testString.getBytes();
 
@@ -394,8 +401,9 @@ public class CachingFilterInputStreamTest {
         assertArrayEquals(testData, result);
     }
 
-    @Test
-    public void readBytes_partFromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytesPartFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -422,8 +430,9 @@ public class CachingFilterInputStreamTest {
         assertArrayEquals(testData, result);
     }
 
-    @Test
-    public void readBytes_withZeroOffset_allFromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytesWithZeroOffsetAllFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "hello";
         final byte testData[] = testString.getBytes();
 
@@ -450,8 +459,9 @@ public class CachingFilterInputStreamTest {
         assertArrayEquals(testData, result);
     }
 
-    @Test
-    public void readBytes_withZeroOffset_partFromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytesWithZeroOffsetPartFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -478,8 +488,9 @@ public class CachingFilterInputStreamTest {
         assertArrayEquals(testData, result);
     }
 
-    @Test
-    public void readBytes_withOffsetAndLength_allFromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void readBytesWithOffsetAndLengthAllFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -513,8 +524,9 @@ public class CachingFilterInputStreamTest {
         assertArrayEquals(expected, result);
     }
 
-    @Test
-    public void skip() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void skip(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -536,8 +548,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData[8], cfis.read());
     }
 
-    @Test
-    public void skip_partFromCache() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void skipPartFromCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -578,8 +591,9 @@ public class CachingFilterInputStreamTest {
 
     }
 
-    @Test(expected = IOException.class)
-    public void skip_onClosedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void skipOnClosedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException, IOException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -590,11 +604,12 @@ public class CachingFilterInputStreamTest {
         cfis.close();
 
         //should cause IOException
-        cfis.skip(1);
+        assertThrows(IOException.class, () -> cfis.skip(1));
     }
 
-    @Test
-    public void skip_negativeBytes() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void skipNegativeBytes(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -607,8 +622,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(0, skipped);
     }
 
-    @Test
-    public void skip_correctlyAdjustsSrcOffset_onSharedCache() throws InvocationTargetException, NoSuchMethodException, InstantiationException, IllegalAccessException, IOException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void skipCorrectlyAdjustsSrcOffsetOnSharedCache(String cacheName, Class<FilterInputStreamCache> cacheClass) throws InvocationTargetException, NoSuchMethodException, InstantiationException, IllegalAccessException, IOException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -629,8 +645,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(5, cfis2.offset());
     }
 
-    @Test
-    public void available_onClosedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void availableOnClosedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -643,8 +660,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(0, cfis.available());
     }
 
-    @Test
-    public void available_onEmptyStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void availableOnEmptyStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         InputStream is = new UnsynchronizedByteArrayInputStream(new byte[]{});
 
@@ -655,8 +673,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(0, cfis.available());
     }
 
-    @Test
-    public void available_onUnCachedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void availableOnUnCachedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -667,8 +686,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData.length, cfis.available());
     }
 
-    @Test
-    public void available_onPartiallyReadStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void availableOnPartiallyReadStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -684,8 +704,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData.length - 2, cfis.available());
     }
 
-    @Test
-    public void available_onPartiallyCachedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void availableOnPartiallyCachedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -707,8 +728,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData.length, cfis.available());
     }
 
-    @Test
-    public void available_onOffsetPartiallyCachedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void availableOnOffsetPartiallyCachedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -734,8 +756,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData.length - 2, cfis.available());
     }
 
-    @Test
-    public void available_onCachedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void availableOnCachedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -757,8 +780,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData.length, cfis.available());
     }
 
-    @Test
-    public void available_onOffsetCachedStream() throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void availableOnOffsetCachedStream(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InstantiationException, IllegalAccessException, NoSuchMethodException, IllegalArgumentException, InvocationTargetException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
 
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
@@ -784,8 +808,9 @@ public class CachingFilterInputStreamTest {
         assertEquals(testData.length - 2, cfis.available());
     }
 
-    @Test
-    public void sharedReferences() throws InvocationTargetException, NoSuchMethodException, InstantiationException, IllegalAccessException, IOException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void sharedReferences(String cacheName, Class<FilterInputStreamCache> cacheClass) throws InvocationTargetException, NoSuchMethodException, InstantiationException, IllegalAccessException, IOException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final String testString = "helloWorld";
         final byte testData[] = testString.getBytes();
 
@@ -814,8 +839,9 @@ public class CachingFilterInputStreamTest {
         }
     }
 
-    @Test
-    public void tika116_like() throws IOException, InvocationTargetException, NoSuchMethodException, InstantiationException, IllegalAccessException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void tika116Like(String cacheName, Class<FilterInputStreamCache> cacheClass) throws IOException, InvocationTargetException, NoSuchMethodException, InstantiationException, IllegalAccessException {
+        initCachingFilterInputStreamTest(cacheName, cacheClass);
         final byte testData[] = generateRandomBytes(2149);//Files.readAllBytes(Paths.get("/tmp/test2.pdf"));
 
         final InputStream is = new UnsynchronizedByteArrayInputStream(testData);
@@ -867,5 +893,10 @@ public class CachingFilterInputStreamTest {
         final Random random = new Random();
         random.nextBytes(bytes);
         return bytes;
+    }
+
+    public void initCachingFilterInputStreamTest(String cacheName, Class<FilterInputStreamCache> cacheClass) {
+        this.cacheName = cacheName;
+        this.cacheClass = cacheClass;
     }
 }

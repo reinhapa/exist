@@ -23,6 +23,7 @@ package org.exist.dom.persistent;
 
 import org.exist.EXistException;
 import org.exist.collections.Collection;
+import org.exist.dom.QName;
 import org.exist.collections.triggers.TriggerException;
 import org.exist.security.PermissionDeniedException;
 import org.exist.storage.BrokerPool;
@@ -35,15 +36,20 @@ import org.exist.util.LockException;
 import org.exist.util.MimeType;
 import org.exist.util.StringInputSource;
 import org.exist.xmldb.XmldbURI;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.w3c.dom.*;
 
+import javax.xml.XMLConstants;
 import java.io.IOException;
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Tests basic DOM methods like getChildNodes(), getAttribute() ...
@@ -53,7 +59,7 @@ import static org.junit.Assert.assertNull;
  */
 public class NodeTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
 	private static final String XML =
@@ -68,7 +74,7 @@ public class NodeTest {
 	private static Collection root = null;
 
     @Test
-    public void document() throws EXistException, LockException, PermissionDeniedException {
+    void document() throws EXistException, LockException, PermissionDeniedException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final LockedDocument lockedDoc = root.getDocumentWithLock(broker, XmldbURI.create("test.xml"),LockMode.READ_LOCK)) {
@@ -82,7 +88,7 @@ public class NodeTest {
     }
 
     @Test
-	public void childAxis() throws EXistException, LockException, PermissionDeniedException {
+    void childAxis() throws EXistException, LockException, PermissionDeniedException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final LockedDocument lockedDoc = root.getDocumentWithLock(broker, XmldbURI.create("test.xml"),LockMode.READ_LOCK)) {
@@ -124,7 +130,7 @@ public class NodeTest {
 	}
 
     @Test
-    public void siblingAxis() throws EXistException, LockException, PermissionDeniedException {
+    void siblingAxis() throws EXistException, LockException, PermissionDeniedException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final LockedDocument lockedDoc = root.getDocumentWithLock(broker, XmldbURI.create("test.xml"),LockMode.READ_LOCK)) {
@@ -170,7 +176,7 @@ public class NodeTest {
     }
 
     @Test
-	public void attributeAxis() throws EXistException, LockException, PermissionDeniedException {
+    void attributeAxis() throws EXistException, LockException, PermissionDeniedException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final LockedDocument lockedDoc = root.getDocumentWithLock(broker, XmldbURI.create("test.xml"),LockMode.READ_LOCK)) {
@@ -212,8 +218,8 @@ public class NodeTest {
 	}
 
     @Deprecated
-	@Test
-    public void visitor() throws EXistException, LockException, PermissionDeniedException {
+    @Test
+    void visitor() throws EXistException, LockException, PermissionDeniedException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
                 final LockedDocument lockedDoc = root.getDocumentWithLock(broker, XmldbURI.create("test.xml"),LockMode.READ_LOCK)) {
@@ -227,8 +233,46 @@ public class NodeTest {
         }
     }
 
-	@BeforeClass
-    public static void setUp() throws Exception {
+    @Test
+    void replacingADocumentLevelCommentWithAnElementIsRejected() throws EXistException, LockException, PermissionDeniedException {
+        final BrokerPool pool = existEmbeddedServer.getBrokerPool();
+        try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
+                final Txn transaction = pool.getTransactionManager().beginTransaction();
+                final LockedDocument lockedDoc = root.getDocumentWithLock(broker, XmldbURI.create("test.xml"), LockMode.WRITE_LOCK)) {
+            final DocumentImpl doc = lockedDoc.getDocument();
+            final Node comment = doc.getFirstChild();
+            assertEquals(Node.COMMENT_NODE, comment.getNodeType());
+
+            final ElementImpl element = new ElementImpl(new QName("other", XMLConstants.NULL_NS_URI), pool.getSymbols());
+            element.setOwnerDocument(doc);
+
+            // a second document element would make the document not well-formed
+            final DOMException e = assertThrows(DOMException.class, () -> doc.updateChild(transaction, comment, element));
+            assertEquals(DOMException.INVALID_MODIFICATION_ERR, e.code);
+            assertEquals(3, doc.getChildNodes().getLength());
+            assertEquals(Node.COMMENT_NODE, doc.getFirstChild().getNodeType());
+        }
+    }
+
+    @Test
+    void removingTheDocumentElementIsRejected() throws EXistException, LockException, PermissionDeniedException {
+        final BrokerPool pool = existEmbeddedServer.getBrokerPool();
+        try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
+                final Txn transaction = pool.getTransactionManager().beginTransaction();
+                final LockedDocument lockedDoc = root.getDocumentWithLock(broker, XmldbURI.create("test.xml"), LockMode.WRITE_LOCK)) {
+            final DocumentImpl doc = lockedDoc.getDocument();
+            final Element documentElement = doc.getDocumentElement();
+
+            // a stored document always has a document element: it can be replaced, but not removed
+            final DOMException e = assertThrows(DOMException.class, () -> doc.removeChild(transaction, documentElement));
+            assertEquals(DOMException.HIERARCHY_REQUEST_ERR, e.code);
+            assertEquals(3, doc.getChildNodes().getLength());
+            assertEquals("test", doc.getDocumentElement().getLocalName());
+        }
+    }
+
+    @BeforeAll
+    static void setUp() throws Exception {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager transact = pool.getTransactionManager();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
@@ -244,8 +288,8 @@ public class NodeTest {
         }
 	}
 
-    @AfterClass
-    public static void tearDown() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterAll
+    static void tearDown() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager transact = pool.getTransactionManager();
         try(final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));

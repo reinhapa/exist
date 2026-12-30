@@ -29,7 +29,7 @@ import org.xml.sax.SAXException;
 import org.xml.sax.ext.LexicalHandler;
 import org.xml.sax.helpers.AttributesImpl;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A wrapper class that forwards the method calls defined in the
@@ -165,6 +165,17 @@ public class ReceiverToSAX implements Receiver {
         if (lexicalHandler != null) {
             lexicalHandler.startDTD(name, publicId, systemId);
             lexicalHandler.endDTD();
+        }
+    }
+
+    @Override
+    public void documentType(final String name, final String publicId, final String systemId, final String internalSubset)
+            throws SAXException {
+        // SAX has no event for the text of an internal subset: a lexical handler that is a receiver is given it directly
+        if (internalSubset != null && lexicalHandler instanceof final Receiver<?> receiver) {
+            receiver.documentType(name, publicId, systemId, internalSubset);
+        } else {
+            documentType(name, publicId, systemId);
         }
     }
 

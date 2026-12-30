@@ -21,17 +21,16 @@
  */
 package org.exist.backup;
 
+import java.util.stream.Stream;
 import org.exist.TestUtils;
 import org.exist.test.ExistWebServer;
 import org.exist.xmldb.AbstractRestoreServiceTaskListener;
 import org.exist.xmldb.EXistRestoreService;
 import org.exist.xmldb.XmldbURI;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.xml.sax.SAXException;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Collection;
@@ -45,46 +44,46 @@ import org.xmlunit.builder.Input;
 import org.xmlunit.diff.Diff;
 
 import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.transform.OutputKeys;
 import javax.xml.transform.Source;
+
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.junit.Assert.*;
-
-@RunWith(Parameterized.class)
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 public class XMLDBBackupTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistWebServer existWebServer = new ExistWebServer(true, false, true, true);
     private static final String PORT_PLACEHOLDER = "${PORT}";
 
     private static final String COLLECTION_NAME = "test-xmldb-backup-restore";
 
-    @ClassRule
-    public static final TemporaryFolder tempFolder = new TemporaryFolder();
+    @TempDir
+    Path tempFolder;
 
-    @Parameterized.Parameters(name = "{0}")
-    public static java.util.Collection<Object[]> data() {
-        return Arrays.asList(new Object[][] {
-                { "local (classic)", XmldbURI.EMBEDDED_SERVER_URI.toString(), false },
-                { "remote (classic)", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc", false },
-                { "local (dedup)", XmldbURI.EMBEDDED_SERVER_URI.toString(), false },
-                { "remote (dedup)", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc", true },
-        });
+    public static Stream<Arguments> data() {
+        return Stream.of(
+            Arguments.of("local (classic)", XmldbURI.EMBEDDED_SERVER_URI.toString(), false),
+            Arguments.of("remote (classic)", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc", false),
+            Arguments.of("local (dedup)", XmldbURI.EMBEDDED_SERVER_URI.toString(), false),
+            Arguments.of("remote (dedup)", "xmldb:exist://localhost:" + PORT_PLACEHOLDER + "/xmlrpc", true)
+        );
     }
-
-    @Parameterized.Parameter
     public String apiName;
-
-    @Parameterized.Parameter(value = 1)
     public String baseUri;
-
-    @Parameterized.Parameter(value = 2)
     public boolean deduplicateBlobs;
 
     private static final String DOC1_NAME = "doc1.xml";
@@ -99,8 +98,10 @@ public class XMLDBBackupTest {
         return baseUri.replace(PORT_PLACEHOLDER, Integer.toString(existWebServer.getPort()));
     }
 
-    @Test
-    public void backupRestore() throws XMLDBException, SAXException, IOException, URISyntaxException, ParserConfigurationException {
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void backupRestore(String apiName, String baseUri, boolean deduplicateBlobs) throws XMLDBException, SAXException, IOException, URISyntaxException, ParserConfigurationException {
+        initXMLDBBackupTest(apiName, baseUri, deduplicateBlobs);
+        setUpTestCollection();
         final XmldbURI collectionUri = XmldbURI.create(getBaseUri()).append("/db").append(COLLECTION_NAME);
         final String backupFilename = "test-xmldb-backup-" + System.currentTimeMillis() + ".zip";
 
@@ -120,17 +121,18 @@ public class XMLDBBackupTest {
         final Resource doc1 = testCollection.getResource(DOC1_NAME);
         assertNotNull(doc1);
 
-        // NOTE(AR) that org.exist.backup.Backup calls defaultOutputProperties.setProperty(OutputKeys.OMIT_XML_DECLARATION, "no");
-        // NOTE(AR) that org.exist.backup.SystemExport also calls defaultOutputProperties.setProperty(OutputKeys.OMIT_XML_DECLARATION, "no");
-        // TODO(AR) consider whether the backup/export should be injecting a XML Declaration that was not previously present, or should default to EXistOutputKeys.OMIT_ORIGINAL_XML_DECLARATION
-        final Source expected = Input.fromString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + doc1Content).build();
+        // org.exist.backup.Backup writes an XML Declaration for every XML document, even if the document had none persisted
+        assertTrue(readBackupEntry(backupFile, DOC1_NAME).startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+
+        // the default omit-xml-declaration=yes means that the XML Declaration is not serialized
+        final Source expected = Input.fromString(doc1Content).build();
 
         final Source actual = Input.fromString(doc1.getContent().toString()).build();
         final Diff diff = DiffBuilder.compare(expected)
                 .withTest(actual)
                 .checkForIdentical()
                 .build();
-        assertFalse(diff.toString(), diff.hasDifferences());
+        assertFalse(diff.hasDifferences(), diff.toString());
 
         final Resource binDoc1 = testCollection.getResource(BIN_DOC1_NAME);
         assertEquals(binDoc1Content, new String((byte[])binDoc1.getContent(), UTF_8));
@@ -139,8 +141,59 @@ public class XMLDBBackupTest {
         assertEquals(binDoc2Content, new String((byte[])binDoc2.getContent(), UTF_8));
     }
 
+    @MethodSource("data") @ParameterizedTest(name = "{0}")
+    void backupRestoreWithXmlDecl(String apiName, String baseUri, boolean deduplicateBlobs) throws XMLDBException, SAXException, IOException, URISyntaxException, ParserConfigurationException {
+        initXMLDBBackupTest(apiName, baseUri, deduplicateBlobs);
+        setUpTestCollection();
+        final XmldbURI collectionUri = XmldbURI.create(getBaseUri()).append("/db").append(COLLECTION_NAME);
+        final String docWithDeclName = "docWithDecl.xml";
+        final String xmlDecl = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>";
+        final String docWithDeclContent = xmlDecl + "\n<root/>";
+
+        final Collection testCollectionInitial = DatabaseManager.getCollection(collectionUri.toString(), TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
+        final Resource docWithDecl = testCollectionInitial.createResource(docWithDeclName, XMLResource.class);
+        docWithDecl.setContent(docWithDeclContent);
+        testCollectionInitial.storeResource(docWithDecl);
+
+        final String backupFilename = "test-xmldb-backup-decl-" + System.currentTimeMillis() + ".zip";
+
+        // backup the collection
+        final Path backupFile = backup(backupFilename, collectionUri);
+
+        // the persisted XML Declaration is written to the backup
+        assertTrue(readBackupEntry(backupFile, docWithDeclName).startsWith(xmlDecl));
+
+        // delete the collection
+        deleteCollection(collectionUri);
+
+        // restore the collection
+        restore(backupFile, XmldbURI.create(getBaseUri()).append("/db"));
+
+        // check restore has restored the collection
+        final Collection testCollection = DatabaseManager.getCollection(collectionUri.toString(), TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
+        assertNotNull(testCollection);
+
+        // the XML Declaration is persisted again by the restore
+        testCollection.setProperty(OutputKeys.OMIT_XML_DECLARATION, "no");
+        final Resource restoredDoc = testCollection.getResource(docWithDeclName);
+        assertNotNull(restoredDoc);
+        assertEquals(docWithDeclContent, restoredDoc.getContent().toString());
+    }
+
+    private static String readBackupEntry(final Path backupFile, final String docName) throws IOException {
+        try (final ZipFile zip = new ZipFile(backupFile.toFile())) {
+            final ZipEntry entry = zip.stream()
+                    .filter(e -> e.getName().endsWith("/" + COLLECTION_NAME + "/" + docName))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("No entry for " + docName + " in backup " + backupFile));
+            try (final InputStream is = zip.getInputStream(entry)) {
+                return new String(is.readAllBytes(), UTF_8);
+            }
+        }
+    }
+
     private Path backup(final String filename, final XmldbURI collectionUri) throws IOException, XMLDBException, SAXException {
-        final Path backupFile = tempFolder.newFile(filename).toPath();
+        final Path backupFile = Files.createFile(tempFolder.resolve(filename));
         final Backup backup = new Backup(TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD,
                 backupFile,
                 collectionUri,
@@ -163,8 +216,7 @@ public class XMLDBBackupTest {
         colService.removeCollection(collectionUri.lastSegment().toString());
     }
 
-    @Before
-    public void before() throws XMLDBException {
+    private void setUpTestCollection() throws XMLDBException {
         final Collection root = DatabaseManager.getCollection(getBaseUri() + "/db", TestUtils.ADMIN_DB_USER, TestUtils.ADMIN_DB_PWD);
         final CollectionManagementService colService = root.getService(CollectionManagementService.class);
         final Collection testCollection = colService.createCollection(COLLECTION_NAME);
@@ -207,5 +259,12 @@ public class XMLDBBackupTest {
         @Override
         public void error(final String message) {
         }
+    }
+
+
+    public void initXMLDBBackupTest(String apiName, String baseUri, boolean deduplicateBlobs) {
+        this.apiName = apiName;
+        this.baseUri = baseUri;
+        this.deduplicateBlobs = deduplicateBlobs;
     }
 }

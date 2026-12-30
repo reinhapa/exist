@@ -21,9 +21,9 @@
  */
 package org.exist.http.urlrewrite;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.annotation.MultipartConfig;
-import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
-import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.exist.EXistException;
@@ -68,19 +68,17 @@ import org.xml.sax.SAXException;
 import org.xmldb.api.DatabaseManager;
 import org.xmldb.api.base.Database;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpServletResponseWrapper;
 import javax.xml.transform.OutputKeys;
 import java.io.*;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.Map.Entry;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -119,8 +117,16 @@ public class XQueryURLRewrite extends HttpServlet {
     public static final String RQ_ATTR_RESULT = "org.exist.forward.result";
     public static final String RQ_ATTR_ERROR = "org.exist.forward.error";
 
+    /**
+     * The upper limit of the url cache. An entry counts with the length of its key plus
+     * {@link #URL_CACHE_ENTRY_WEIGHT}, so that neither many short URLs nor a few long ones
+     * make the cache grow beyond it.
+     */
+    static final long URL_CACHE_MAX_WEIGHT = 8L * 1024 * 1024;
+    static final int URL_CACHE_ENTRY_WEIGHT = 512;
+
     private ServletConfig config;
-    private final Map<String, ModelAndView> urlCache = Collections.synchronizedMap(new TreeMap<>());
+    private final Cache<String, ModelAndView> urlCache = newUrlCache();
     private Subject defaultUser = null;
     private BrokerPool pool;
     // path to the query
@@ -180,7 +186,7 @@ public class XQueryURLRewrite extends HttpServlet {
         } else {
             // Secondly try basic authentication
             final String auth = request.getHeader("Authorization");
-            if (auth != null && auth.toLowerCase().startsWith("basic ")) {
+            if (auth != null && auth.toLowerCase(Locale.ROOT).startsWith("basic ")) {
                 requestUser = authenticator.authenticate(request, response, sendChallenge);
                 if (requestUser != null) {
                     user = requestUser;
@@ -192,7 +198,7 @@ public class XQueryURLRewrite extends HttpServlet {
             configure();
             //checkCache(user);
 
-            final RequestWrapper modifiedRequest = new RequestWrapper(request);
+            final ControllerRequestWrapper modifiedRequest = new ControllerRequestWrapper(request);
             final URLRewrite staticRewrite = rewriteConfig.lookup(modifiedRequest);
             if (staticRewrite != null && !staticRewrite.isControllerForward()) {
                 modifiedRequest.setPaths(staticRewrite.resolve(modifiedRequest), staticRewrite.getPrefix());
@@ -214,9 +220,11 @@ public class XQueryURLRewrite extends HttpServlet {
                 }
 
                 // check if the request URI is already in the url cache
-                ModelAndView modelView = getFromCache(
-                        request.getHeader("Host") + request.getRequestURI(),
-                        user);
+                // a request which may carry a body always runs the controller
+                final String urlCacheKey = usesUrlCache(request.getMethod())
+                        ? urlCacheKey(staticRewrite, request.getMethod(), request.getRequestURI(), request.getQueryString())
+                        : null;
+                ModelAndView modelView = urlCacheKey != null ? getFromCache(urlCacheKey, user) : null;
 
                 if (LOG.isDebugEnabled()) {
                     LOG.debug("Checked cache for URI: {} original: {}", modifiedRequest.getRequestURI(), request.getRequestURI());
@@ -312,15 +320,15 @@ public class XQueryURLRewrite extends HttpServlet {
                             return;
                         }
 
-                        if (modelView.useCache()) {
+                        if (modelView.useCache() && urlCacheKey != null) {
                             LOG.debug("Caching request to {}", request.getRequestURI());
-                            urlCache.put(modifiedRequest.getHeader("Host") + request.getRequestURI(), modelView);
+                            urlCache.put(urlCacheKey, modelView);
                         }
                     }
 
                     // store the original request URI to org.exist.forward.request-uri
                     modifiedRequest.setAttribute(RQ_ATTR_REQUEST_URI, request.getRequestURI());
-                    modifiedRequest.setAttribute(RQ_ATTR_SERVLET_PATH, request.getServletPath());
+                    modifiedRequest.setAttribute(RQ_ATTR_SERVLET_PATH, getServletPathSafely(request));
 
                 }
                 if (LOG.isTraceEnabled()) {
@@ -372,6 +380,29 @@ public class XQueryURLRewrite extends HttpServlet {
         }
     }
 
+    /**
+     * Under Jetty 12's EE10 servlet module, {@link HttpServletRequest#getServletPath()}
+     * throws {@code IllegalArgumentException} (surfaced to the client as a 400 response)
+     * when the request URI contains an ambiguous path segment (e.g. a real '/' next to
+     * an encoded '%2F'), even though {@link HttpServletRequest#getRequestURI()} on the
+     * very same request remains safe to call. This servlet is always mapped with
+     * {@code url-pattern} {@code /*} (see web.xml), a path-prefix mapping with an empty
+     * prefix, so per the Jakarta Servlet spec {@code getServletPath()} is defined to
+     * always return {@code ""} here regardless of the request URI -- Jetty's own
+     * ambiguity check is a blanket refusal to answer, not a sign the answer differs.
+     * Fall back to that known value instead of failing the whole request.
+     *
+     * @see <a href="https://github.com/jetty/jetty.project/issues/12346">jetty/jetty.project#12346</a>
+     */
+    static String getServletPathSafely(final HttpServletRequest request) {
+        try {
+            return request.getServletPath();
+        } catch (final IllegalArgumentException e) {
+            LOG.debug("Falling back to \"\" for servlet path of ambiguous request URI {}: {}", request.getRequestURI(), e.getMessage());
+            return "";
+        }
+    }
+
     BrokerPool getBrokerPool() {
         return pool;
     }
@@ -380,7 +411,7 @@ public class XQueryURLRewrite extends HttpServlet {
         return defaultUser;
     }
 
-    private void applyViews(final ModelAndView modelView, final List<URLRewrite> views, final HttpServletResponse response, final RequestWrapper modifiedRequest, final HttpServletResponse currentResponse) throws IOException, ServletException {
+    private void applyViews(final ModelAndView modelView, final List<URLRewrite> views, final HttpServletResponse response, final ControllerRequestWrapper modifiedRequest, final HttpServletResponse currentResponse) throws IOException, ServletException {
         HttpServletResponse wrappedResponse = currentResponse;
         for (int i = 0; i < views.size(); i++) {
             final URLRewrite view = views.get(i);
@@ -393,7 +424,7 @@ public class XQueryURLRewrite extends HttpServlet {
                 method = "POST";    // default is POST
             }
 
-            final RequestWrapper wrappedReq = new RequestWrapper(modifiedRequest);
+            final ControllerRequestWrapper wrappedReq = new ControllerRequestWrapper(modifiedRequest);
             wrappedReq.allowCaching(false);
             wrappedReq.setMethod(method);
             wrappedReq.setBasePath(modifiedRequest.getBasePath());
@@ -469,7 +500,7 @@ public class XQueryURLRewrite extends HttpServlet {
         /* Make sure we have a broker *before* we synchronize on urlCache or we may run
          * into a deadlock situation (with method checkCache)
          */
-        final ModelAndView model = urlCache.get(url);
+        final ModelAndView model = urlCache.getIfPresent(url);
         if (model == null) {
             return null;
         }
@@ -481,7 +512,7 @@ public class XQueryURLRewrite extends HttpServlet {
             }
 
             if (model.getSourceInfo().source.isValid() != Source.Validity.VALID) {
-                urlCache.remove(url);
+                urlCache.invalidate(url);
                 return null;
             }
 
@@ -493,7 +524,64 @@ public class XQueryURLRewrite extends HttpServlet {
     }
 
     void clearCaches() {
-        urlCache.clear();
+        urlCache.invalidateAll();
+    }
+
+    /**
+     * The cache for what a controller returned for a URL, if it asked for that with
+     * cache-control. The cache is bounded by {@link #URL_CACHE_MAX_WEIGHT}: when it is full, the
+     * entries which are least likely to be used again are dropped, and the controller runs again
+     * for them.
+     *
+     * @param <V> the type of the cached values
+     *
+     * @return an empty cache
+     */
+    static <V> Cache<String, V> newUrlCache() {
+        return Caffeine.newBuilder()
+                .maximumWeight(URL_CACHE_MAX_WEIGHT)
+                .weigher((final String key, final V value) -> URL_CACHE_ENTRY_WEIGHT + key.length())
+                .build();
+    }
+
+    /**
+     * Whether the url cache is used for a request: only for one which reads. What a controller
+     * returns for any other request may depend on its body, which is not part of the key, so
+     * the controller runs for each of them.
+     *
+     * @param method the HTTP method of the request
+     *
+     * @return true for GET and HEAD
+     */
+    static boolean usesUrlCache(final String method) {
+        return "GET".equals(method) || "HEAD".equals(method);
+    }
+
+    /**
+     * The key of a request in the url cache: its method, its path and its query string and, if
+     * the root which matched it in controller-config.xml is bound to a server name, that name.
+     * The Host header of the request is not part of the key: the client chooses it.
+     *
+     * @param staticRewrite what matched the request in controller-config.xml, if anything
+     * @param method the HTTP method of the request
+     * @param requestURI the path of the request
+     * @param queryString the query string of the request, if it has one
+     *
+     * @return the key
+     */
+    static String urlCacheKey(@Nullable final URLRewrite staticRewrite, final String method, final String requestURI,
+            @Nullable final String queryString) {
+        final String serverName = staticRewrite instanceof ControllerForward
+                ? ((ControllerForward) staticRewrite).getServerName() : null;
+        final StringBuilder key = new StringBuilder(method).append(' ');
+        if (serverName != null) {
+            key.append(serverName.toLowerCase(Locale.ROOT));
+        }
+        key.append(requestURI);
+        if (queryString != null) {
+            key.append('?').append(queryString);
+        }
+        return key.toString();
     }
 
     /**
@@ -505,9 +593,9 @@ public class XQueryURLRewrite extends HttpServlet {
      * @param request the http request
      * @param response the http response
      */
-    private void doRewrite(final URLRewrite action, final RequestWrapper request, final HttpServletResponse response) throws IOException, ServletException {
+    private void doRewrite(final URLRewrite action, final ControllerRequestWrapper request, final HttpServletResponse response) throws IOException, ServletException {
         URLRewrite effectiveAction = action;
-        RequestWrapper effectiveRequest = request;
+        ControllerRequestWrapper effectiveRequest = request;
         if (effectiveAction.getTarget() != null && !(effectiveAction instanceof Redirect)) {
             final String uri = effectiveAction.resolve(effectiveRequest);
             final URLRewrite staticRewrite = rewriteConfig.lookup(uri, effectiveRequest.getServerName(), true, effectiveAction);
@@ -515,7 +603,7 @@ public class XQueryURLRewrite extends HttpServlet {
             if (staticRewrite != null) {
                 staticRewrite.copyFrom(effectiveAction);
                 effectiveAction = staticRewrite;
-                final RequestWrapper modifiedRequest = new RequestWrapper(effectiveRequest);
+                final ControllerRequestWrapper modifiedRequest = new ControllerRequestWrapper(effectiveRequest);
                 modifiedRequest.setPaths(uri, effectiveAction.getPrefix());
 
                 if (LOG.isTraceEnabled()) {
@@ -634,7 +722,7 @@ public class XQueryURLRewrite extends HttpServlet {
         config = null;
     }
 
-    private SourceInfo getSourceInfo(final DBBroker broker, final RequestWrapper request, final URLRewrite staticRewrite) throws ServletException {
+    private SourceInfo getSourceInfo(final DBBroker broker, final ControllerRequestWrapper request, final URLRewrite staticRewrite) throws ServletException {
         final String moduleLoadPath = config.getServletContext().getRealPath("/");
         final String basePath = staticRewrite == null ? "." : staticRewrite.getTarget();
         if (basePath == null) {
@@ -644,7 +732,7 @@ public class XQueryURLRewrite extends HttpServlet {
         }
     }
 
-    private Sequence runQuery(final DBBroker broker, final RequestWrapper request, final HttpServletResponse response, final ModelAndView model, final URLRewrite staticRewrite, final Properties outputProperties) throws ServletException, XPathException, PermissionDeniedException {
+    private Sequence runQuery(final DBBroker broker, final ControllerRequestWrapper request, final HttpServletResponse response, final ModelAndView model, final URLRewrite staticRewrite, final Properties outputProperties) throws ServletException, XPathException, PermissionDeniedException {
         // Try to find the XQuery
         final SourceInfo sourceInfo = getSourceInfo(broker, request, staticRewrite);
         if (sourceInfo == null) {
@@ -838,44 +926,34 @@ public class XQueryURLRewrite extends HttpServlet {
         return findDbControllerXql(broker, collectionUri, subResourceUri);
     }
 
-    private SourceInfo findSourceFromFs(final String basePath, final String[] components) {
+    // package-private rather than private so it is directly testable without reflection
+    SourceInfo findSourceFromFs(final String basePath, final String[] components) {
         final String realPath = config.getServletContext().getRealPath(basePath);
+        // the Servlet API permits getRealPath() to return null when the container cannot map
+        // basePath to a location on disk; there is no filesystem controller to find.
+        if (realPath == null) {
+            LOG.warn("Base path for XQueryURLRewrite does not point to a directory");
+            return null;
+        }
         final Path baseDir = Path.of(realPath);
         if (!Files.isDirectory(baseDir)) {
             LOG.warn("Base path for XQueryURLRewrite does not point to a directory");
             return null;
         }
 
-        Path controllerFile = null;
+        Path controllerFile = readableController(baseDir);
         Path subDir = baseDir;
         for (final String component : components) {
             if (!component.isEmpty()) {
                 subDir = subDir.resolve(component);
                 if (Files.isDirectory(subDir)) {
-                    Path cf = subDir.resolve(XQUERY_CONTROLLER_FILENAME);
-
-                    if (!Files.isReadable(cf)) {
-                        cf = subDir.resolve(LEGACY_XQUERY_CONTROLLER_FILENAME);
-                    }
-
-                    if (Files.isReadable(cf)) {
-                        controllerFile = cf;
+                    final Path nearerController = readableController(subDir);
+                    if (nearerController != null) {
+                        controllerFile = nearerController;
                     }
                 } else {
                     break;
                 }
-            }
-        }
-
-        if (controllerFile == null) {
-            Path cf = baseDir.resolve(XQUERY_CONTROLLER_FILENAME);
-
-            if (!Files.isReadable(cf)) {
-                cf = subDir.resolve(LEGACY_XQUERY_CONTROLLER_FILENAME);
-            }
-
-            if (Files.isReadable(cf)) {
-                controllerFile = cf;
             }
         }
 
@@ -893,6 +971,15 @@ public class XQueryURLRewrite extends HttpServlet {
         // replace windows path separators
         controllerPath = controllerPath.replace('\\', '/');
         return new SourceInfo(new FileSource(controllerFile, true), parentPath, controllerPath);
+    }
+
+    private static @Nullable Path readableController(final Path directory) {
+        final Path controller = directory.resolve(XQUERY_CONTROLLER_FILENAME);
+        if (Files.isReadable(controller)) {
+            return controller;
+        }
+        final Path legacyController = directory.resolve(LEGACY_XQUERY_CONTROLLER_FILENAME);
+        return Files.isReadable(legacyController) ? legacyController : null;
     }
 
     private SourceInfo getSource(final DBBroker broker, final String moduleLoadPath) throws ServletException {
@@ -923,7 +1010,7 @@ public class XQueryURLRewrite extends HttpServlet {
             }
         } else {
             try {
-                sourceInfo = new SourceInfo(SourceFactory.getSource(broker, moduleLoadPath, query, true), moduleLoadPath);
+                sourceInfo = new SourceInfo(SourceFactory.getTrustedSource(broker, moduleLoadPath, query, true), moduleLoadPath);
             } catch (final IOException e) {
                 throw new ServletException("IO error while reading XQuery source: " + query);
             } catch (final PermissionDeniedException e) {
@@ -933,7 +1020,7 @@ public class XQueryURLRewrite extends HttpServlet {
         return sourceInfo;
     }
 
-    private void declareVariables(final XQueryContext context, final SourceInfo sourceInfo, final URLRewrite staticRewrite, final String basePath, final RequestWrapper request, final HttpServletResponse response) throws XPathException {
+    private void declareVariables(final XQueryContext context, final SourceInfo sourceInfo, final URLRewrite staticRewrite, final String basePath, final ControllerRequestWrapper request, final HttpServletResponse response) throws XPathException {
         // parseMultipart=true so that multipart/form-data uploads (including file parts)
         // are exposed to controllers and RESTXQ resource functions for every HTTP method,
         // not only POST. See https://github.com/eXist-db/exist/issues/6580 and
@@ -1030,7 +1117,8 @@ public class XQueryURLRewrite extends HttpServlet {
         }
     }
 
-    private static class SourceInfo {
+    // package-private rather than private so that tests can check which controller was found
+    static class SourceInfo {
         final Source source;
         final String moduleLoadPath;
         final String controllerPath;
@@ -1046,455 +1134,4 @@ public class XQueryURLRewrite extends HttpServlet {
         }
     }
 
-    public static class RequestWrapper extends jakarta.servlet.http.HttpServletRequestWrapper {
-        private final Map<String, List<String>> addedParams = new HashMap<>();
-
-        private ServletInputStream sis = null;
-        private BufferedReader reader = null;
-
-        private String contentType;
-        private int contentLength = 0;
-        private String characterEncoding = null;
-        private String method = null;
-        private String inContextPath = null;
-        private String servletPath;
-        private String basePath = null;
-        private boolean allowCaching = true;
-
-        private void addNameValue(final String name, final String value, final Map<String, List<String>> map) {
-            List<String> values = map.get(name);
-            if (values == null) {
-                values = new ArrayList<>();
-            }
-            values.add(value);
-            map.put(name, values);
-        }
-
-        protected RequestWrapper(final HttpServletRequest request) {
-            super(request);
-
-            // copy parameters
-            for (final Map.Entry<String, String[]> param : request.getParameterMap().entrySet()) {
-                for (final String paramValue : param.getValue()) {
-                    addNameValue(param.getKey(), paramValue, addedParams);
-                }
-            }
-            contentType = request.getContentType();
-        }
-
-        protected void allowCaching(final boolean cache) {
-            this.allowCaching = cache;
-        }
-
-        @Override
-        public String getRequestURI() {
-            String uri = inContextPath == null ? super.getRequestURI() : getContextPath() + inContextPath;
-
-            // Strip jsessionid from uris. New behavior of jetty
-            // see jira.codehaus.org/browse/JETTY-1146
-            final int pos = uri.indexOf(";jsessionid=");
-            if (pos > 0) {
-                uri = uri.substring(0, pos);
-            }
-
-            return uri;
-        }
-
-        public String getInContextPath() {
-            return Objects.requireNonNullElseGet(inContextPath, () -> getRequestURI().substring(getContextPath().length()));
-        }
-
-        public void setInContextPath(final String path) {
-            inContextPath = path;
-        }
-
-        @Override
-        public String getMethod() {
-            if (method == null) {
-                return super.getMethod();
-            }
-            return method;
-        }
-
-        public void setMethod(final String method) {
-            this.method = method;
-        }
-
-        /**
-         * Change the requestURI and the servletPath
-         *
-         * @param requestURI  the URI of the request without the context path
-         * @param servletPath the servlet path
-         */
-        public void setPaths(final String requestURI, final String servletPath) {
-            this.inContextPath = requestURI;
-            if (servletPath == null) {
-                this.servletPath = requestURI;
-            } else {
-                this.servletPath = servletPath;
-            }
-        }
-
-        public void setBasePath(final String base) {
-            this.basePath = base;
-        }
-
-        public String getBasePath() {
-            return basePath;
-        }
-
-        /**
-         * Change the base path of the request, e.g. if the original request pointed
-         * to /fs/foo/baz, but the request should be forwarded to /foo/baz.
-         *
-         * @param base the base path to remove
-         */
-        public void removePathPrefix(final String base) {
-            setPaths(getInContextPath().substring(base.length()),
-                    servletPath != null ? servletPath.substring(base.length()) : null);
-        }
-
-        @Override
-        public String getServletPath() {
-            return servletPath == null ? super.getServletPath() : servletPath;
-        }
-
-        @Override
-        public String getPathInfo() {
-            final String path = getInContextPath();
-            final String sp = getServletPath();
-            if (sp == null) {
-                return null;
-            }
-            if (path.length() < sp.length()) {
-                LOG.error("Internal error: servletPath = {} is longer than path = {}", sp, path);
-                return null;
-            }
-            return path.length() == sp.length() ? null : path.substring(sp.length());
-        }
-
-        @Override
-        public String getPathTranslated() {
-            final String pathInfo = getPathInfo();
-            if (pathInfo == null) {
-                super.getPathTranslated();
-            }
-            if (pathInfo == null) {
-                return (null);
-            }
-            return super.getSession().getServletContext().getRealPath(pathInfo);
-        }
-
-        protected void setData(@Nullable final byte[] data) {
-            final byte[] effectiveData = data == null ? new byte[0] : data;
-            contentLength = effectiveData.length;
-            sis = new CachingServletInputStream(effectiveData);
-        }
-
-        public void addParameter(final String name, final String value) {
-            addNameValue(name, value, addedParams);
-        }
-
-        @Override
-        public String getParameter(final String name) {
-            final List<String> paramValues = addedParams.get(name);
-            if (paramValues != null && !paramValues.isEmpty()) {
-                return paramValues.getFirst();
-            }
-            return null;
-        }
-
-        @Override
-        public Map<String, String[]> getParameterMap() {
-            final Map<String, String[]> parameterMap = new HashMap<>();
-            for (final Entry<String, List<String>> param : addedParams.entrySet()) {
-                final List<String> values = param.getValue();
-                if (values != null) {
-                    parameterMap.put(param.getKey(), values.toArray(new String[0]));
-                } else {
-                    parameterMap.put(param.getKey(), new String[0]);
-                }
-            }
-            return parameterMap;
-        }
-
-        @Override
-        public Enumeration<String> getParameterNames() {
-            return Collections.enumeration(addedParams.keySet());
-        }
-
-        @Override
-        public String[] getParameterValues(final String name) {
-            final List<String> values = addedParams.get(name);
-
-            if (values != null) {
-                return values.toArray(new String[0]);
-            } else {
-                return null;
-            }
-        }
-
-        @Override
-        public ServletInputStream getInputStream() throws IOException {
-            if (sis == null) {
-                return super.getInputStream();
-            }
-            return sis;
-        }
-
-        @Override
-        public BufferedReader getReader() throws IOException {
-            if (sis == null) {
-                return super.getReader();
-            }
-            if (reader == null) {
-                reader = new BufferedReader(new InputStreamReader(sis, getCharacterEncoding()));
-            }
-            return reader;
-        }
-
-        @Override
-        public String getContentType() {
-            if (contentType == null) {
-                return super.getContentType();
-            }
-            return contentType;
-        }
-
-        protected void setContentType(final String contentType) {
-            this.contentType = contentType;
-        }
-
-        @Override
-        public int getContentLength() {
-            if (sis == null) {
-                return super.getContentLength();
-            }
-            return contentLength;
-        }
-
-        @Override
-        public void setCharacterEncoding(final String encoding) {
-            this.characterEncoding = encoding;
-        }
-
-        @Override
-        public String getCharacterEncoding() {
-            if (characterEncoding == null) {
-                return super.getCharacterEncoding();
-            }
-            return characterEncoding;
-        }
-
-        @Override
-        public long getDateHeader(final String s) {
-            // When a view is applied, allowCaching is false and we hide If-Modified-Since from the
-            // conditional-GET check (RESTServer reads it via getDateHeader): a view may have changed
-            // even when the underlying resource has not, so answering with a 304 based on the
-            // resource's timestamp would wrongly suppress the re-render. We suppress ONLY this
-            // date-header form used by that check, and deliberately do NOT override getHeader(), so
-            // application code can still read the raw If-Modified-Since value via request:get-header().
-            // See https://github.com/eXist-db/exist/issues/6603
-            if ("If-Modified-Since".equals(s) && !allowCaching) {
-                return -1;
-            }
-            return super.getDateHeader(s);
-        }
-    }
-
-    private static class CachingResponseWrapper extends HttpServletResponseWrapper {
-        private CachingServletOutputStream sos = null;
-        private PrintWriter writer = null;
-        private int status = HttpServletResponse.SC_OK;
-        private String contentType = null;
-        private final boolean cache;
-
-        public CachingResponseWrapper(final HttpServletResponse servletResponse, final boolean cache) {
-            super(servletResponse);
-            this.cache = cache;
-        }
-
-        @Override
-        public PrintWriter getWriter() throws IOException {
-            if (!cache) {
-                return super.getWriter();
-            }
-            if (sos != null) {
-                throw new IOException("getWriter cannnot be called after getOutputStream");
-            }
-            sos = new CachingServletOutputStream();
-            if (writer == null) {
-                writer = new PrintWriter(new OutputStreamWriter(sos, getCharacterEncoding()));
-            }
-            return writer;
-        }
-
-        @Override
-        public ServletOutputStream getOutputStream() throws IOException {
-            if (!cache) {
-                return super.getOutputStream();
-            }
-            if (writer != null) {
-                throw new IOException("getOutputStream cannnot be called after getWriter");
-            }
-            if (sos == null) {
-                sos = new CachingServletOutputStream();
-            }
-            return sos;
-        }
-
-        public byte[] getData() {
-            return sos != null ? sos.getData() : null;
-        }
-
-        @Override
-        public void setContentType(final String type) {
-            if (contentType != null) {
-                return;
-            }
-            this.contentType = type;
-            if (!cache) {
-                super.setContentType(type);
-            }
-        }
-
-        @Override
-        public String getContentType() {
-            return contentType != null ? contentType : super.getContentType();
-        }
-
-        @Override
-        public void setHeader(final String name, final String value) {
-            if ("Content-Type".equals(name)) {
-                setContentType(value);
-            } else {
-                super.setHeader(name, value);
-            }
-        }
-
-        @Override
-        public int getStatus() {
-            return status;
-        }
-
-        @Override
-        public void setStatus(final int i) {
-            this.status = i;
-            super.setStatus(i);
-        }
-
-
-        @Override
-        public void sendError(final int i, final String msg) throws IOException {
-            this.status = i;
-            super.sendError(i, msg);
-        }
-
-        @Override
-        public void sendError(final int i) throws IOException {
-            this.status = i;
-            super.sendError(i);
-        }
-
-        @Override
-        public void setContentLength(final int i) {
-            if (!cache) {
-                super.setContentLength(i);
-            }
-        }
-
-        @Override
-        public void flushBuffer() throws IOException {
-            if (!cache) {
-                super.flushBuffer();
-            }
-        }
-
-        public void flush() throws IOException {
-            if (cache && contentType != null) {
-                super.setContentType(contentType);
-            }
-            if (sos != null) {
-                final ServletOutputStream out = super.getOutputStream();
-                out.write(sos.getData());
-                out.flush();
-            }
-        }
-    }
-
-    private static class CachingServletOutputStream extends ServletOutputStream {
-        private UnsynchronizedByteArrayOutputStream ostream = new UnsynchronizedByteArrayOutputStream(512);
-
-        protected byte[] getData() {
-            return ostream.toByteArray();
-        }
-
-        @Override
-        public void write(final int b) throws IOException {
-            ostream.write(b);
-        }
-
-        @Override
-        public void write(final byte b[]) throws IOException {
-            ostream.write(b);
-        }
-
-        @Override
-        public void write(final byte b[], final int off, final int len) throws IOException {
-            ostream.write(b, off, len);
-        }
-
-        @Override
-        public boolean isReady() {
-            return true;
-        }
-
-        @Override
-        public void setWriteListener(final WriteListener writeListener) {
-            throw new UnsupportedOperationException();
-        }
-    }
-
-    private static class CachingServletInputStream extends ServletInputStream {
-        private final UnsynchronizedByteArrayInputStream istream;
-
-        public CachingServletInputStream(final byte[] data) {
-            istream = new UnsynchronizedByteArrayInputStream(Objects.requireNonNullElseGet(data, () -> new byte[0]));
-        }
-
-        @Override
-        public int read() throws IOException {
-            return istream.read();
-        }
-
-        @Override
-        public int read(final byte b[]) throws IOException {
-            return istream.read(b);
-        }
-
-        @Override
-        public int read(final byte b[], final int off, final int len) throws IOException {
-            return istream.read(b, off, len);
-        }
-
-        @Override
-        public int available() {
-            return istream.available();
-        }
-
-        @Override
-        public boolean isFinished() {
-            return istream.available() == 0;
-        }
-
-        @Override
-        public boolean isReady() {
-            return true;
-        }
-
-        @Override
-        public void setReadListener(final ReadListener readListener) {
-            throw new UnsupportedOperationException();
-        }
-    }
 }

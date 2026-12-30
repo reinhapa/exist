@@ -41,7 +41,9 @@ import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.XQuery;
 import org.exist.xquery.value.Sequence;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.xml.sax.SAXException;
 
 import java.io.IOException;
@@ -49,6 +51,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 /**
  * Throughput benchmark for ngram:contains() comparing literal string arguments
@@ -110,12 +114,12 @@ public class NGramContainsBenchmark {
         QUERIES.put("for-var   ", QUERY_FOR_VAR);
     }
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer =
             new ExistEmbeddedServer(true, true);
 
-    @BeforeClass
-    public static void setUp() throws DatabaseConfigurationException, EXistException,
+    @BeforeAll
+    static void setUp() throws DatabaseConfigurationException, EXistException,
             PermissionDeniedException, IOException, CollectionConfigurationException,
             LockException, TriggerException, SAXException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
@@ -136,8 +140,8 @@ public class NGramContainsBenchmark {
         }
     }
 
-    @AfterClass
-    public static void tearDown() throws EXistException, PermissionDeniedException,
+    @AfterAll
+    static void tearDown() throws EXistException, PermissionDeniedException,
             IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         final TransactionManager transact = pool.getTransactionManager();
@@ -156,10 +160,10 @@ public class NGramContainsBenchmark {
     }
 
     @Test
-    public void benchmark() throws EXistException, PermissionDeniedException, XPathException {
-        Assume.assumeTrue(
-                "Benchmark skipped by default.  Re-run with -Dexist.run.benchmarks=true",
-                Boolean.getBoolean("exist.run.benchmarks"));
+    void benchmark() throws EXistException, PermissionDeniedException, XPathException {
+        Assumptions.assumeTrue(
+                Boolean.getBoolean("exist.run.benchmarks"),
+                "Benchmark skipped by default.  Re-run with -Dexist.run.benchmarks=true");
 
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
 

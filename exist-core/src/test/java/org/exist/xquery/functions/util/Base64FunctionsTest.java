@@ -22,14 +22,12 @@
 package org.exist.xquery.functions.util;
 
 import org.exist.test.ExistXmldbEmbeddedServer;
-
-import static org.junit.Assert.*;
-
-import org.junit.ClassRule;
-import org.junit.Test;
-
+import org.junit.jupiter.api.Test;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
+import org.junit.jupiter.api.extension.RegisterExtension;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 
 /**
@@ -39,11 +37,11 @@ import org.xmldb.api.base.XMLDBException;
  */
 public class Base64FunctionsTest {
 
-    @ClassRule
+    @RegisterExtension
     public static ExistXmldbEmbeddedServer existXmldbEmbeddedServer = new ExistXmldbEmbeddedServer(false, true, true);
 
     @Test
-    public void testBase64Encode() throws XMLDBException {
+    void testBase64Encode() throws XMLDBException {
         final String query = "util:base64-encode( 'This is a test!' )";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -51,7 +49,7 @@ public class Base64FunctionsTest {
     }
 
     @Test
-    public void testBase64EncodeWithTrim() throws XMLDBException {
+    void testBase64EncodeWithTrim() throws XMLDBException {
         final String query = "util:base64-encode( 'This is a longer test to enforce an encoded string longer than the chunking limit!', true() )";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -59,7 +57,7 @@ public class Base64FunctionsTest {
     }
 
     @Test
-    public void testBase64EncodeWithTrimFalse() throws XMLDBException {
+    void testBase64EncodeWithTrimFalse() throws XMLDBException {
         final String query = "util:base64-encode( 'This is a longer test to enforce an encoded string longer than the chunking limit!', false() )";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -67,7 +65,7 @@ public class Base64FunctionsTest {
     }
 
     @Test
-    public void testBase64Decode() throws XMLDBException {
+    void testBase64Decode() throws XMLDBException {
         final String query = "util:base64-decode( 'VGhpcyBpcyBhIHRlc3Qh' )";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -75,7 +73,7 @@ public class Base64FunctionsTest {
     }
 
     @Test
-    public void testBase64EncodeDecode() throws XMLDBException {
+    void testBase64EncodeDecode() throws XMLDBException {
         final String query = "util:base64-decode( util:base64-encode( 'This is a test!' ) )";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -83,7 +81,7 @@ public class Base64FunctionsTest {
     }
 
     @Test
-    public void testBase64EncodeUrlSafeNoSpecial() throws XMLDBException {
+    void testBase64EncodeUrlSafeNoSpecial() throws XMLDBException {
         final String query = "util:base64-encode-url-safe( 'This is a test!' )";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -91,7 +89,7 @@ public class Base64FunctionsTest {
     }
 
     @Test
-    public void testBase64EncodeUrlSafeSpecial() throws XMLDBException {
+    void testBase64EncodeUrlSafeSpecial() throws XMLDBException {
         final String query = "util:base64-encode-url-safe( '.ÿd' )";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();
@@ -99,7 +97,7 @@ public class Base64FunctionsTest {
     }
 
     @Test
-    public void testBase64DecodeUrlSafe() throws XMLDBException {
+    void testBase64DecodeUrlSafe() throws XMLDBException {
         final String query = "util:base64-decode( 'LsO_ZA' )";
         final ResourceSet result = existXmldbEmbeddedServer.executeQuery(query);
         final String r = (String) result.getResource(0).getContent();

@@ -21,6 +21,8 @@
  */
 package org.exist.validation;
 
+import org.apache.xerces.impl.dtd.XMLDTDDescription;
+import org.apache.xerces.impl.dtd.XMLDTDLoader;
 import org.apache.xerces.impl.xs.XMLSchemaLoader;
 import org.apache.xerces.xni.grammars.Grammar;
 import org.apache.xerces.xni.grammars.XMLGrammarDescription;
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -87,24 +90,56 @@ class GrammarPoolTest {
         final Grammar xsd = constructFromText("systemid", TEMPLATE);
 
         // check empty
-        assertEquals(0, grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_SCHEMA).length);
+        assertEquals(0, grammarPool.cachedGrammarCount());
 
         // add one
         grammarPool.cacheGrammars(XMLGrammarDescription.XML_SCHEMA, new Grammar[]{xsd});
 
         // check one
-        assertEquals(1, grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_SCHEMA).length);
+        assertEquals(1, grammarPool.cachedGrammarCount());
 
         // add same one again
         grammarPool.cacheGrammars(XMLGrammarDescription.XML_SCHEMA, new Grammar[]{xsd});
 
         // still one
-        assertEquals(1, grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_SCHEMA).length);
+        assertEquals(1, grammarPool.cachedGrammarCount());
 
         // make cache empty
         grammarPool.clear();
 
         // check empty
+        assertEquals(0, grammarPool.cachedGrammarCount());
+    }
+
+    @Test
+    void sameNamespaceDifferentLocationsAreKeptApart() {
+        final Grammar first = constructFromText("file:///first.xsd", TEMPLATE);
+        final Grammar second = constructFromText("file:///second.xsd", TEMPLATE);
+
+        grammarPool.cacheGrammars(XMLGrammarDescription.XML_SCHEMA, new Grammar[]{first});
+        grammarPool.cacheGrammars(XMLGrammarDescription.XML_SCHEMA, new Grammar[]{second});
+
+        assertEquals(2, grammarPool.cachedGrammarCount());
+        assertEquals(0, grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_SCHEMA).length);
+        assertSame(first, grammarPool.retrieveGrammar(first.getGrammarDescription()));
+        assertSame(second, grammarPool.retrieveGrammar(second.getGrammarDescription()));
+    }
+
+    @Test
+    void onlyRegisteredSchemasAreOfferedForPreloading() {
+        final Grammar discovered = constructFromText("file:///discovered.xsd", TEMPLATE);
+        final Grammar registered = constructFromText("file:///registered.xsd", TEMPLATE);
+
+        grammarPool.cacheGrammars(XMLGrammarDescription.XML_SCHEMA, new Grammar[]{discovered});
+        grammarPool.preloadGrammars(new Grammar[]{registered});
+
+        final Grammar[] initial = grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_SCHEMA);
+        assertEquals(1, initial.length);
+        assertSame(registered, initial[0]);
+        // both can still be looked up individually
+        assertSame(discovered, grammarPool.retrieveGrammar(discovered.getGrammarDescription()));
+
+        grammarPool.clear();
         assertEquals(0, grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_SCHEMA).length);
     }
 
@@ -122,13 +157,60 @@ class GrammarPoolTest {
         Thread.sleep(250);
 
         // only 5 should be cached
-        assertEquals(10, grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_SCHEMA).length);
+        assertEquals(10, grammarPool.cachedGrammarCount());
 
         // make cache empty
         grammarPool.clear();
 
         // check empty
-        assertEquals(0, grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_SCHEMA).length);
+        assertEquals(0, grammarPool.cachedGrammarCount());
     }
 
+    private Grammar loadDtd(final String publicId, final String systemId, final String content) throws IOException {
+        final XMLInputSource inputSource = new XMLInputSource(publicId, systemId, null, new StringReader(content), null);
+        return new XMLDTDLoader().loadGrammar(inputSource);
+    }
+
+    /**
+     * See <a href="https://github.com/eXist-db/exist/issues/1757">#1757</a>: DTDs have no target
+     * namespace, so different DTDs must not share a cache entry.
+     */
+    @Test
+    void differentDtdsAreCachedSeparately() throws IOException {
+        final String publicIdA = "-//EXIST-TEST//DTD A//EN";
+        final String systemIdA = "file:///dtds/a.dtd";
+        final String publicIdB = "-//EXIST-TEST//DTD B//EN";
+        final String systemIdB = "file:///dtds/b.dtd";
+
+        final Grammar dtdA = loadDtd(publicIdA, systemIdA, "<!ELEMENT a (#PCDATA)><!ENTITY alpha \"A\">");
+        final Grammar dtdB = loadDtd(publicIdB, systemIdB, "<!ELEMENT b (#PCDATA)><!ENTITY beta \"B\">");
+
+        grammarPool.cacheGrammars(XMLGrammarDescription.XML_DTD, new Grammar[]{dtdA});
+        grammarPool.cacheGrammars(XMLGrammarDescription.XML_DTD, new Grammar[]{dtdB});
+
+        assertEquals(2, grammarPool.retrieveCachedDtdGrammars().length);
+    }
+
+    /**
+     * Xerces does not make the entities declared by a cached DTD available to later documents, so the
+     * pool never hands a DTD grammar to a parser itself, see {@link ReaderGrammarPool}.
+     */
+    @Test
+    void dtdGrammarsAreNotGivenToParsers() throws IOException {
+        final String publicIdA = "-//EXIST-TEST//DTD A//EN";
+        final String systemIdA = "file:///dtds/a.dtd";
+
+        final Grammar dtdA = loadDtd(publicIdA, systemIdA, "<!ELEMENT a (#PCDATA)><!ENTITY alpha \"A\">");
+        grammarPool.cacheGrammars(XMLGrammarDescription.XML_DTD, new Grammar[]{dtdA});
+
+        assertEquals(0, grammarPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_DTD).length);
+        assertNull(grammarPool.retrieveGrammar(new XMLDTDDescription(publicIdA, systemIdA, null, systemIdA, null)));
+        assertEquals(1, grammarPool.retrieveCachedDtdGrammars().length);
+
+        // a reader view only does so once DTD reuse is enabled
+        final ReaderGrammarPool readerPool = new ReaderGrammarPool(grammarPool);
+        assertEquals(0, readerPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_DTD).length);
+        readerPool.enableDtdReuse();
+        assertEquals(1, readerPool.retrieveInitialGrammarSet(XMLGrammarDescription.XML_DTD).length);
+    }
 }

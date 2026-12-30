@@ -21,26 +21,27 @@
  */
 package org.exist.dom.memtree;
 
-import com.googlecode.junittoolbox.ParallelRunner;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.exist.test.ExistXmldbEmbeddedServer;
-import org.junit.*;
-import org.junit.runner.RunWith;
 import org.xmldb.api.base.ResourceSet;
 import org.xmldb.api.base.XMLDBException;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * @author <a href="mailto:adam.retter@googlemail.com">Adam Retter</a>
  */
-@RunWith(ParallelRunner.class)
+@Execution(ExecutionMode.CONCURRENT)
 public class MemtreeInXQueryTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistXmldbEmbeddedServer existEmbeddedServer = new ExistXmldbEmbeddedServer(true, true, true);
 
     @Test
-    public void pi_attributes() throws XMLDBException {
+    void pi_attributes() throws XMLDBException {
         final String xquery = """
                 let $doc := document{
                     processing-instruction{"ok"}{"ok"},
@@ -57,7 +58,7 @@ public class MemtreeInXQueryTest {
     }
 
     @Test
-    public void pi_children() throws XMLDBException {
+    void pi_children() throws XMLDBException {
         final String xquery = """
                 let $doc := document{
                     processing-instruction{"ok"}{"ok"},
@@ -74,7 +75,7 @@ public class MemtreeInXQueryTest {
     }
 
     @Test
-    public void pi_descendantAttributes() throws XMLDBException {
+    void pi_descendantAttributes() throws XMLDBException {
         final String xquery = """
                 let $doc := document{
                     processing-instruction{"ok"}{"ok"},
@@ -91,7 +92,7 @@ public class MemtreeInXQueryTest {
     }
 
     @Test
-    public void attr_attributes() throws XMLDBException {
+    void attr_attributes() throws XMLDBException {
         final String xquery = """
                 let $doc := document {
                     element a {
@@ -109,7 +110,7 @@ public class MemtreeInXQueryTest {
     }
 
     @Test
-    public void attr_children() throws XMLDBException {
+    void attr_children() throws XMLDBException {
         final String xquery = """
                 let $doc := document {
                     element a {

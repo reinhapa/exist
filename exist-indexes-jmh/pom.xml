@@ -56,6 +56,13 @@
             <artifactId>exist-core</artifactId>
             <version>${project.version}</version>
         </dependency>
+
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>exist-core</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+        </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>exist-index-ngram</artifactId>
@@ -72,6 +79,11 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>exist-vector</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.openjdk.jmh</groupId>
             <artifactId>jmh-core</artifactId>
             <version>${jmh.version}</version>
@@ -81,6 +93,12 @@
             <artifactId>jmh-generator-annprocess</artifactId>
             <version>${jmh.version}</version>
             <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <!-- ExistEmbeddedServer, which the benchmarks use, implements the Jupiter extension callbacks,
+                 so the Jupiter API has to be on the compile classpath of this main code -->
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
         </dependency>
     </dependencies>
 
@@ -140,6 +158,8 @@
                             <failOnWarning>true</failOnWarning>
                             <ignoredUnusedDeclaredDependencies>
                                 <ignoredUnusedDeclaredDependency>org.openjdk.jmh:jmh-generator-annprocess:jar:${jmh.version}</ignoredUnusedDeclaredDependency>
+                                <!-- only needed by the compiler, for the supertypes of ExistEmbeddedServer -->
+                                <ignoredUnusedDeclaredDependency>org.junit.jupiter:junit-jupiter-api:jar:${junit.jupiter.version}</ignoredUnusedDeclaredDependency>
                                 <!--
                                     The index extensions are loaded reflectively at runtime by
                                     the embedded BrokerPool via conf.xml; they do not appear
@@ -149,6 +169,10 @@
                                 <ignoredUnusedDeclaredDependency>org.exist-db:exist-index-range:jar:${project.version}</ignoredUnusedDeclaredDependency>
                                 <ignoredUnusedDeclaredDependency>org.exist-db:exist-index-lucene:jar:${project.version}</ignoredUnusedDeclaredDependency>
                             </ignoredUnusedDeclaredDependencies>
+                            <ignoredNonTestScopedDependencies>
+                                <!-- compile scope on purpose, see the dependency; the analyzer only sees the tests using it -->
+                                <ignoredNonTestScopedDependency>org.junit.jupiter:junit-jupiter-api:jar:${junit.jupiter.version}</ignoredNonTestScopedDependency>
+                            </ignoredNonTestScopedDependencies>
                         </configuration>
                     </execution>
                 </executions>
@@ -179,10 +203,10 @@
             </plugin>
 
             <!--
-                Generate conf.xml from the canonical indexes-integration-tests
-                conf.xml by adding the plain range index module via XSLT.
-                This mirrors the exist-docker pattern for log4j2.xml and avoids
-                drift between this module's conf and the upstream test conf.
+                Generate conf.xml from canonical (exist-distribution/src/main/config/conf.xml)
+                via src/main/resources-filtered/conf-fixture.xsl, with the lucene, ngram, and
+                range indexes/modules registered. See that stylesheet for why this no longer
+                sources from indexes-integration-tests's own fixture input.
             -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
@@ -197,11 +221,11 @@
                         <configuration>
                             <transformationSets>
                                 <transformationSet>
-                                    <dir>${project.basedir}/../extensions/indexes/indexes-integration-tests/src/test/resources-filtered</dir>
+                                    <dir>${maven.multiModuleProjectDirectory}/exist-distribution/src/main/config</dir>
                                     <includes>
                                         <include>conf.xml</include>
                                     </includes>
-                                    <stylesheet>${project.basedir}/src/main/xslt/conf-jmh.xslt</stylesheet>
+                                    <stylesheet>${project.basedir}/src/main/resources-filtered/conf-fixture.xsl</stylesheet>
                                     <outputDir>${project.build.directory}/generated-resources/conf</outputDir>
                                 </transformationSet>
                             </transformationSets>

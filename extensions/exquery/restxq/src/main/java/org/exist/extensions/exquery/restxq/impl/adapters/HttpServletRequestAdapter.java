@@ -26,6 +26,7 @@
  */
 package org.exist.extensions.exquery.restxq.impl.adapters;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -34,6 +35,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.util.*;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import org.apache.commons.io.input.CloseShieldInputStream;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.exist.http.ExQueryRequestAdapterFactory;
 import org.exist.util.io.CachingFilterInputStream;
 import org.exist.util.io.FilterInputStreamCache;
 import org.exist.util.io.FilterInputStreamCacheFactory;
@@ -42,10 +47,20 @@ import org.exquery.http.HttpMethod;
 import org.exquery.http.HttpRequest;
 
 /**
+ * Adapts a {@link HttpServletRequest} to an EXQuery {@link HttpRequest}.
+ *
+ * <p>The adapter owns the cache of the request body that {@link #getInputStream()} creates,
+ * and so it must be {@link #close() closed} once the request has been serviced. Closing it also
+ * consumes any of the request body left unread, so that the connection can be reused.
  *
  * @author <a href="mailto:adam.retter@googlemail.com">Adam Retter</a>
  */
-public class HttpServletRequestAdapter implements HttpRequest {
+public class HttpServletRequestAdapter implements HttpRequest, Closeable {
+
+    private static final Logger LOG = LogManager.getLogger(HttpServletRequestAdapter.class);
+
+    /** The most of an unread request body that {@link #close()} consumes, as Tomcat's default {@code maxSwallowSize}. */
+    private static final long MAX_DRAIN_BYTES = 2 * 1024 * 1024;
 
     private final HttpServletRequest request;
     private final FilterInputStreamCacheConfiguration cacheConfiguration;
@@ -123,7 +138,8 @@ public class HttpServletRequestAdapter implements HttpRequest {
             is.reset();
         }
 
-        return is;
+        // the cache is released by close(), consumers must not close it before then
+        return CloseShieldInputStream.wrap(is);
     }
 
     @Override
@@ -271,5 +287,58 @@ public class HttpServletRequestAdapter implements HttpRequest {
         }
 
         return fields;
+    }
+
+    /**
+     * Consumes what is left of the request body, and releases the cache of the request body,
+     * if {@link #getInputStream()} was called.
+     */
+    @Override
+    public void close() throws IOException {
+        try {
+            drainRequestBody();
+        } finally {
+            if (is != null) {
+                is.close();
+            }
+        }
+    }
+
+    /**
+     * Reads, and discards, what the Resource Function left unread of the request body.
+     *
+     * <p>If a request ends with body content unread, the server cannot keep the connection alive,
+     * and closing a socket with unread data resets it; on Windows the client then loses the response.
+     * Like Tomcat's {@code maxSwallowSize}, at most {@link #MAX_DRAIN_BYTES} are read, beyond that
+     * the server closes the connection rather than reading a body nobody wants.
+     */
+    private void drainRequestBody() {
+        try {
+            final InputStream body = request.getInputStream();
+            final byte[] buf = new byte[8192];
+            long drained = 0;
+            int read;
+            while (drained < MAX_DRAIN_BYTES && (read = body.read(buf)) != -1) {
+                drained += read;
+            }
+        } catch (final IOException | IllegalStateException e) {
+            // the client went away, or the body was read as a Reader; either way there is nothing to drain
+            LOG.debug("Unable to drain the request body: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Registers this adapter with exist-core's {@code RESTServer} via the
+     * {@link ExQueryRequestAdapterFactory} SPI (see
+     * {@code META-INF/services/org.exist.http.ExQueryRequestAdapterFactory}), replacing the
+     * {@code MethodHandles}/{@code LambdaMetafactory}-based reflection {@code RESTServer}
+     * previously used to construct this adapter without a compile-time dependency on this
+     * extension module.
+     */
+    public static final class Factory implements ExQueryRequestAdapterFactory {
+        @Override
+        public HttpRequest adapt(final HttpServletRequest request, final FilterInputStreamCacheConfiguration cacheConfiguration) {
+            return new HttpServletRequestAdapter(request, cacheConfiguration);
+        }
     }
 }

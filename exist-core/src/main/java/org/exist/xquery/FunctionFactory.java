@@ -35,7 +35,7 @@ import org.exist.xquery.value.SequenceType;
 import org.exist.xquery.value.StringValue;
 import org.exist.xquery.value.Type;
 
-import javax.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.xml.XMLConstants;
 
 public class FunctionFactory {
@@ -148,8 +148,8 @@ public class FunctionFactory {
         if (!isPartial) {
             return fc;
         }
-        if (fc instanceof CastExpression) {
-            fc = ((CastExpression) fc).toFunction();
+        if (fc instanceof CastExpression expression) {
+            fc = expression.toFunction();
         }
         if (!(fc instanceof FunctionCall)) {
             fc = FunctionFactory.wrap(context, (Function) fc);
@@ -196,7 +196,7 @@ public class FunctionFactory {
                 case "equals" -> {
                     final GeneralComparison op = optimizeStringFunction(context, ast, parent, params, "equals", StringTruncationOperator.EQUALS);
                     if (params.size() < 3) {
-                        op.setCollation(new StringValue("?strength=identical"));
+                        op.setImplicitCollation(new StringValue("?strength=identical"));
                     }
                     yield op;
                 }

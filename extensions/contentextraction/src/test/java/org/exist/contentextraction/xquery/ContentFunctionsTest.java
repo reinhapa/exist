@@ -37,26 +37,28 @@ import org.exist.util.LockException;
 import org.exist.xmldb.XmldbURI;
 import org.exist.xquery.XPathException;
 import org.exist.xquery.value.Sequence;
-import org.junit.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Optional;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.Test;
 
 import static com.evolvedbinary.j8fu.tuple.Tuple.Tuple;
 import static org.exist.contentextraction.xquery.Util.executeQuery;
 import static org.exist.contentextraction.xquery.Util.withCompiledQuery;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-
-
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 public class ContentFunctionsTest {
 
-    @ClassRule
+    @RegisterExtension
     public static final ExistEmbeddedServer existEmbeddedServer = new ExistEmbeddedServer(true, true);
 
-    @BeforeClass
-    public static void setup() throws EXistException, PermissionDeniedException, IOException, TriggerException, LockException {
+    @BeforeAll
+    static void setup() throws EXistException, PermissionDeniedException, IOException, TriggerException, LockException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -79,8 +81,8 @@ public class ContentFunctionsTest {
         }
     }
 
-    @AfterClass
-    public static void teardown() throws EXistException, PermissionDeniedException, IOException, TriggerException {
+    @AfterAll
+    static void teardown() throws EXistException, PermissionDeniedException, IOException, TriggerException {
         final BrokerPool pool = existEmbeddedServer.getBrokerPool();
         try (final DBBroker broker = pool.get(Optional.of(pool.getSecurityManager().getSystemSubject()));
              final Txn transaction = pool.getTransactionManager().beginTransaction()) {
@@ -94,7 +96,7 @@ public class ContentFunctionsTest {
     }
 
     @Test
-    public void getMetadataFromPdf() throws EXistException, XPathException, PermissionDeniedException, IOException {
+    void getMetadataFromPdf() throws EXistException, XPathException, PermissionDeniedException, IOException {
         final String mainQuery =
                 """
                 declare namespace html = "http://www.w3.org/1999/xhtml";
@@ -124,7 +126,7 @@ public class ContentFunctionsTest {
     }
 
     @Test
-    public void getMetadataAndContentFromPdf() throws EXistException, XPathException, PermissionDeniedException, IOException {
+    void getMetadataAndContentFromPdf() throws EXistException, XPathException, PermissionDeniedException, IOException {
         final String mainQuery =
                 """
                 declare namespace html = "http://www.w3.org/1999/xhtml";
@@ -152,9 +154,9 @@ public class ContentFunctionsTest {
         }
     }
 
-    @Ignore("see https://github.com/eXist-db/exist/issues/3835")
+    @Disabled("see https://github.com/eXist-db/exist/issues/3835")
     @Test
-    public void getMetadataFromXlsx() throws EXistException, XPathException, PermissionDeniedException, IOException {
+    void getMetadataFromXlsx() throws EXistException, XPathException, PermissionDeniedException, IOException {
         final String mainQuery =
                 """
                 declare namespace html = "http://www.w3.org/1999/xhtml";
