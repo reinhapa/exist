@@ -32,7 +32,7 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to access github maven style repo
       run: ./gradlew build
     - name: Publish JUnit Test Results
-      uses: dorny/test-reporter@v2
+      uses: dorny/test-reporter@v3
       if: always()
       with:
         name: JUnit Results (${{ matrix.os }})
